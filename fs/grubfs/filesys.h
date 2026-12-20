@@ -209,26 +209,6 @@ int minix_read (char *buf, int len);
 int minix_dir (char *dirname);
 #endif
 
-#ifdef CONFIG_FSYS_REISERFS
-int reiserfs_mount (void);
-int reiserfs_read (char *buf, int len);
-int reiserfs_dir (char *dirname);
-int reiserfs_embed (int *start_sector, int needed_sectors);
-#endif
-
-#ifdef CONFIG_FSYS_JFS
-int jfs_mount (void);
-int jfs_read (char *buf, int len);
-int jfs_dir (char *dirname);
-int jfs_embed (int *start_sector, int needed_sectors);
-#endif
-
-#ifdef CONFIG_FSYS_XFS
-int xfs_mount (void);
-int xfs_read (char *buf, int len);
-int xfs_dir (char *dirname);
-#endif
-
 #ifdef CONFIG_FSYS_UFS
 int ufs_mount (void);
 int ufs_read (char *buf, int len);

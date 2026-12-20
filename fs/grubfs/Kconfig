@@ -12,33 +12,12 @@ config FSYS_FAT
 	help
 	  Include VFAT/FAT (MSDOS / Windows95) filesystem support
 
-config FSYS_JFS
-	depends on GRUBFS
-	bool "JFS support"
-	default n
-	help
-	  Include JFS support
-
 config FSYS_MINIX
 	depends on GRUBFS
 	bool "Minix filesystem support"
 	default n
 	help
 	  Include Minix filesystem support
-
-config FSYS_REISERFS
-	depends on GRUBFS
-	bool "Reiser filesystem support"
-	default n
-	help
-	  Include Reiser filesystem support
-	  
-config FSYS_XFS
-	depends on GRUBFS
-	bool "XFS support"
-	default n
-	help
-	  Include XFS support
 
 config FSYS_UFS
 	depends on GRUBFS

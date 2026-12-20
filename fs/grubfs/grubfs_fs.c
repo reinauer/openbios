@@ -66,15 +66,6 @@ static const struct fsys_entry fsys_table[] = {
 # ifdef CONFIG_FSYS_MINIX
     {"minix", minix_mount, minix_read, minix_dir, NULL, NULL},
 # endif
-# ifdef CONFIG_FSYS_REISERFS
-    {"reiserfs", reiserfs_mount, reiserfs_read, reiserfs_dir, NULL, reiserfs_embed},
-# endif
-# ifdef CONFIG_FSYS_JFS
-    {"jfs", jfs_mount, jfs_read, jfs_dir, NULL, jfs_embed},
-# endif
-# ifdef CONFIG_FSYS_XFS
-    {"xfs", xfs_mount, xfs_read, xfs_dir, NULL, NULL},
-# endif
 # ifdef CONFIG_FSYS_UFS
     {"ufs", ufs_mount, ufs_read, ufs_dir, NULL, ufs_embed},
 # endif
