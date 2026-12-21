@@ -7,7 +7,6 @@
   <object source="init.c"/>
   <object source="mac-parts.c" condition="MAC_PARTS"/>
   <object source="nvram.c"/>
-  <object source="sun-parts.c" condition="SUN_PARTS"/>
   <object source="molvideo.c" condition="MOL"/>
   <object source="xcoff-loader.c" condition="LOADER_XCOFF"/>
  </library>
@@ -20,5 +19,6 @@
  <fcode source="disk-label.fs" name="fcode/disk-label.fc" module="disk-label" condition="DISK_LABEL"/>
  <fcode source="gpt-parts.fs" name="fcode/gpt-parts.fc" module="gpt-parts" condition="GPT_PARTS"/>
  <fcode source="mbr-parts.fs" name="fcode/mbr-parts.fc" module="mbr-parts" condition="MBR_PARTS"/>
+ <fcode source="sun-parts.fs" name="fcode/sun-parts.fc" module="sun-parts" condition="SUN_PARTS"/>
 
 </build>

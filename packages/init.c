@@ -64,7 +64,7 @@ modules_init( void )
 	init_fcode_package("mbr-parts");
 #endif
 #ifdef CONFIG_SUN_PARTS
-	sunparts_init();
+	init_fcode_package("sun-parts");
 #endif
 #ifdef CONFIG_LOADER_XCOFF
 	xcoff_loader_init();
