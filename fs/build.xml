@@ -6,6 +6,5 @@
  </library>
 	
  <include href="grubfs/build.xml"/>
- <include href="hfsplus/build.xml"/>
 
 </build>

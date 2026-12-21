@@ -40,7 +40,7 @@ modules_init( void )
 	init_fcode_package("disk-label");
 #endif
 #ifdef CONFIG_HFSP
-	hfsp_init();
+	init_fcode_package("hfsplus-file-system");
 #endif
 #ifdef CONFIG_HFS
 	init_fcode_package("hfs-file-system");

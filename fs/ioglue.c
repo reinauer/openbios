@@ -19,33 +19,10 @@
 #include "fs/fs.h"
 #include "libc/diskio.h"
 #include "os.h"
-#include "hfs_mdb.h"
 
 /************************************************************************/
 /*	functionsions used by the various filesystems			*/
 /************************************************************************/
-
-char *
-get_hfs_vol_name( int fd, char *buf, int size )
-{
-	char sect[512];
-	hfs_mdb_t *mdb = (hfs_mdb_t*)&sect;
-
-	seek_io( fd, 0x400 );
-	read_io( fd, sect, sizeof(sect) );
-	if( hfs_get_ushort(mdb->drSigWord) == HFS_SIGNATURE ) {
-		unsigned int n = mdb->drVN[0];
-		if( n >= size )
-			n = size - 1;
-		memcpy( buf, &mdb->drVN[1], n );
-		buf[n] = 0;
-	} else if( hfs_get_ushort(mdb->drSigWord) == HFS_PLUS_SIGNATURE ) {
-		strncpy( buf, "Unembedded HFS+", size );
-	} else {
-		strncpy( buf, "Error", size );
-	}
-	return buf;
-}
 
 unsigned long
 os_read( int fd, void *buf, unsigned long len, int blksize_bits )

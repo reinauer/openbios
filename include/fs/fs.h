@@ -51,14 +51,6 @@ extern fs_ops_t		*fs_open( int fs_type, int fd );
 extern void		fs_close( fs_ops_t *fs );
 const char 		*fs_get_name( fs_ops_t *fs );
 
-#ifdef CONFIG_HFSP
-extern int		fs_hfsp_open( int fd, fs_ops_t *fs );
-extern int 		fs_hfsp_probe( int fd, long long offs );
-#else
-static inline int	fs_hfsp_open( int fd, fs_ops_t *fs ) { return -1; }
-static inline int	fs_hfsp_probe( int fd, long long offs ) { return -1; }
-#endif
-
 #ifdef CONFIG_GRUBFS
 extern int		fs_grubfs_open( int fd, fs_ops_t *fs );
 extern int 		fs_grubfs_probe( int fd, long long offs );
@@ -67,10 +59,6 @@ static inline int	fs_grubfs_open( int fd, fs_ops_t *fs ) { return -1; }
 static inline int	fs_grubfs_probe( int fd, long long offs ) { return -1; }
 #endif
 
-
-
-/* misc */
-extern char 		*get_hfs_vol_name( int fd, char *buf, int size );
 
 
 #endif   /* _H_FS */

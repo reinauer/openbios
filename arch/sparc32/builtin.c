@@ -14,8 +14,8 @@
  * wrap an array around the hex'ed dictionary file
  */
 
-/* 256K for the dictionary */
-#define DICTIONARY_SIZE (256 * 1024 / sizeof(ucell))
+/* 320K for the dictionary (keeps openbios-builtin.elf < 512K PROM limit) */
+#define DICTIONARY_SIZE (320 * 1024 / sizeof(ucell))
 #define DICTIONARY_BASE ((ucell)((char *)&forth_dictionary))
 
 static ucell forth_dictionary[DICTIONARY_SIZE] = {
