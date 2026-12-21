@@ -66,17 +66,20 @@ modules_init( void )
 #ifdef CONFIG_SUN_PARTS
 	init_fcode_package("sun-parts");
 #endif
-#ifdef CONFIG_LOADER_XCOFF
-	xcoff_loader_init();
-#endif
 #ifdef CONFIG_LOADER_ELF
-	elf_loader_init();
+	init_fcode_package("elf-loader");
 #endif
-#ifdef CONFIG_LOADER_BOOTCODE
-	init_fcode_package("bootcode-loader");
+#ifdef CONFIG_LOADER_AOUT
+	init_fcode_package("aout-loader");
+#endif
+#ifdef CONFIG_LOADER_XCOFF
+	init_fcode_package("xcoff-loader");
 #endif
 #ifdef CONFIG_LOADER_BOOTINFO
 	init_fcode_package("bootinfo-loader");
+#endif
+#ifdef CONFIG_LOADER_BOOTCODE
+	init_fcode_package("bootcode-loader");
 #endif
 #ifdef CONFIG_LOADER_FCODE
 	init_fcode_package("fcode-loader");

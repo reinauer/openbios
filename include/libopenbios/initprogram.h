@@ -21,8 +21,5 @@ extern struct context * volatile __context;
 extern unsigned int start_elf(void);
 
 extern int	arch_init_program(void);
-extern void	init_program(void);
-
-void go(void);
 
 #endif   /* _H_INITPROGRAM */

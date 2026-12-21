@@ -4,7 +4,6 @@
 #undef BOOTSTRAP
 #include "config.h"
 #include "libopenbios/bindings.h"
-#include "libopenbios/elf_load.h"
 #include "libopenbios/initprogram.h"
 #include "arch/common/nvram.h"
 #include "libc/diskio.h"

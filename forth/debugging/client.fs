@@ -68,7 +68,7 @@ variable loader-list
 ;
 
 \ Probe registered FCode loaders against load-base and invoke init-program
-: (fcode-init-program) ( -- handled? )
+: (init-program) ( -- )
   loader-list @
   begin dup while
     dup @                               \ ( node ph )
@@ -77,17 +77,17 @@ variable loader-list
         s" init-program" rot find-method if
           execute
         then
-        drop true exit
+        drop exit
       then
     then
     drop
     cell+ @
   repeat
-  drop false
+  drop
 ;
 
 \ Try registered FCode loaders on raw device ihandle ( addr dev-ih -- size )
-: (fcode-load-dev) ( addr dev-ih -- size )
+: (load-dev) ( addr dev-ih -- size )
   loader-list @
   begin dup while
     dup @                               \ ( addr dev-ih node ph )
@@ -103,12 +103,7 @@ variable loader-list
 ;
 
 : init-program    ( -- )
-  \ Call down to the lower level for relocation etc.
-  s" (init-program)" $find if
-    execute
-  else
-    s" Unable to locate (init-program)!" type cr
-  then
+  (init-program)
   ;
 
 : (find-bootdevice) ( param-str param-len -- bootpath-str bootpath-len)

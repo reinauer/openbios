@@ -1,18 +1,18 @@
 <build>
 
  <library name="packages" type="static" target="target">
-  <object source="elf-loader.c" condition="LOADER_ELF"/>
   <object source="init.c"/>
   <object source="nvram.c"/>
   <object source="molvideo.c" condition="MOL"/>
-  <object source="xcoff-loader.c" condition="LOADER_XCOFF"/>
  </library>
 
+ <fcode source="aout-loader.fs" name="fcode/aout-loader.fc" module="aout-loader" condition="LOADER_AOUT"/>
  <fcode source="bootcode-loader.fs" name="fcode/bootcode-loader.fc" module="bootcode-loader" condition="LOADER_BOOTCODE"/>
  <fcode source="bootinfo-loader.fs" name="fcode/bootinfo-loader.fc" module="bootinfo-loader" condition="LOADER_BOOTINFO"/>
  <fcode source="cmdline.fs" name="fcode/cmdline.fc" module="cmdline" condition="CMDLINE"/>
  <fcode source="deblocker.fs" name="fcode/deblocker.fc" module="deblocker" condition="DEBLOCKER"/>
  <fcode source="disk-label.fs" name="fcode/disk-label.fc" module="disk-label" condition="DISK_LABEL"/>
+ <fcode source="elf-loader.fs" name="fcode/elf-loader.fc" module="elf-loader" condition="LOADER_ELF"/>
  <fcode source="fcode-loader.fs" name="fcode/fcode-loader.fc" module="fcode-loader" condition="LOADER_FCODE"/>
  <fcode source="forth-loader.fs" name="fcode/forth-loader.fc" module="forth-loader" condition="LOADER_FORTH"/>
  <fcode source="mac-parts.fs" name="fcode/mac-parts.fc" module="mac-parts" condition="MAC_PARTS"/>
@@ -21,5 +21,6 @@
  <fcode source="nvram.fs" name="fcode/nvram.fc" module="nvram"/>
  <fcode source="prep-loader.fs" name="fcode/prep-loader.fc" module="prep-loader" condition="LOADER_PREP"/>
  <fcode source="sun-parts.fs" name="fcode/sun-parts.fc" module="sun-parts" condition="SUN_PARTS"/>
+ <fcode source="xcoff-loader.fs" name="fcode/xcoff-loader.fc" module="xcoff-loader" condition="LOADER_XCOFF"/>
 
 </build>

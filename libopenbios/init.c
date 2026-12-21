@@ -20,13 +20,23 @@
 #include "libopenbios/bindings.h"
 #include "libopenbios/fcode_modules.h"
 #include "libopenbios/initprogram.h"
-#include "libopenbios/load.h"
+#include "libopenbios/sys_info.h"
+#ifdef CONFIG_LOADER_ELF
+#include "arch/common/elf.h"
+#include "asm/elf.h"
+#endif
+#if defined(CONFIG_OFMEM) && !defined(CONFIG_SPARC32) && !defined(CONFIG_X86)
+#include "libopenbios/ofmem.h"
+#endif
 #ifdef CONFIG_PPC
 #include "drivers/drivers.h"
 extern void flush_icache_range(char *start, char *stop);
 #endif
 #define NO_QEMU_PROTOS
 #include "arch/common/fw_cfg.h"
+
+struct sys_info sys_info;
+void *elf_boot_notes = NULL;
 
 
 static inline void io_barrier(void)
@@ -154,12 +164,11 @@ static void lelfetch(void)
 	PUSH(__le32_to_cpu(*aaddr));
 }
 
-/* ( addr ihandle -- size ) */
+/* ( -- ) */
 static void
-forth_load_dev(void)
+forth_go(void)
 {
-	ihandle_t ih = POP_ih();
-	load(ih);
+	start_elf();
 }
 
 /* ( -- ) */
@@ -195,6 +204,43 @@ forth_is_apple(void)
 #endif
 }
 
+/* ( class data machine -- flag ) */
+static void
+forth_arch_elf_ok(void)
+{
+	ucell machine = POP();
+	ucell data = POP();
+	ucell cls = POP();
+#ifdef CONFIG_LOADER_ELF
+	int ok = (cls == ARCH_ELF_CLASS &&
+		  data == ARCH_ELF_DATA &&
+		  ARCH_ELF_MACHINE_OK(machine));
+	PUSH(ok ? -1 : 0);
+#else
+	(void)cls;
+	(void)data;
+	(void)machine;
+	PUSH(0);
+#endif
+}
+
+/* ( va size -- ) */
+static void
+forth_elf_claim(void)
+{
+	ucell size = POP();
+	ucell va = POP();
+#if defined(CONFIG_OFMEM) && !defined(CONFIG_SPARC32) && !defined(CONFIG_X86)
+	if (ofmem_claim(va, size, 0) == (ucell)-1) {
+		printk("Ignoring failed claim for va " FMT_ucellx
+		       " memsz " FMT_ucellx "!\n", va, size);
+	}
+#else
+	(void)va;
+	(void)size;
+#endif
+}
+
 void
 openbios_init( void )
 {
@@ -207,19 +253,15 @@ openbios_init( void )
 	bind_func("fw-cfg-read-file", forth_fw_cfg_read_file);
 #endif
 	
-	// Bind the C implementation of (init-program) into Forth
-	bind_func("(init-program)", init_program);
-	
 	// Bind the C implementation of (go) into Forth
-	bind_func("(go)", go);
-
-	// Bind device load dispatcher for FCode packages (disk-label, *-parts)
-	bind_func("(load-dev)", forth_load_dev);
+	bind_func("(go)", forth_go);
 
 	// Bind thin architecture hooks for FCode program loaders
 	bind_func("(arch-init-program)", forth_arch_init_program);
 	bind_func("(flush-icache-range)", forth_flush_icache_range);
 	bind_func("(is-apple?)", forth_is_apple);
+	bind_func("(arch-elf-ok?)", forth_arch_elf_ok);
+	bind_func("(elf-claim)", forth_elf_claim);
 	
 	// Bind IEEE 1275-1994 5.3.7.2 device-register access words
 	PUSH_xt(bind_noname_func(rbfetch));
