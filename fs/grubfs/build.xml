@@ -1,6 +1,5 @@
 <build>
  <library name="fs" type="static" target="target">
   <object source="grubfs_fs.c"/>
-  <object source="fsys_ntfs.c" condition="FSYS_NTFS" flags="-DFSYS_NTFS -fno-strict-aliasing"/>
  </library>
 </build>

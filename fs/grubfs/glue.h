@@ -22,13 +22,4 @@ int mount_fs(void);
 
 extern int using_devsize;
 
-/*
- * some of the filesystem drivers don't correctly provide their
- * prototypes. we fix this here so we can leave them untouched.
- */
-
-int ntfs_mount (void);
-int ntfs_dir (char *dirname);
-int ntfs_read (char *addr, int len);
-
 #endif /* FS_H */

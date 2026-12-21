@@ -1,6 +1,1 @@
-config FSYS_NTFS
-	depends on GRUBFS
-	bool "NT filesystem support"
-	default n
-	help
-	  Include NTFS filesystem support
+# GRUBFS drivers migrated to FCode packages

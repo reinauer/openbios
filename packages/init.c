@@ -63,6 +63,9 @@ modules_init( void )
 #ifdef CONFIG_AFFS
 	init_fcode_package("affs-file-system");
 #endif
+#ifdef CONFIG_NTFS
+	init_fcode_package("ntfs-file-system");
+#endif
 #ifdef CONFIG_GRUBFS
 	grubfs_init();
 #endif
