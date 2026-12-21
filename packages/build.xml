@@ -15,6 +15,7 @@
  <fcode source="mac-parts.fs" name="fcode/mac-parts.fc" module="mac-parts" condition="MAC_PARTS"/>
  <fcode source="gpt-parts.fs" name="fcode/gpt-parts.fc" module="gpt-parts" condition="GPT_PARTS"/>
  <fcode source="mbr-parts.fs" name="fcode/mbr-parts.fc" module="mbr-parts" condition="MBR_PARTS"/>
+ <fcode source="nvram.fs" name="fcode/nvram.fc" module="nvram"/>
  <fcode source="sun-parts.fs" name="fcode/sun-parts.fc" module="sun-parts" condition="SUN_PARTS"/>
 
 </build>

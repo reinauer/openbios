@@ -268,7 +268,7 @@ constant config-info.size
 
 : (nvram-store-one) ( buf len str len -- buf len success? )
   swap >r
-  2dup < if r> 2drop 2drop false exit then
+  2dup < if r> 2drop false exit then
   ( buf len strlen R: str )
   swap over - r> swap >r -rot
   ( str buf strlen R: res_len )
