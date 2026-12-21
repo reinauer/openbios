@@ -8,6 +8,7 @@
 
  <library name="sparc32" type="static" target="target">
   <object source="openbios.c"/>
+  <object source="iommu.c"/>
   <object source="console.c"/>
   <object source="lib.c"/>
   <object source="boot.c"/>

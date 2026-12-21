@@ -100,3 +100,8 @@ struct iommu_regs {
 #define MKIOPTE(phys) (((((phys)>>4) & IOPTE_PAGE) | IOPERM) & ~IOPTE_WAZ)
 
 #define IOMMU_REGS  0x300
+
+void ob_init_iommu(uint64_t base);
+void *dvma_alloc(int size);
+void dvma_sync(unsigned char *va, int size);
+unsigned int dvma_map_in(unsigned char *va);

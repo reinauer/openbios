@@ -12,7 +12,6 @@
   <object source="cuda.c"  condition="DRIVER_ADB"/>
   <object source="pmu.c"  condition="DRIVER_ADB"/>
   <object source="floppy.c" condition="DRIVER_FLOPPY"/>
-  <object source="iommu.c" condition="DRIVER_SBUS"/>
   <object source="sbus.c"  condition="DRIVER_SBUS"/>
   <object source="esp.c"   condition="DRIVER_ESP"/>
   <object source="obio.c"   condition="DRIVER_OBIO"/>

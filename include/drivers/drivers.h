@@ -85,12 +85,6 @@ int start_cpu(unsigned int pc, unsigned int context_ptr, unsigned int context,
 void ob_eccmemctl_init(uint64_t base);
 void ss5_init(uint64_t base);
 
-/* drivers/iommu.c */
-void ob_init_iommu(uint64_t base);
-void *dvma_alloc(int size);
-void dvma_sync(unsigned char *va, int size);
-unsigned int dvma_map_in(unsigned char *va);
-
 /* drivers/sbus.c */
 extern uint16_t graphic_depth;
 
