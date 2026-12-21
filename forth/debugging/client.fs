@@ -54,6 +54,54 @@ variable file-size
 13 constant prep
 
 
+\ Registered FCode program loader package list (linked list: [phandle|next])
+variable loader-list
+0 loader-list !
+
+\ Append active-package to loader-list in registration order
+: register-loader ( -- )
+  active-package
+  here swap , 0 ,
+  loader-list
+  begin dup @ while @ cell+ repeat
+  !
+;
+
+\ Probe registered FCode loaders against load-base and invoke init-program
+: (fcode-init-program) ( -- handled? )
+  loader-list @
+  begin dup while
+    dup @                               \ ( node ph )
+    s" probe-image" 2 pick find-method if
+      " load-base" evaluate swap execute if
+        s" init-program" rot find-method if
+          execute
+        then
+        drop true exit
+      then
+    then
+    drop
+    cell+ @
+  repeat
+  drop false
+;
+
+\ Try registered FCode loaders on raw device ihandle ( addr dev-ih -- size )
+: (fcode-load-dev) ( addr dev-ih -- size )
+  loader-list @
+  begin dup while
+    dup @                               \ ( addr dev-ih node ph )
+    s" load" rot find-method if
+      >r 2 pick 2 pick r> execute       \ ( addr dev-ih node size )
+      ?dup if
+        >r drop 2drop r> exit
+      then
+    then
+    cell+ @
+  repeat
+  drop 2drop 0
+;
+
 : init-program    ( -- )
   \ Call down to the lower level for relocation etc.
   s" (init-program)" $find if
@@ -139,6 +187,8 @@ variable file-size
     exit
   then
   dup >r
+  0 state-valid !
+  -1 load-state >ls.file-type !
   " load-base" evaluate swap ( load-base ihandle )
   dup ihandle>phandle " load" rot find-method ( xt 0|1 )
   if swap call-package !load-size else cr ." Cannot find load for this package" 2drop then
@@ -214,6 +264,19 @@ variable file-size
   state-valid @ 0= if
     s" No valid state has been set by load or init-program" type cr
     exit 
+  then
+
+  \ IEEE 1275-1994 7.6.2: evaluate FCode and Forth payloads directly on the
+  \ Open Firmware interpreter without switching into a client CPU context.
+  load-state >ls.file-type @ fcode = if
+    ." Evaluating FCode..." cr
+    " load-base" evaluate 1 byte-load
+    exit
+  then
+  load-state >ls.file-type @ forth = if
+    ." Evaluating Forth..." cr
+    " load-base" evaluate load-state >ls.file-size @ evaluate
+    exit
   then
 
   \ Call any architecture-specific code

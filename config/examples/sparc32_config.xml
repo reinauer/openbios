@@ -31,8 +31,8 @@
   <option name="CONFIG_LOADER_AOUT" type="boolean" value="true"/>
   <option name="CONFIG_LOADER_BOOTINFO" type="boolean" value="false"/>
   <option name="CONFIG_LOADER_ELF" type="boolean" value="true"/>
-  <option name="CONFIG_LOADER_FCODE" type="boolean" value="false"/>
-  <option name="CONFIG_LOADER_FORTH" type="boolean" value="false"/>
+  <option name="CONFIG_LOADER_FCODE" type="boolean" value="true"/>
+  <option name="CONFIG_LOADER_FORTH" type="boolean" value="true"/>
   <option name="CONFIG_LOADER_XCOFF" type="boolean" value="false"/>
 
   <!-- Filesystem Configuration -->

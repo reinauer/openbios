@@ -24,19 +24,18 @@
 #include "libopenbios/aout_load.h"
 #endif
 
-#include "libopenbios/bootcode_load.h"
-#include "libopenbios/bootinfo_load.h"
 #include "libopenbios/elf_load.h"
-#include "libopenbios/fcode_load.h"
-#include "libopenbios/forth_load.h"
-#include "libopenbios/prep_load.h"
 #include "libopenbios/xcoff_load.h"
 
 
 void init_program(void)
 {
-	/* Get the value of load-base and use it to determine the correct loader
-           to use */
+	/* Try registered FCode program loaders first */
+	feval("(fcode-init-program)");
+	if (POP())
+		return;
+
+	/* Fallback to remaining C loaders */
 	ucell addr;
 
 	feval("load-base");
@@ -49,37 +48,9 @@ void init_program(void)
 	}
 #endif
 
-#ifdef CONFIG_LOADER_BOOTCODE
-	if (is_bootcode((char *)cell2pointer(addr))) {
-		bootcode_init_program();
-		return;
-	}
-#endif
-
-#ifdef CONFIG_LOADER_BOOTINFO
-	if (is_bootinfo((char *)cell2pointer(addr))) {
-		bootinfo_init_program();
-		return;
-	}
-#endif
-
 #ifdef CONFIG_LOADER_ELF
 	if (is_elf((Elf_ehdr *)cell2pointer(addr))) {
 		elf_init_program();
-		return;
-	}
-#endif
-
-#ifdef CONFIG_LOADER_FCODE
-	if (is_fcode((unsigned char *)cell2pointer(addr))) {
-		fcode_init_program();
-		return;
-	}
-#endif
-
-#ifdef CONFIG_LOADER_FORTH
-	if (is_forth((char *)cell2pointer(addr))) {
-		forth_init_program();
 		return;
 	}
 #endif
@@ -91,32 +62,6 @@ void init_program(void)
 	}
 #endif
 
-#ifdef CONFIG_LOADER_PREP
-	if (is_prep((char *)cell2pointer(addr))) {
-		prep_init_program();
-		return;
-	}
-#endif
-
-}
-
-void init_fcode_context(void)
-{
-	/* Execute FCode payload */
-	printk("Evaluating FCode...\n");
-	fword("load-base");
-	PUSH(1);
-	fword("byte-load");
-}
-
-
-void init_forth_context(void)
-{
-	/* Execute Forth payload */
-	printk("Evaluating Forth...\n");
-	fword("load-base");
-	feval("load-state >ls.file-size @");
-	fword("eval2");
 }
 
 void go(void)

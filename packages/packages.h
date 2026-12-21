@@ -25,6 +25,5 @@ extern void 	ext2_init( void );
 extern void 	grubfs_init( void );
 extern void	elf_loader_init( void );
 extern void	xcoff_loader_init( void );
-extern void	bootinfo_loader_init( void );
 
 #endif   /* _H_MODULES */

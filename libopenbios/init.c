@@ -21,6 +21,10 @@
 #include "libopenbios/fcode_modules.h"
 #include "libopenbios/initprogram.h"
 #include "libopenbios/load.h"
+#ifdef CONFIG_PPC
+#include "drivers/drivers.h"
+extern void flush_icache_range(char *start, char *stop);
+#endif
 #define NO_QEMU_PROTOS
 #include "arch/common/fw_cfg.h"
 
@@ -158,6 +162,39 @@ forth_load_dev(void)
 	load(ih);
 }
 
+/* ( -- ) */
+static void
+forth_arch_init_program(void)
+{
+	arch_init_program();
+}
+
+/* ( addr len -- ) */
+static void
+forth_flush_icache_range(void)
+{
+	ucell len = POP();
+	ucell addr = POP();
+#ifdef CONFIG_PPC
+	flush_icache_range((char *)cell2pointer(addr),
+			   (char *)cell2pointer(addr + len));
+#else
+	(void)addr;
+	(void)len;
+#endif
+}
+
+/* ( -- flag ) */
+static void
+forth_is_apple(void)
+{
+#ifdef CONFIG_PPC
+	PUSH(is_apple() ? -1 : 0);
+#else
+	PUSH(0);
+#endif
+}
+
 void
 openbios_init( void )
 {
@@ -178,6 +215,11 @@ openbios_init( void )
 
 	// Bind device load dispatcher for FCode packages (disk-label, *-parts)
 	bind_func("(load-dev)", forth_load_dev);
+
+	// Bind thin architecture hooks for FCode program loaders
+	bind_func("(arch-init-program)", forth_arch_init_program);
+	bind_func("(flush-icache-range)", forth_flush_icache_range);
+	bind_func("(is-apple?)", forth_is_apple);
 	
 	// Bind IEEE 1275-1994 5.3.7.2 device-register access words
 	PUSH_xt(bind_noname_func(rbfetch));

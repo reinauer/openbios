@@ -29,24 +29,8 @@
 #include "libopenbios/aout_load.h"
 #endif
 
-#ifdef CONFIG_LOADER_FCODE
-#include "libopenbios/fcode_load.h"
-#endif
-
-#ifdef CONFIG_LOADER_FORTH
-#include "libopenbios/forth_load.h"
-#endif
-
 #ifdef CONFIG_LOADER_XCOFF
 #include "libopenbios/xcoff_load.h"
-#endif
-
-#ifdef CONFIG_LOADER_BOOTCODE
-#include "libopenbios/bootcode_load.h"
-#endif
-
-#ifdef CONFIG_LOADER_PREP
-#include "libopenbios/prep_load.h"
 #endif
 
 
@@ -58,11 +42,10 @@ void *elf_boot_notes = NULL;
 void load(ihandle_t dev)
 {
 	/* Invoke the loaders on the specified device */
+	ucell addr = POP();
+#ifdef CONFIG_LOADER_ELF
 	char *param;
-
-	/* TODO: Currently the internal loader APIs use load-base directly, so
-	   drop the address */
-	POP();
+#endif
 
 #ifdef CONFIG_LOADER_ELF
 
@@ -88,20 +71,6 @@ void load(ihandle_t dev)
         }
 #endif
 
-#ifdef CONFIG_LOADER_FCODE
-	if (fcode_load(dev) != LOADER_NOT_SUPPORT) {
-            feval("load-state >ls.file-size @");
-            return;
-        }
-#endif
-
-#ifdef CONFIG_LOADER_FORTH
-	if (forth_load(dev) != LOADER_NOT_SUPPORT) {
-            feval("load-state >ls.file-size @");
-            return;
-        }
-#endif
-
 #ifdef CONFIG_LOADER_XCOFF
 	if (xcoff_load(dev) != LOADER_NOT_SUPPORT) {
             feval("load-state >ls.file-size @");
@@ -109,21 +78,8 @@ void load(ihandle_t dev)
         }
 #endif
 
-#ifdef CONFIG_LOADER_BOOTCODE
-	/* Check for a "raw" %BOOT bootcode payload */
-	if (bootcode_load(dev) != LOADER_NOT_SUPPORT) {
-            feval("load-state >ls.file-size @");
-            return;
-        }
-#endif
-
-#ifdef CONFIG_LOADER_PREP
-	if (prep_load(dev) != LOADER_NOT_SUPPORT) {
-            feval("load-state >ls.file-size @");
-            return;
-        }
-#endif
-
-        /* Didn't load anything, so return zero size */
-        PUSH(0);
+	/* Delegate to registered FCode loaders (fcode, forth, bootcode, prep) */
+	PUSH(addr);
+	PUSH_ih(dev);
+	feval("(fcode-load-dev)");
 }

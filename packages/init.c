@@ -72,8 +72,20 @@ modules_init( void )
 #ifdef CONFIG_LOADER_ELF
 	elf_loader_init();
 #endif
+#ifdef CONFIG_LOADER_BOOTCODE
+	init_fcode_package("bootcode-loader");
+#endif
 #ifdef CONFIG_LOADER_BOOTINFO
-	bootinfo_loader_init();
+	init_fcode_package("bootinfo-loader");
+#endif
+#ifdef CONFIG_LOADER_FCODE
+	init_fcode_package("fcode-loader");
+#endif
+#ifdef CONFIG_LOADER_FORTH
+	init_fcode_package("forth-loader");
+#endif
+#ifdef CONFIG_LOADER_PREP
+	init_fcode_package("prep-loader");
 #endif
 
 }
