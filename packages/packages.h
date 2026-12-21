@@ -20,7 +20,6 @@
 extern void	files_init( void );
 extern void 	hfsp_init( void );
 extern void 	hfs_init( void );
-extern void 	ext2_init( void );
 extern void 	grubfs_init( void );
 
 #endif   /* _H_MODULES */

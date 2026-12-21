@@ -60,9 +60,6 @@ static const struct fsys_entry fsys_table[] = {
 # ifdef CONFIG_FSYS_FAT
     {"fat", fat_mount, fat_read, fat_dir, NULL, NULL},
 # endif
-# ifdef CONFIG_FSYS_EXT2FS
-    {"ext2fs", ext2fs_mount, ext2fs_read, ext2fs_dir, NULL, NULL},
-# endif
 # ifdef CONFIG_FSYS_UFS
     {"ufs", ufs_mount, ufs_read, ufs_dir, NULL, ufs_embed},
 # endif

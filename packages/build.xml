@@ -13,6 +13,7 @@
  <fcode source="deblocker.fs" name="fcode/deblocker.fc" module="deblocker" condition="DEBLOCKER"/>
  <fcode source="disk-label.fs" name="fcode/disk-label.fc" module="disk-label" condition="DISK_LABEL"/>
  <fcode source="elf-loader.fs" name="fcode/elf-loader.fc" module="elf-loader" condition="LOADER_ELF"/>
+ <fcode source="ext2-file-system.fs" name="fcode/ext2-file-system.fc" module="ext2-file-system" condition="EXT2"/>
  <fcode source="fcode-loader.fs" name="fcode/fcode-loader.fc" module="fcode-loader" condition="LOADER_FCODE"/>
  <fcode source="forth-loader.fs" name="fcode/forth-loader.fc" module="forth-loader" condition="LOADER_FORTH"/>
  <fcode source="iso9660-file-system.fs" name="fcode/iso9660-file-system.fc" module="iso9660-file-system" condition="ISO9660"/>

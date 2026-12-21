@@ -197,12 +197,6 @@ int fat_read (char *buf, int len);
 int fat_dir (char *dirname);
 #endif
 
-#ifdef CONFIG_FSYS_EXT2FS
-int ext2fs_mount (void);
-int ext2fs_read (char *buf, int len);
-int ext2fs_dir (char *dirname);
-#endif
-
 #ifdef CONFIG_FSYS_UFS
 int ufs_mount (void);
 int ufs_read (char *buf, int len);

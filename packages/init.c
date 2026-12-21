@@ -46,7 +46,7 @@ modules_init( void )
 	hfs_init();
 #endif
 #ifdef CONFIG_EXT2
-	ext2_init();
+	init_fcode_package("ext2-file-system");
 #endif
 #ifdef CONFIG_ISO9660
 	init_fcode_package("iso9660-file-system");
