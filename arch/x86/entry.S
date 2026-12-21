@@ -303,6 +303,47 @@ _idt:
         .fill   20, 8, 0        # idt is unitiailzed
 _idt_end:
 
+        .globl  x86_probe_read, x86_probe_write, x86_peek_recovery
+
+/* int x86_probe_read(uint32_t addr, int size, uint32_t *val) */
+x86_probe_read:
+        movl    4(%esp), %ecx
+        movl    8(%esp), %edx
+        cmpl    $1, %edx
+        je      1f
+        cmpl    $2, %edx
+        je      2f
+        movl    (%ecx), %eax
+        jmp     3f
+1:      movzbl  (%ecx), %eax
+        jmp     3f
+2:      movzwl  (%ecx), %eax
+3:      movl    12(%esp), %edx
+        movl    %eax, (%edx)
+        xorl    %eax, %eax
+        ret
+
+/* int x86_probe_write(uint32_t addr, int size, uint32_t val) */
+x86_probe_write:
+        movl    4(%esp), %ecx
+        movl    8(%esp), %edx
+        movl    12(%esp), %eax
+        cmpl    $1, %edx
+        je      1f
+        cmpl    $2, %edx
+        je      2f
+        movl    %eax, (%ecx)
+        jmp     3f
+1:      movb    %al, (%ecx)
+        jmp     3f
+2:      movw    %ax, (%ecx)
+3:      xorl    %eax, %eax
+        ret
+
+x86_peek_recovery:
+        movl    $-1, %eax
+        ret
+
         .globl  arch_nvram_size, arch_nvram_get, arch_nvram_put
 arch_nvram_size:
         xor     %eax, %eax

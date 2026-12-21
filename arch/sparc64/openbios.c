@@ -806,6 +806,8 @@ dma_sync(void)
 }
 
 extern volatile uint64_t *obp_ticks_pointer;
+extern void sparc64_arch_peek(void);
+extern void sparc64_arch_poke(void);
 
 static void
 arch_init( void )
@@ -848,6 +850,12 @@ arch_init( void )
         bind_func("sparc64-power-off", sparc64_power_off);
         push_str("' sparc64-power-off to power-off");
         fword("eval");
+
+        /* Bind fault-trapping peek/poke */
+        bind_func("(sparc64-peek)", sparc64_arch_peek);
+        bind_func("(sparc64-poke)", sparc64_arch_poke);
+        feval("['] (sparc64-peek) to (arch-peek) ['] (sparc64-poke) to (arch-poke)");
+        feval("['] (arch-peek-dispatch) to (peek) ['] (arch-poke-dispatch) to (poke)");
 
 	bind_func("platform-boot", boot );
 }

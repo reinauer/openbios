@@ -19,7 +19,7 @@
 
 void boot(void);
 
-#define DICTIONARY_SIZE (256*1024)      /* 256K for the dictionary   */
+#define DICTIONARY_SIZE (768*1024)      /* 768K for the dictionary   */
 static char intdict[DICTIONARY_SIZE];
 
 static void init_memory(void)

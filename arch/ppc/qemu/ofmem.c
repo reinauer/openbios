@@ -28,9 +28,19 @@
 #define SLB_VSID_SHIFT 12
 
 /* called from assembly */
+extern void mcheck_exception(void);
 extern void dsi_exception(void);
 extern void isi_exception(void);
 extern void setup_mmu(unsigned long code_base);
+extern int ppc_probe_read(unsigned long addr, int size, ucell *val);
+extern int ppc_probe_write(unsigned long addr, int size, ucell val);
+extern void ppc_peek_recovery(void);
+extern void unexpected_excep(int vector);
+void ppc_arch_peek(void);
+void ppc_arch_poke(void);
+
+volatile int ppc_peek_active = 0;
+volatile int ppc_peek_fault = 0;
 
 /*
  * From Apple's BootX source comments:
@@ -448,17 +458,86 @@ static void hash_page(unsigned long ea, phys_addr_t phys, ucell mode)
 }
 
 void
+mcheck_exception(void)
+{
+    volatile int *peek_active = global_ptr_real((void *)&ppc_peek_active);
+    volatile int *peek_fault = global_ptr_real((void *)&ppc_peek_fault);
+
+    if (*peek_active) {
+        *peek_fault = 1;
+        asm volatile("mtsrr0 %0" :: "r" ((unsigned long)&ppc_peek_recovery));
+        return;
+    }
+
+    unexpected_excep(0x200);
+}
+
+void
 dsi_exception(void)
 {
     unsigned long dar, dsisr;
     ucell mode;
     phys_addr_t phys;
+    volatile int *peek_active = global_ptr_real((void *)&ppc_peek_active);
+    volatile int *peek_fault = global_ptr_real((void *)&ppc_peek_fault);
 
     asm volatile("mfdar %0" : "=r" (dar) : );
     asm volatile("mfdsisr %0" : "=r" (dsisr) : );
 
+    if (*peek_active) {
+        if (!(dar >= OF_CODE_START && dar <= 0xffffffffUL) &&
+            ofmem_translate(dar, &mode) == -1) {
+            *peek_fault = 1;
+            asm volatile("mtsrr0 %0" :: "r" ((unsigned long)&ppc_peek_recovery));
+            return;
+        }
+    }
+
     phys = ea_to_phys(dar, &mode);
     hash_page(dar, phys, mode);
+}
+
+void
+ppc_arch_peek(void)
+{
+    ucell size = POP();
+    unsigned long addr = (unsigned long)POP();
+    ucell val = 0;
+    int err;
+
+    ppc_peek_fault = 0;
+    ppc_peek_active = 1;
+    asm volatile("sync" ::: "memory");
+    err = ppc_probe_read(addr, size, &val);
+    ppc_peek_active = 0;
+
+    if (err || ppc_peek_fault) {
+        PUSH(0);
+    } else {
+        PUSH(val);
+        PUSH(-1);
+    }
+}
+
+void
+ppc_arch_poke(void)
+{
+    ucell size = POP();
+    unsigned long addr = (unsigned long)POP();
+    ucell val = POP();
+    int err;
+
+    ppc_peek_fault = 0;
+    ppc_peek_active = 1;
+    asm volatile("sync" ::: "memory");
+    err = ppc_probe_write(addr, size, val);
+    ppc_peek_active = 0;
+
+    if (err || ppc_peek_fault) {
+        PUSH(0);
+    } else {
+        PUSH(-1);
+    }
 }
 
 void

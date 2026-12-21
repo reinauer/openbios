@@ -50,6 +50,9 @@ static void init_memory(void)
 	PUSH(0x9FFFF);
 }
 
+extern void x86_arch_peek(void);
+extern void x86_arch_poke(void);
+
 static void
 arch_init( void )
 {
@@ -84,6 +87,11 @@ arch_init( void )
 #endif
 	device_end();
 	bind_func("platform-boot", boot );
+
+	bind_func("(x86-peek)", x86_arch_peek);
+	bind_func("(x86-poke)", x86_arch_poke);
+	feval("['] (x86-peek) to (arch-peek) ['] (x86-poke) to (arch-poke)");
+	feval("['] (arch-peek-dispatch) to (peek) ['] (arch-poke-dispatch) to (poke)");
 }
 
 extern struct _console_ops arch_console_ops;

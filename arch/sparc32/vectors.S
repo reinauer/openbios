@@ -56,7 +56,7 @@ t_zero:         b entry; nop; nop; nop;
                 BTRAP(0x1) BTRAP(0x2) BTRAP(0x3) BTRAP(0x4)
 t_wovf:         WINDOW_SPILL                        /* Window Overflow               */
 t_wunf:         WINDOW_FILL                         /* Window Underflow              */
-                BTRAP(0x7)
+                TRAP_DFAULT(0x7)
                 BTRAP(0x8)
                 TRAP_DFAULT(0x9)
                 BTRAP(0xa) BTRAP(0xb) BTRAP(0xc) BTRAP(0xd) BTRAP(0xe) BTRAP(0xf)
@@ -232,13 +232,15 @@ ignore_dfault:
 
 handle_dfault:
         /* If ignore_dfault is 0, fall through to normal exception handler */
-        sethi   %hi(ignore_dfault), %l4
-        ld      [%l4 + %lo(ignore_dfault)], %l4
+        sethi   %hi(ignore_dfault), %l5
+        ld      [%l5 + %lo(ignore_dfault)], %l4
         tst     %l4
         bz,a    bug
          mov    %l7, %g1
 
-        /* Otherwise skip the faulting instruction and return */
+        /* Record that a data/alignment fault occurred and skip instruction */
+        mov     1, %l4
+        st      %l4, [%l5 + %lo(ignore_dfault)]
         jmp     %l2
          rett   %l2 + 4
 

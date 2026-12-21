@@ -102,6 +102,10 @@ trap_table:
                 ba routine;  mov level, %g1; nop; nop; nop; nop; nop; nop;
 #define BTRAP(lvl)                                      \
                  ba bug; mov lvl, %g1; nop; nop; nop; nop; nop; nop;
+#define PEEK_TRAP(lvl)                                  \
+                 ba data_fault_check; mov lvl, %g1; nop; nop; nop; nop; nop; nop;
+#define PEEK_TRAPS(x) PEEK_TRAP(x) PEEK_TRAP(x+1) PEEK_TRAP(x+2) PEEK_TRAP(x+3) PEEK_TRAP(x+4) PEEK_TRAP(x+5) PEEK_TRAP(x+6) PEEK_TRAP(x+7)
+#define PEEK_TRAPS4(x) PEEK_TRAP(x) PEEK_TRAP(x+1) PEEK_TRAP(x+2) PEEK_TRAP(x+3)
 #define BTRAPTL1(lvl) BTRAP(lvl)
 #define BTRAPS(x) BTRAP(x) BTRAP(x+1) BTRAP(x+2) BTRAP(x+3) BTRAP(x+4) BTRAP(x+5) BTRAP(x+6) BTRAP(x+7)
 #define BTRAPS4(x) BTRAP(x) BTRAP(x+1) BTRAP(x+2) BTRAP(x+3)
@@ -121,7 +125,7 @@ sparc64_ttable_tl0:
 		BTRAP(0x20) BTRAP(0x21) BTRAP(0x22) BTRAP(0x23)
 		CLEAN_WINDOW ! 24-27
 		BTRAPS(0x28)
-		BTRAPS(0x30) BTRAPS(0x38)
+		PEEK_TRAPS(0x30) PEEK_TRAPS(0x38)
 		BTRAP(0x40) BTRAP(0x41) BTRAP(0x42) BTRAP(0x43)
 tl0_irq4:	TRAP_IRQ(handler_irq, 4)
 tl0_irq5:	TRAP_IRQ(handler_irq, 5)  TRAP_IRQ(handler_irq, 6)
@@ -141,7 +145,7 @@ tl0_irq15:	TRAP_IRQ(handler_irq, 15)
 		TRAP_HANDLER(reload_DMMU_tlb)    ! 0x69 : data_access_MMU_miss
 		TRAP_HANDLER(reload_DMMU_tlb)    ! 0x6A : data_access_MMU_miss
 		TRAP_HANDLER(reload_DMMU_tlb)    ! 0x6B : data_access_MMU_miss
-		BTRAPS4(0x6C)    ! data_access_protection
+		PEEK_TRAPS4(0x6C)    ! data_access_protection
 		BTRAPS(0x70) BTRAPS(0x78)
 tl0_s0n:        SPILL_WINDOW
 tl0_s1n:        SPILL_WINDOW
@@ -208,7 +212,7 @@ sparc64_ttable_tl1:
 		BTRAPTL1(0x20) BTRAPTL1(0x21) BTRAPTL1(0x22) BTRAPTL1(0x23)
 		CLEAN_WINDOW ! 24-27
 		BTRAPS(0x28)
-		BTRAPS(0x30) BTRAPS(0x38)
+		PEEK_TRAPS(0x30) PEEK_TRAPS(0x38)
 		BTRAPTL1(0x40) BTRAPTL1(0x41) BTRAPTL1(0x42) BTRAPTL1(0x43)
 tl1_irq4:	TRAP_IRQ(handler_irq, 4)
 tl1_irq5:	TRAP_IRQ(handler_irq, 5)  TRAP_IRQ(handler_irq, 6)
@@ -228,7 +232,7 @@ tl1_irq15:	TRAP_IRQ(handler_irq, 15)
 		TRAP_HANDLER(reload_DMMU_tlb)    ! 0x69 : data_access_MMU_miss
 		TRAP_HANDLER(reload_DMMU_tlb)    ! 0x6A : data_access_MMU_miss
 		TRAP_HANDLER(reload_DMMU_tlb)    ! 0x6B : data_access_MMU_miss
-		BTRAPS4(0x6C)    ! data_access_protection
+		PEEK_TRAPS4(0x6C)    ! data_access_protection
 		BTRAPS(0x70) BTRAPS(0x78)
 tl1_s0n:        SPILL_WINDOW
 tl1_s1n:        SPILL_WINDOW
@@ -295,6 +299,13 @@ obp_ticks_pointer:
 	! Saved context state
 debug_context:
 	.xword 0
+
+	.globl sparc64_peek_active, sparc64_peek_fault
+	.align 4
+sparc64_peek_active:
+	.word 0
+sparc64_peek_fault:
+	.word 0
 
         .section ".text", "ax"
 
@@ -426,7 +437,20 @@ reload_DMMU_tlb:
 	ldx	[%g7], %g1
 	add	%g1, CONTEXT_STATE_SIZE, %g1
 	stx	%g1, [%g7]
-	
+
+	setx	sparc64_peek_active, %g2, %g3
+	lduw	[%g3], %g2
+	brz,pt	%g2, 1f
+	 nop
+	setx	sparc64_peek_fault, %g2, %g3
+	lduw	[%g3], %g2
+	brz,pt	%g2, 1f
+	 nop
+	setx	sparc64_peek_recovery, %g2, %g3
+	wrpr	%g3, 0, %tpc
+	add	%g3, 4, %g3
+	wrpr	%g3, 0, %tnpc
+1:
 	retry
 
 reload_IMMU_tlb:
@@ -512,7 +536,20 @@ reload_IMMU_tlb:
 	ldx	[%g7], %g1
 	add	%g1, CONTEXT_STATE_SIZE, %g1
 	stx	%g1, [%g7]
-	
+
+	setx	sparc64_peek_active, %g2, %g3
+	lduw	[%g3], %g2
+	brz,pt	%g2, 1f
+	 nop
+	setx	sparc64_peek_fault, %g2, %g3
+	lduw	[%g3], %g2
+	brz,pt	%g2, 1f
+	 nop
+	setx	sparc64_peek_recovery, %g2, %g3
+	wrpr	%g3, 0, %tpc
+	add	%g3, 4, %g3
+	wrpr	%g3, 0, %tnpc
+1:
 	retry
 
 
@@ -657,6 +694,73 @@ tick_rearm:
         wr      %g1, 0, %tick_cmpr
 tick_compare_disabled:
         retry
+
+	.globl sparc64_probe_read, sparc64_probe_write, sparc64_peek_recovery
+
+/* int sparc64_probe_read(unsigned long addr, int size, uint64_t *val) */
+sparc64_probe_read:
+	cmp	%o1, 1
+	be	1f
+	 cmp	%o1, 2
+	be	2f
+	 cmp	%o1, 4
+	be	3f
+	 nop
+	ldx	[%o0], %o3
+	ba	4f
+	 nop
+1:	ldub	[%o0], %o3
+	ba	4f
+	 nop
+2:	lduh	[%o0], %o3
+	ba	4f
+	 nop
+3:	lduw	[%o0], %o3
+4:	membar	#Sync
+	stx	%o3, [%o2]
+	retl
+	 mov	0, %o0
+
+/* int sparc64_probe_write(unsigned long addr, int size, uint64_t val) */
+sparc64_probe_write:
+	cmp	%o1, 1
+	be	1f
+	 cmp	%o1, 2
+	be	2f
+	 cmp	%o1, 4
+	be	3f
+	 nop
+	stx	%o2, [%o0]
+	ba	4f
+	 nop
+1:	stb	%o2, [%o0]
+	ba	4f
+	 nop
+2:	sth	%o2, [%o0]
+	ba	4f
+	 nop
+3:	stw	%o2, [%o0]
+4:	membar	#Sync
+	retl
+	 mov	0, %o0
+
+sparc64_peek_recovery:
+	retl
+	 mov	-1, %o0
+
+data_fault_check:
+	setx	sparc64_peek_active, %g2, %g3
+	lduw	[%g3], %g2
+	brz,pt	%g2, bug
+	 nop
+	setx	sparc64_peek_fault, %g2, %g3
+	mov	1, %g2
+	stw	%g2, [%g3]
+	setx	sparc64_peek_recovery, %g2, %g3
+	wrpr	%g3, 0, %tpc
+	add	%g3, 4, %g3
+	wrpr	%g3, 0, %tnpc
+	retry
 
 handler_irq:
 __divide_error:

@@ -297,7 +297,8 @@ trap_error:
 	mtctr r4
 	bctr
 
-ILLEGAL_VECTOR( 0x200 )
+VECTOR( 0x200, "MCE" ):
+	b	real_mcheck
 
 VECTOR( 0x300, "DSI" ):
 	b	real_dsi
@@ -355,6 +356,13 @@ VECTOR( 0x2200, "ISI_64" ):
 	EXCEPTION_EPILOGUE_64
 
 #endif
+
+real_mcheck:
+	EXCEPTION_PREAMBLE
+	LOAD_REG_FUNC(r3, mcheck_exception)
+	mtctr	r3
+	bctrl
+	b exception_return
 
 real_dsi:
 	EXCEPTION_PREAMBLE
@@ -680,6 +688,43 @@ _GLOBAL(flush_dcache_range):
         bdnz    2b
         sync
         blr
+
+/* int ppc_probe_read(unsigned long addr, int size, uint32_t *val) */
+_GLOBAL(ppc_probe_read):
+	cmpwi	r4, 1
+	beq	1f
+	cmpwi	r4, 2
+	beq	2f
+	lwz	r7, 0(r3)
+	b	3f
+1:	lbz	r7, 0(r3)
+	b	3f
+2:	lhz	r7, 0(r3)
+3:	sync
+	isync
+	stw	r7, 0(r5)
+	li	r3, 0
+	blr
+
+/* int ppc_probe_write(unsigned long addr, int size, uint32_t val) */
+_GLOBAL(ppc_probe_write):
+	cmpwi	r4, 1
+	beq	1f
+	cmpwi	r4, 2
+	beq	2f
+	stw	r5, 0(r3)
+	b	3f
+1:	stb	r5, 0(r3)
+	b	3f
+2:	sth	r5, 0(r3)
+3:	sync
+	isync
+	li	r3, 0
+	blr
+
+_GLOBAL(ppc_peek_recovery):
+	li	r3, -1
+	blr
 
         /* Get RAM size from QEMU configuration device */
 

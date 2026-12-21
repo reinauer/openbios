@@ -2,7 +2,7 @@
 \ 
 \ this code implements IEEE 1275-1994 ch. 5.3.7
 \ 
-\ Copyright (C) 2003 Stefan Reinauer
+\ Copyright (C) 2003-2026 Stefan Reinauer
 \ 
 \ See the file "COPYING" for further information about
 \ the copyright and warranty status of this work.
@@ -53,6 +53,55 @@ defer (poke)
 : lpoke    ( quad qaddr -- okay? )
   ['] l! (poke)
   ;
+
+64bit? [IF]
+: xpeek    ( oaddr -- false | o true )
+  ['] x@ (peek)
+  ;
+
+: xpoke    ( o oaddr -- okay? )
+  ['] x! (poke)
+  ;
+[THEN]
+
+defer (arch-peek)    ( addr size -- false | val true )
+defer (arch-poke)    ( val addr size -- okay? )
+
+64bit? [IF]
+: (arch-peek-dispatch)    ( addr xt -- false | val true )
+  dup ['] c@ = if drop 1 (arch-peek) exit then
+  dup ['] w@ = if drop 2 (arch-peek) exit then
+  dup ['] l@ = if drop 4 (arch-peek) exit then
+  dup ['] @  = if drop /n (arch-peek) exit then
+  dup ['] x@ = if drop 8 (arch-peek) exit then
+  execute true
+  ;
+
+: (arch-poke-dispatch)    ( val addr xt -- okay? )
+  dup ['] c! = if drop 1 (arch-poke) exit then
+  dup ['] w! = if drop 2 (arch-poke) exit then
+  dup ['] l! = if drop 4 (arch-poke) exit then
+  dup ['] !  = if drop /n (arch-poke) exit then
+  dup ['] x! = if drop 8 (arch-poke) exit then
+  execute true
+  ;
+[ELSE]
+: (arch-peek-dispatch)    ( addr xt -- false | val true )
+  dup ['] c@ = if drop 1 (arch-peek) exit then
+  dup ['] w@ = if drop 2 (arch-peek) exit then
+  dup ['] l@ = if drop 4 (arch-peek) exit then
+  dup ['] @  = if drop /n (arch-peek) exit then
+  execute true
+  ;
+
+: (arch-poke-dispatch)    ( val addr xt -- okay? )
+  dup ['] c! = if drop 1 (arch-poke) exit then
+  dup ['] w! = if drop 2 (arch-poke) exit then
+  dup ['] l! = if drop 4 (arch-poke) exit then
+  dup ['] !  = if drop /n (arch-poke) exit then
+  execute true
+  ;
+[THEN]
 
 
 \ 5.3.7.2 Device-register access

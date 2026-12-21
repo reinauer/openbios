@@ -1,5 +1,6 @@
 #include "config.h"
 #include "libopenbios/bindings.h"
+#include "kernel/stack.h"
 #include "asm/types.h"
 
 
@@ -50,9 +51,66 @@ void do_nothing(void)
 	printk("Doing nothing\n");
 }
 
+extern int x86_probe_read(uint32_t addr, int size, uint32_t *val);
+extern int x86_probe_write(uint32_t addr, int size, uint32_t val);
+extern void x86_peek_recovery(void);
+
+volatile int x86_peek_active = 0;
+volatile int x86_peek_fault = 0;
+
+void x86_arch_peek(void);
+void x86_arch_peek(void)
+{
+	ucell size = POP();
+	uint32_t addr = (uint32_t)POP();
+	uint32_t val = 0;
+	int err;
+
+	x86_peek_fault = 0;
+	x86_peek_active = 1;
+	__asm__ __volatile__("" ::: "memory");
+	err = x86_probe_read(addr, size, &val);
+	x86_peek_active = 0;
+
+	if (err || x86_peek_fault) {
+		PUSH(0);
+	} else {
+		PUSH(val);
+		PUSH(-1);
+	}
+}
+
+void x86_arch_poke(void);
+void x86_arch_poke(void)
+{
+	ucell size = POP();
+	uint32_t addr = (uint32_t)POP();
+	uint32_t val = (uint32_t)POP();
+	int err;
+
+	x86_peek_fault = 0;
+	x86_peek_active = 1;
+	__asm__ __volatile__("" ::: "memory");
+	err = x86_probe_write(addr, size, val);
+	x86_peek_active = 0;
+
+	if (err || x86_peek_fault) {
+		PUSH(0);
+	} else {
+		PUSH(-1);
+	}
+}
+
 void x86_exception(struct eregs *info);
 void x86_exception(struct eregs *info)
 {
+	if (x86_peek_active &&
+	    (info->vector == 12 || info->vector == 13 || info->vector == 14 ||
+	     info->vector == 17 || info->vector == 18)) {
+		x86_peek_fault = 1;
+		info->eip = (uint32_t)x86_peek_recovery;
+		return;
+	}
 	if(info->vector <= 18) {
 		printk("\nUnexpected Exception: %s",
 				exception_names[info->vector]);

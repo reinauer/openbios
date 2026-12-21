@@ -18,6 +18,7 @@
 #include <sys/types.h>
 #include <sys/stat.h>
 #include <stdarg.h>
+#include <setjmp.h>
 
 #ifdef __GLIBC__
 #define _GNU_SOURCE
@@ -40,7 +41,7 @@
 #include "libopenbios/ofmem.h"
 
 #define MEMORY_SIZE	(4*1024*1024)	/* 4M ram for hosted system */
-#define DICTIONARY_SIZE	(256*1024)	/* 256k for the dictionary   */
+#define DICTIONARY_SIZE	(768*1024)	/* 768k for the dictionary   */
 
 #if defined(_FILE_OFFSET_BITS) && (_FILE_OFFSET_BITS==64)
 #define lseek lseek64
@@ -63,6 +64,8 @@ static int diskemu;
 
 static int segfault = 0;
 static int verbose = 0;
+static volatile sig_atomic_t unix_peek_active = 0;
+static sigjmp_buf unix_peek_jmp;
 
 #if defined(CONFIG_PPC) || defined(CONFIG_SPARC64)
 unsigned long isa_io_base;
@@ -316,6 +319,11 @@ segv_handler(int signo __attribute__ ((unused)),
 	static int count = 0;
 	ucell addr = 0xdeadbeef;
 
+	if (unix_peek_active) {
+		unix_peek_active = 0;
+		siglongjmp(unix_peek_jmp, 1);
+	}
+
 	if (count) {
 		printk("Died while dumping forth dictionary core.\n");
 		goto out;
@@ -395,6 +403,81 @@ void exception(__attribute__((unused)) cell no)
 }
 
 static void
+unix_arch_peek(void)
+{
+	ucell size = POP();
+	uintptr_t addr = (uintptr_t)POP();
+	ucell val = 0;
+
+	if (sigsetjmp(unix_peek_jmp, 1) != 0) {
+		unix_peek_active = 0;
+		PUSH(0);
+		return;
+	}
+
+	unix_peek_active = 1;
+	switch (size) {
+	case 1:
+		val = *(volatile uint8_t *)addr;
+		break;
+	case 2:
+		val = *(volatile uint16_t *)addr;
+		break;
+	case 4:
+		val = *(volatile uint32_t *)addr;
+		break;
+#if BITS == 64
+	case 8:
+		val = *(volatile uint64_t *)addr;
+		break;
+#endif
+	default:
+		val = *(volatile ucell *)addr;
+		break;
+	}
+	unix_peek_active = 0;
+	PUSH(val);
+	PUSH(-1);
+}
+
+static void
+unix_arch_poke(void)
+{
+	ucell size = POP();
+	uintptr_t addr = (uintptr_t)POP();
+	ucell val = POP();
+
+	if (sigsetjmp(unix_peek_jmp, 1) != 0) {
+		unix_peek_active = 0;
+		PUSH(0);
+		return;
+	}
+
+	unix_peek_active = 1;
+	switch (size) {
+	case 1:
+		*(volatile uint8_t *)addr = (uint8_t)val;
+		break;
+	case 2:
+		*(volatile uint16_t *)addr = (uint16_t)val;
+		break;
+	case 4:
+		*(volatile uint32_t *)addr = (uint32_t)val;
+		break;
+#if BITS == 64
+	case 8:
+		*(volatile uint64_t *)addr = (uint64_t)val;
+		break;
+#endif
+	default:
+		*(volatile ucell *)addr = val;
+		break;
+	}
+	unix_peek_active = 0;
+	PUSH(-1);
+}
+
+static void
 arch_init( void )
 {
 	openbios_init();
@@ -403,6 +486,10 @@ arch_init( void )
 		blk_init();
 
 	device_end();
+	bind_func("(unix-peek)", unix_arch_peek);
+	bind_func("(unix-poke)", unix_arch_poke);
+	feval("['] (unix-peek) to (arch-peek) ['] (unix-poke) to (arch-poke)");
+	feval("['] (arch-peek-dispatch) to (peek) ['] (arch-poke-dispatch) to (poke)");
         bind_func("platform-boot", boot);
 }
 
@@ -537,6 +624,7 @@ int main(int argc, char *argv[])
 		sigemptyset(&sa.sa_mask);
 		sa.sa_flags = SA_SIGINFO | SA_NODEFER;
 		sigaction(SIGSEGV, &sa, NULL);
+		sigaction(SIGBUS, &sa, NULL);
 
 		if (verbose)
 			printk("done.\n");

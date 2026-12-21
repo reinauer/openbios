@@ -185,6 +185,13 @@ dtlb_load(void)
     dtlb_load3(vaddr, tte_data, idx);
 }
 
+extern volatile int sparc64_peek_active;
+extern volatile int sparc64_peek_fault;
+extern int sparc64_probe_read(unsigned long addr, int size, uint64_t *val);
+extern int sparc64_probe_write(unsigned long addr, int size, uint64_t val);
+void sparc64_arch_peek(void);
+void sparc64_arch_poke(void);
+
 /* MMU D-TLB miss handler */
 void
 dtlb_miss_handler(void)
@@ -207,6 +214,10 @@ dtlb_miss_handler(void)
 		/* Check the result first... */
 		tte_data = POP();
 		if (!tte_data) {
+			if (sparc64_peek_active) {
+				sparc64_peek_fault = 1;
+				return;
+			}
 			bug();
 		} else {
 			/* Grab the real data */
@@ -215,16 +226,65 @@ dtlb_miss_handler(void)
 	} else {
 		/* Search the ofmem linked list for this virtual address */
 		tte_data = find_tte(faultva);
+		if (tte_data == -1UL)
+			tte_data = 0;
 	}
 
 	if (tte_data) {
 		/* Update MMU */
 		dtlb_load2(faultva, tte_data);
 	} else {
+		if (sparc64_peek_active) {
+			sparc64_peek_fault = 1;
+			return;
+		}
 		/* If we got here, there was no translation so fail */
 		bug();
 	}
 
+}
+
+void
+sparc64_arch_peek(void)
+{
+	ucell size = POP();
+	unsigned long addr = (unsigned long)POP();
+	uint64_t val = 0;
+	int err;
+
+	sparc64_peek_fault = 0;
+	sparc64_peek_active = 1;
+	asm volatile("membar #Sync" ::: "memory");
+	err = sparc64_probe_read(addr, size, &val);
+	sparc64_peek_active = 0;
+
+	if (err || sparc64_peek_fault) {
+		PUSH(0);
+	} else {
+		PUSH((ucell)val);
+		PUSH(-1);
+	}
+}
+
+void
+sparc64_arch_poke(void)
+{
+	ucell size = POP();
+	unsigned long addr = (unsigned long)POP();
+	uint64_t val = (uint64_t)POP();
+	int err;
+
+	sparc64_peek_fault = 0;
+	sparc64_peek_active = 1;
+	asm volatile("membar #Sync" ::: "memory");
+	err = sparc64_probe_write(addr, size, val);
+	sparc64_peek_active = 0;
+
+	if (err || sparc64_peek_fault) {
+		PUSH(0);
+	} else {
+		PUSH(-1);
+	}
 }
 
 /*

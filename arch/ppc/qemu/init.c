@@ -197,6 +197,8 @@ static const pci_arch_t known_arch[] = {
 unsigned long isa_io_base;
 
 extern struct _console_ops mac_console_ops, prep_console_ops;
+extern void ppc_arch_peek(void);
+extern void ppc_arch_poke(void);
 
 void
 entry(void)
@@ -921,6 +923,11 @@ arch_of_init(void)
     feval("['] ppc-dma-map-in to (dma-map-in)");
     bind_func("ppc-dma-sync", dma_sync);
     feval("['] ppc-dma-sync to (dma-sync)");
+
+    bind_func("(ppc-peek)", ppc_arch_peek);
+    bind_func("(ppc-poke)", ppc_arch_poke);
+    feval("['] (ppc-peek) to (arch-peek) ['] (ppc-poke) to (arch-poke)");
+    feval("['] (arch-peek-dispatch) to (peek) ['] (arch-poke-dispatch) to (poke)");
 
 #ifdef CONFIG_DRIVER_PCI
     push_str("/");

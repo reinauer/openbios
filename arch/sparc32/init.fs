@@ -56,9 +56,10 @@ defer ignore-dfault
 
   -1 ignore-dfault !    \ Disable data fault trap
   execute
+  ignore-dfault @ 1 <>  \ Check if trap handler fired
   0 ignore-dfault !     \ Enable data fault trap
 
-  sfsr@ 0= if
+  sfsr@ 0= and if
     true
   else
     drop false          \ Failed, drop the read value
@@ -71,7 +72,8 @@ defer ignore-dfault
 
   -1 ignore-dfault !    \ Disable data fault trap
   execute
+  ignore-dfault @ 1 <>  \ Check if trap handler fired
   0 ignore-dfault !     \ Enable data fault trap
 
-  sfsr@ 0=              \ true if no fault
+  sfsr@ 0= and          \ true if no fault
 ; to (poke)
