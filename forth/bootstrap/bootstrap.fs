@@ -1072,11 +1072,11 @@ variable #instance
   
 : is ( xt "wordname<>" -- )
   parse-word $find if
-    (to)
+    (to-xt)
   else
     s" could not find " type type
   then
-  ;
+  ; immediate
 
 \ 
 \ 7.3.4.2 Console Input

@@ -269,7 +269,13 @@ defer fcode-c@             \ get byte
 \   Defines type of new FCode function as buffer:.
 
 : b(buffer:)
-  4 , allot
+  instance? if
+    aligned dup c , instance,
+  else
+    4 ,
+  then
+  here over 0 fill
+  allot
   reveal
   ;
 
@@ -296,8 +302,14 @@ defer fcode-c@             \ get byte
 \   Defines type of new FCode function as defer word.
 
 : b(defer)
-  5 ,
-  ['] (undefined-defer) ,
+  instance? if
+    2 /n* d , instance,
+    ['] (undefined-idefer)
+  else
+    5 ,
+    ['] (undefined-defer)
+  then
+  ,
   ['] (semis) ,
   reveal
   ;
@@ -321,7 +333,12 @@ defer fcode-c@             \ get byte
 \   Defines type of new FCode function as value.
   
 : b(value)
-  3 , , reveal
+  instance? if
+    /n b , instance, ,
+  else
+    3 , ,
+  then
+  reveal
   ;
 
 
@@ -329,7 +346,11 @@ defer fcode-c@             \ get byte
 \   Defines type of new FCode function as variable.
 
 : b(variable)
-  4 , 0 ,
+  instance? if
+    /n c , instance, 0 ,
+  else
+    4 , 0 ,
+  then
   reveal
   ;
   
@@ -420,14 +441,8 @@ defer fcode-c@             \ get byte
 \   FCode for setting values and defers. Followed by FCode#.
 
 : b(to)
-  fcode# fcode>xt 
-  1 handle-lit
-  ['] (to)
-  state @ if 
-    ,
-  else
-    execute
-  then
+  fcode# fcode>xt
+  (to-xt)
   ; immediate
 
 
