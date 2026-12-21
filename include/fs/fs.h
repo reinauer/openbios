@@ -59,14 +59,6 @@ static inline int	fs_hfsp_open( int fd, fs_ops_t *fs ) { return -1; }
 static inline int	fs_hfsp_probe( int fd, long long offs ) { return -1; }
 #endif
 
-#ifdef CONFIG_HFS
-extern int		fs_hfs_open( int fd, fs_ops_t *fs );
-extern int 		fs_hfs_probe( int fd, long long offs );
-#else
-static inline int	fs_hfs_open( int fd, fs_ops_t *fs ) { return -1; }
-static inline int	fs_hfs_probe( int fd, long long offs ) { return -1; }
-#endif
-
 #ifdef CONFIG_GRUBFS
 extern int		fs_grubfs_open( int fd, fs_ops_t *fs );
 extern int 		fs_grubfs_probe( int fd, long long offs );

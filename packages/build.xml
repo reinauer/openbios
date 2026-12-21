@@ -18,6 +18,7 @@
  <fcode source="fat-file-system.fs" name="fcode/fat-file-system.fc" module="fat-file-system" condition="FAT"/>
  <fcode source="fcode-loader.fs" name="fcode/fcode-loader.fc" module="fcode-loader" condition="LOADER_FCODE"/>
  <fcode source="forth-loader.fs" name="fcode/forth-loader.fc" module="forth-loader" condition="LOADER_FORTH"/>
+ <fcode source="hfs-file-system.fs" name="fcode/hfs-file-system.fc" module="hfs-file-system" condition="HFS"/>
  <fcode source="iso9660-file-system.fs" name="fcode/iso9660-file-system.fc" module="iso9660-file-system" condition="ISO9660"/>
  <fcode source="mac-parts.fs" name="fcode/mac-parts.fc" module="mac-parts" condition="MAC_PARTS"/>
  <fcode source="gpt-parts.fs" name="fcode/gpt-parts.fc" module="gpt-parts" condition="GPT_PARTS"/>

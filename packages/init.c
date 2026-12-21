@@ -43,7 +43,7 @@ modules_init( void )
 	hfsp_init();
 #endif
 #ifdef CONFIG_HFS
-	hfs_init();
+	init_fcode_package("hfs-file-system");
 #endif
 #ifdef CONFIG_EXT2
 	init_fcode_package("ext2-file-system");
