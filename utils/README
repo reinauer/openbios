@@ -28,11 +28,6 @@ Firmware compliant system.
 See http://www.openbios.org/development/detok.html for more
 information.
 
-devbios
--------
-This is a kernel driver for different kind of (Flash)BIOSs that are
-available in today's x86, ia64 (Itantium) or Alpha based hardware. 
-
 fccc
 ----
 initial, incomplete implementation of an C to forth compiler.
