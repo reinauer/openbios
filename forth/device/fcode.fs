@@ -159,6 +159,33 @@ defer fcode-c@             \ get byte
   then
   ;
     
+\ fcode-checksum-ok? ( stored-sum len -- ok? )
+\   Verify FCode body checksum (bytes 8..len-1). Accepts both IEEE 1275-1994
+\   5.2.2.5 modulo-65536 checksum and Sun OBP end-around-carry checksum.
+\   Skips verification if stored checksum is 0 or spread is 0.
+
+: fcode-checksum-ok? ( stored-sum len -- ok? )
+  over 0= fcode-spread 0= or if
+    2drop true exit
+  then
+  dup 8 < if
+    2drop false exit
+  then
+  8 - 0 swap
+  fcode-stream -rot
+  0 ?do
+    over fcode-c@ +
+    swap fcode-spread + swap
+  loop
+  nip
+  dup ffff and 2 pick = if
+    2drop true exit
+  then
+  dup ffff and swap d# 16 rshift +
+  dup ffff and swap d# 16 rshift +
+  =
+  ;
+
 \ fcode-header
 \   retrieve FCode header from FCode stream
 
@@ -167,14 +194,15 @@ defer fcode-c@             \ get byte
   fcode-num16
   fcode-num32
   ?fcode-verbose if
-    ." Found FCode header:" cr rot
-    ."   Format   : " u. cr swap
-    ."   Checksum : " u. cr
-    ."   Length   : " u. cr
-  else
-    3drop
+    ." Found FCode header:" cr
+    2 pick ."   Format   : " u. cr
+    over   ."   Checksum : " u. cr
+    dup    ."   Length   : " u. cr
   then
-  \ TODO checksum
+  rot drop
+  fcode-checksum-ok? 0= if
+    ." Warning: FCode checksum mismatch" cr
+  then
   ;
 
 \ writes currently created word as fcode# read from stream
@@ -356,9 +384,15 @@ defer fcode-c@             \ get byte
   
   
 \ (is-user-word) ( name-str name-len xt -- ) ( E: ... -- ??? )
-\   Create a new named user interface command.
+\   Create a new named user interface command in the forth vocabulary.
 
-: (is-user-word)
+: (is-user-word) ( name-str name-len xt -- )
+  get-current >r
+  forth-wordlist set-current
+  -rot header
+  1 , , ['] (semis) ,
+  reveal
+  r> set-current
   ;
 
   

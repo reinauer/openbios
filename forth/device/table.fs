@@ -310,7 +310,9 @@ create fcode-master-table
   ['], screen-width
   ['], window-top
   ['], window-left
-  3 n['], reserved-fcode
+  ['], reserved-fcode
+  ['], foreground-color
+  ['], background-color
   ['], default-font
   ['], set-font
   ['], char-height
@@ -414,8 +416,8 @@ create fcode-master-table
   ['], x!
   ['], /x
   ['], /x*
-\   ['], /xa+
-\   ['], /xa1+
+  ['], xa+
+  ['], xa1+
   ['], xbflip
   ['], xbflips
   ['], xbsplit
