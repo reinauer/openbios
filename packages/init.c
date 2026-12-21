@@ -57,6 +57,9 @@ modules_init( void )
 #ifdef CONFIG_EXFAT
 	init_fcode_package("exfat-file-system");
 #endif
+#ifdef CONFIG_UFS
+	init_fcode_package("ufs-file-system");
+#endif
 #ifdef CONFIG_GRUBFS
 	grubfs_init();
 #endif

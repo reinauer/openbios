@@ -25,6 +25,7 @@
  <fcode source="nvram.fs" name="fcode/nvram.fc" module="nvram"/>
  <fcode source="prep-loader.fs" name="fcode/prep-loader.fc" module="prep-loader" condition="LOADER_PREP"/>
  <fcode source="sun-parts.fs" name="fcode/sun-parts.fc" module="sun-parts" condition="SUN_PARTS"/>
+ <fcode source="ufs-file-system.fs" name="fcode/ufs-file-system.fc" module="ufs-file-system" condition="UFS"/>
  <fcode source="xcoff-loader.fs" name="fcode/xcoff-loader.fc" module="xcoff-loader" condition="LOADER_XCOFF"/>
 
 </build>

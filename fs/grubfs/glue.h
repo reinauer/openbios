@@ -27,11 +27,6 @@ extern int using_devsize;
  * prototypes. we fix this here so we can leave them untouched.
  */
 
-int ffs_mount (void);
-int ffs_read (char *buf, int len);
-int ffs_dir (char *dirname);
-int ffs_embed (int *start_sector, int needed_sectors);
-
 int ntfs_mount (void);
 int ntfs_dir (char *dirname);
 int ntfs_read (char *addr, int len);

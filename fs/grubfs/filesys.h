@@ -191,13 +191,6 @@ extern char FSYS_BUF[FSYS_BUFLEN];
 #define SECTOR_SIZE 512
 #define SECTOR_BITS 9
 
-#ifdef CONFIG_FSYS_UFS
-int ufs_mount (void);
-int ufs_read (char *buf, int len);
-int ufs_dir (char *dirname);
-int ufs_embed (int *start_sector, int needed_sectors);
-#endif
-
 /* This is not a flag actually, but used as if it were a flag.  */
 #define PC_SLICE_TYPE_HIDDEN_FLAG	0x10
 

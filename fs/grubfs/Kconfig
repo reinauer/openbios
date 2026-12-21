@@ -1,17 +1,3 @@
-config FSYS_UFS
-	depends on GRUBFS
-	bool "UFS/UFS2 support"
-	default n
-	help
-	  Include UFS/UFS2 support
-
-config FSYS_FFS
-	depends on GRUBFS
-	bool "FreeBSD FFS support"
-	default n
-	help
-	  Include FreeBSD FFS filesystem support
-
 config FSYS_NTFS
 	depends on GRUBFS
 	bool "NT filesystem support"
