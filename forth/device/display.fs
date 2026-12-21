@@ -45,6 +45,7 @@ hex
 0 value background-color
 ff value default-fg-color
 0 value default-bg-color
+1 value logo-color
 create color-palette 100 cells allot
 
 2 value font-spacing
@@ -189,14 +190,13 @@ defer fb8-invertrect
 ;
 
 : fb8-copy-lines ( count from to -- )
-  fb8-line2addr swap
-  fb8-line2addr swap
-  #columns char-width * depth-bytes *
-  3 pick * move drop
+  window-top + line-bytes * frame-buffer-adr + swap
+  window-top + line-bytes * frame-buffer-adr + swap
+  rot line-bytes * move
 ;
 
 : fb8-clear-lines ( count line -- )
-  background-color 0
+  background-color window-left
   2 pick window-top +
   #columns char-width *
   5 pick
@@ -227,12 +227,8 @@ defer fb8-invertrect
 : fb8-reset-screen ( -- )
   false to inverse?
   false to inverse-screen?
-  0 to foreground-color 
-  d# 15 to background-color
-
-  \ override with OpenBIOS defaults
-  0 to background-color
-  ff to foreground-color
+  default-fg-color to foreground-color
+  default-bg-color to background-color
   ;
 
 : fb8-toggle-cursor ( -- )
@@ -328,16 +324,26 @@ defer fb8-invertrect
 
 
 : fb8-draw-logo ( line# addr width height -- )
-  2swap swap
-  char-height  * window-top  + 
-  screen-width * window-left +
-  frame-buffer-adr + 
-  swap 2swap
-  \ in-fb-start-adr logo-adr logo-width logo-height 
-
-  fb8-blitmask ( fbaddr mask-addr width height --  )
+  >r >r >r
+  char-height * window-top +
+  line-bytes *
+  window-left depth-bytes * +
+  frame-buffer-adr +
+  r> r> r>
+  inverse-screen? if
+    default-bg-color default-fg-color
+  else
+    logo-color default-bg-color
+  then
+  fb8-blitmask
 ;
 
+\ IEEE 1275 16-Color Text Extension (ISO 6429-1983) standard 16-color palette
+create iso6429-palette
+  000000 , 0000aa , 00aa00 , 00aaaa ,
+  aa0000 , aa00aa , aa5500 , aaaaaa ,
+  555555 , 5555ff , 55ff55 , 55ffff ,
+  ff5555 , ff55ff , ffff55 , ffffff ,
 
 : fb8-install ( width height #columns #lines -- )
 
@@ -346,6 +352,14 @@ defer fb8-invertrect
   to #columns
   to screen-height
   to screen-width
+
+  \ Leave a clean workstation-style border margin if caller filled the full screen
+  #columns char-width * d# 32 + screen-width > #columns d# 40 > and if
+    #columns 4 - to #columns
+  then
+  #lines char-height * d# 32 + screen-height > #lines d# 16 > and if
+    #lines 4 - to #lines
+  then
 
   screen-width #columns char-width * - 2/ to window-left
   screen-height #lines char-height * - 2/ to window-top
@@ -379,22 +393,33 @@ defer fb8-invertrect
   ['] fb8-draw-logo to draw-logo
   ['] fb8-reset-screen to reset-screen
 
-  \ recommended practice
-  s" iso6429-1983-colors" get-my-property if
-    0 ff
-  else
-    2drop d# 15 0
-  then
-  to foreground-color to background-color
-
-  \ setup palette
+  \ setup base grayscale palette
   10101 ['] color-palette cell+ 100 0 do
     dup 2 pick i * swap ! cell+
   loop 2drop
 
-  \ special foreground and background colors
-  ffffcc ['] color-palette cell+ 0 cells + !
-  000000 ['] color-palette cell+ ff cells + !
+  \ populate ISO 6429-1983 16-color entries at indices 0..15
+  iso6429-palette ['] color-palette cell+ 10 cells move
+
+  \ Recommended Practice: 16-Color Text Extension vs classic IEEE 1275 / Sun palette
+  s" iso6429-1983-colors" get-my-property if
+    \ Classic IEEE 1275 / Sun OBP: crisp white bg (0), indigo-blue logo (1), black fg (ff)
+    ffffff ['] color-palette cell+ 0 cells + !
+    4b55a2 ['] color-palette cell+ 1 cells + !
+    000000 ['] color-palette cell+ ff cells + !
+    0 to default-bg-color
+    ff to default-fg-color
+    1 to logo-color
+  else
+    \ ISO 6429-1983: black fg (0), bright-white bg (15), blue logo (1)
+    2drop
+    d# 15 to default-bg-color
+    0 to default-fg-color
+    1 to logo-color
+  then
+
+  default-fg-color to foreground-color
+  default-bg-color to background-color
 
   \ load palette onto the hardware
   ['] color-palette cell+ 100 0 do
@@ -409,10 +434,6 @@ defer fb8-invertrect
     then
     cell+
   loop drop
-
-  \ ... but let's override with some better defaults
-  0 to background-color
-  ff to foreground-color
 
   fb8-erase-screen
 
