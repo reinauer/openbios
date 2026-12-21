@@ -31,7 +31,7 @@ void
 modules_init( void )
 {
 #ifdef CONFIG_CMDLINE
-	cmdline_init();
+	init_fcode_package("cmdline");
 #endif
 #ifdef CONFIG_DEBLOCKER
 	init_fcode_package("deblocker");

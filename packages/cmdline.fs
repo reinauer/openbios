@@ -1,41 +1,441 @@
-\ tag: Utility functions
-\ 
-\ deblocker / filesystem support
-\ 
-\ Copyright (C) 2003, 2004 Samuel Rydh
-\ 
+\ tag: Open Firmware command line editor (IEEE 1275-1994 Annex A)
+\
+\ Interactive Forth user-interface line editor with 256-character line
+\ buffer, 16-entry command history ring, kill/yank ring, and Emacs /
+\ ANSI terminal editing bindings.
+\
+\ Copyright (C) 2003, 2004 Samuel Rydh (samuel@ibrium.se)
+\ Copyright (C) 2026 Stefan Reinauer
+\
 \ See the file "COPYING" for further information about
 \ the copyright and warranty status of this work.
-\ 
 
-\ -------------------------------------------------------------
-\ command line editor (/packages/cmdline)
-\ -------------------------------------------------------------
+fcode-version3
 
-[IFDEF] CONFIG_CMDLINE
+" cmdline" device-name
 
-dev /packages
-new-device
-  " cmdline" device-name
+d# 256 constant max-col
+d# 16  constant max-hist
+d# 15  constant hist-mask
 
-  :noname
-    " " [active-package], open-package
-    ?dup if
-      " cmdline" rot $call-method
-    else
-      ." cmdline is missing!" cr
+\ Resolve core interpreter hooks once at module load time
+: find-xt ( str len -- xt | 0 )
+  $find if exit then 2drop 0
+;
+
+" print-prompt" find-xt value print-prompt-xt
+" print-status" find-xt value print-status-xt
+" terminate?"   find-xt dup if cell+ then value terminate-ptr
+" my-self"      find-xt dup if cell+ then value my-self-ptr
+
+\ Per-instance editor state (isolated for nested/subordinate interpreters)
+0 instance value line-buf
+0 instance value kill-buf
+0 instance value kill-len
+0 instance value saved-buf
+0 instance value saved-len
+0 instance value hist-buf
+0 instance value hist-lens
+0 instance value hist-head
+0 instance value hist-count
+0 instance value hist-pos
+0 instance value cur-pos
+0 instance value line-len
+0 instance value user-self
+0 instance value need-prompt?
+0 instance value done?
+
+: do-print-prompt ( -- )
+  print-prompt-xt ?dup if execute then
+;
+
+: do-print-status ( exc -- )
+  print-status-xt ?dup if execute else drop then
+;
+
+: terminated? ( -- flag )
+  terminate-ptr ?dup if @ 0<> else false then
+;
+
+: clear-terminate ( -- )
+  terminate-ptr ?dup if 0 swap ! then
+;
+
+: set-my-self ( ih -- )
+  my-self-ptr ?dup if ! else drop then
+;
+
+: move-cursor ( n -- )
+  dup 0> if
+    0 do h# 0c emit loop
+  else
+    negate 0 ?do 8 emit loop
+  then
+;
+
+: emit-spaces ( n -- )
+  dup 0 ?do bl emit loop
+  negate move-cursor
+;
+
+: clear-line ( -- )
+  cur-pos negate move-cursor
+  line-len emit-spaces
+;
+
+: hist-slot-addr ( slot -- addr )
+  max-col * hist-buf +
+;
+
+: hist-slot-len ( slot -- addr )
+  cells hist-lens +
+;
+
+: hist-push ( addr len -- )
+  dup 0<= if 2drop exit then
+  max-col min
+  dup hist-head hist-slot-len !
+  hist-head hist-slot-addr swap move
+  hist-head 1+ hist-mask and to hist-head
+  hist-count 1+ max-hist min to hist-count
+;
+
+: load-buffer ( addr len -- )
+  clear-line
+  max-col min
+  dup to line-len
+  dup to cur-pos
+  line-buf swap move
+  line-buf line-len type
+;
+
+: hist-up ( -- )
+  hist-pos hist-count >= if exit then
+  hist-pos 0= if
+    line-buf saved-buf line-len move
+    line-len to saved-len
+  then
+  hist-pos 1+ to hist-pos
+  hist-head hist-pos - hist-mask and
+  dup hist-slot-addr swap hist-slot-len @
+  load-buffer
+;
+
+: hist-down ( -- )
+  hist-pos 0<= if exit then
+  hist-pos 1- to hist-pos
+  hist-pos 0= if
+    saved-buf saved-len load-buffer
+  else
+    hist-head hist-pos - hist-mask and
+    dup hist-slot-addr swap hist-slot-len @
+    load-buffer
+  then
+;
+
+: insert-char ( ch -- )
+  line-len max-col >= if drop exit then
+  \ Shift tail right by 1
+  line-buf cur-pos + dup 1+ line-len cur-pos - move
+  line-buf cur-pos + c!
+  line-len 1+ to line-len
+  \ Redraw from cur-pos to end, then move cursor back to cur-pos+1
+  line-buf cur-pos + line-len cur-pos - type
+  cur-pos 1+ to cur-pos
+  cur-pos line-len - move-cursor
+;
+
+: do-backspace ( -- )
+  cur-pos 0<= if exit then
+  -1 move-cursor
+  line-buf cur-pos + dup 1- line-len cur-pos - move
+  line-len 1- to line-len
+  cur-pos 1- to cur-pos
+  line-buf cur-pos + line-len cur-pos - type
+  bl emit
+  cur-pos line-len - 1- move-cursor
+;
+
+: do-delete ( -- )
+  cur-pos line-len >= if exit then
+  line-buf cur-pos + c@ emit
+  cur-pos 1+ to cur-pos
+  do-backspace
+;
+
+: do-home ( -- )
+  cur-pos negate move-cursor
+  0 to cur-pos
+;
+
+: do-end ( -- )
+  line-buf cur-pos + line-len cur-pos - type
+  line-len to cur-pos
+;
+
+: do-left ( -- )
+  cur-pos 0> if
+    -1 move-cursor
+    cur-pos 1- to cur-pos
+  then
+;
+
+: do-right ( -- )
+  cur-pos line-len < if
+    line-buf cur-pos + c@ emit
+    cur-pos 1+ to cur-pos
+  then
+;
+
+: do-word-fwd ( -- )
+  begin
+    cur-pos line-len < dup if
+      drop line-buf cur-pos + c@ bl =
     then
-    \ cmdline must close itself upon return
-  ;
+  while
+    do-right
+  repeat
+  begin
+    cur-pos line-len < dup if
+      drop line-buf cur-pos + c@ bl <>
+    then
+  while
+    do-right
+  repeat
+;
 
-  :noname
-    [ ['] (lit) , swap , ] to outer-interpreter
-  ; SYSTEM-initializer
+: do-word-back ( -- )
+  begin
+    cur-pos 0> dup if
+      drop line-buf cur-pos + 1- c@ bl =
+    then
+  while
+    do-left
+  repeat
+  begin
+    cur-pos 0> dup if
+      drop line-buf cur-pos + 1- c@ bl <>
+    then
+  while
+    do-left
+  repeat
+;
 
-  external
-  : prepare 0 to my-self ;
+: do-kill-eol ( -- )
+  line-len cur-pos - dup to kill-len
+  line-buf cur-pos + kill-buf rot move
+  line-len cur-pos - emit-spaces
+  cur-pos to line-len
+;
 
-finish-device
+: do-kill-line ( -- )
+  line-buf kill-buf line-len move
+  line-len to kill-len
+  clear-line
+  0 to cur-pos
+  0 to line-len
+;
 
-[THEN]
-device-end
+: do-kill-word ( -- )
+  cur-pos >r
+  do-word-back
+  r> cur-pos -                         ( n )
+  dup 0<= if drop exit then
+  \ Save killed word into kill-buf
+  dup to kill-len
+  line-buf cur-pos + kill-buf 2 pick move
+  \ Shift remaining tail left
+  dup >r
+  line-buf cur-pos + r@ + line-buf cur-pos + line-len cur-pos - r@ - move
+  line-len r@ - to line-len
+  line-buf cur-pos + line-len cur-pos - type
+  r@ 0 ?do bl emit loop
+  cur-pos line-len - r> - move-cursor
+;
+
+: do-yank ( -- )
+  kill-len 0 ?do
+    kill-buf i + c@ insert-char
+  loop
+;
+
+: do-tab ( -- )
+  bl insert-char
+  begin
+    cur-pos 3 and 0<> line-len max-col < and
+  while
+    bl insert-char
+  repeat
+;
+
+: do-redraw ( -- )
+  cr do-print-prompt
+  line-buf line-len type
+  cur-pos line-len - move-cursor
+;
+
+: handle-csi ( -- )
+  key case
+    h# 41 of hist-up endof             \ 'A' Up
+    h# 42 of hist-down endof           \ 'B' Down
+    h# 43 of do-right endof            \ 'C' Right
+    h# 44 of do-left endof             \ 'D' Left
+    h# 48 of do-home endof             \ 'H' Home
+    h# 46 of do-end endof              \ 'F' End
+    h# 31 of key drop do-home endof    \ '1~' Home
+    h# 33 of key drop do-delete endof  \ '3~' Delete
+    h# 34 of key drop do-end endof     \ '4~' End
+  endcase
+;
+
+: handle-ss3 ( -- )
+  key case
+    h# 48 of do-home endof             \ 'H' Home
+    h# 46 of do-end endof              \ 'F' End
+  endcase
+;
+
+: handle-esc ( -- )
+  key case
+    h# 66 of do-word-fwd endof         \ ESC f
+    h# 62 of do-word-back endof        \ ESC b
+    h# 5b of handle-csi endof          \ ESC [
+    h# 4f of handle-ss3 endof          \ ESC O
+  endcase
+;
+
+: do-enter ( -- )
+  line-buf line-len hist-push
+  do-end
+  bl emit
+
+  \ Evaluate line with user's my-self, preserving cmdline instance on rstack
+  line-buf line-len
+  my-self >r
+  user-self set-my-self
+  ['] evaluate catch
+  dup if nip nip then
+  do-print-status
+  my-self
+  r> set-my-self
+  to user-self
+
+  terminated? if
+    true to done?
+  then
+  true to need-prompt?
+;
+
+: handle-key ( ch -- )
+  case
+    h# 1b of handle-esc endof          \ ESC
+    h# 0a of do-enter endof            \ LF
+    h# 0d of do-enter endof            \ CR
+    h# 03 of cr true to need-prompt? endof \ ^C
+    h# 04 of do-delete endof           \ ^D
+    h# 08 of do-backspace endof        \ ^H
+    h# 7f of do-backspace endof        \ DEL
+    h# 01 of do-home endof             \ ^A
+    h# 05 of do-end endof              \ ^E
+    h# 02 of do-left endof             \ ^B
+    h# 06 of do-right endof            \ ^F
+    h# 0b of do-kill-eol endof         \ ^K
+    h# 15 of do-kill-line endof        \ ^U
+    h# 17 of do-kill-word endof        \ ^W
+    h# 19 of do-yank endof             \ ^Y
+    h# 09 of do-tab endof              \ TAB
+    h# 0c of do-redraw endof           \ ^L
+    h# 0e of hist-down endof           \ ^N
+    h# 10 of hist-up endof             \ ^P
+    dup h# 20 >= over h# 7f < and if
+      dup insert-char
+    then
+  endcase
+;
+
+external
+
+: open ( -- flag )
+  max-col alloc-mem dup 0= if exit then to line-buf
+  max-col alloc-mem dup 0= if
+    line-buf max-col free-mem 0 to line-buf exit
+  then to kill-buf
+  max-col alloc-mem dup 0= if
+    line-buf max-col free-mem 0 to line-buf
+    kill-buf max-col free-mem 0 to kill-buf
+    exit
+  then to saved-buf
+  max-hist max-col * alloc-mem dup 0= if
+    line-buf max-col free-mem 0 to line-buf
+    kill-buf max-col free-mem 0 to kill-buf
+    saved-buf max-col free-mem 0 to saved-buf
+    exit
+  then to hist-buf
+  max-hist cells alloc-mem dup 0= if
+    line-buf max-col free-mem 0 to line-buf
+    kill-buf max-col free-mem 0 to kill-buf
+    saved-buf max-col free-mem 0 to saved-buf
+    hist-buf max-hist max-col * free-mem 0 to hist-buf
+    exit
+  then to hist-lens
+
+  0 to kill-len
+  0 to saved-len
+  0 to hist-head
+  0 to hist-count
+  0 to hist-pos
+  0 to cur-pos
+  0 to line-len
+  0 to user-self
+  true
+;
+
+: close ( -- )
+  line-buf  ?dup if max-col free-mem 0 to line-buf then
+  kill-buf  ?dup if max-col free-mem 0 to kill-buf then
+  saved-buf ?dup if max-col free-mem 0 to saved-buf then
+  hist-buf  ?dup if max-hist max-col * free-mem 0 to hist-buf then
+  hist-lens ?dup if max-hist cells free-mem 0 to hist-lens then
+;
+
+: cmdline ( -- )
+  false to done?
+  true to need-prompt?
+  cr
+  begin
+    need-prompt? if
+      do-print-prompt
+      false to need-prompt?
+      0 to cur-pos
+      0 to line-len
+      0 to hist-pos
+    then
+    key handle-key
+    done?
+  until
+  clear-terminate
+;
+
+headerless
+
+\ Install cmdline as the system outer-interpreter
+: (cmdline-outer) ( -- )
+  " " " cmdline" find-package if
+    open-package ?dup if
+      dup >r " cmdline" rot $call-method
+      r> close-package
+    else
+      ." cmdline: open failed" cr
+    then
+  else
+    2drop ." cmdline is missing!" cr
+  then
+;
+
+['] (cmdline-outer) " outer-interpreter" find-xt ?dup if
+  cell+ !
+else
+  drop
+then
+
+end0

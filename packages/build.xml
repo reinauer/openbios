@@ -2,7 +2,6 @@
 
  <library name="packages" type="static" target="target">
   <object source="bootinfo-loader.c" condition="LOADER_BOOTINFO"/>
-  <object source="cmdline.c" condition="CMDLINE"/>
   <object source="elf-loader.c" condition="LOADER_ELF"/>
   <object source="init.c"/>
   <object source="nvram.c"/>
@@ -10,10 +9,7 @@
   <object source="xcoff-loader.c" condition="LOADER_XCOFF"/>
  </library>
 
- <dictionary name="openbios" target="forth">
-  <object source="cmdline.fs"/>
- </dictionary>
-
+ <fcode source="cmdline.fs" name="fcode/cmdline.fc" module="cmdline" condition="CMDLINE"/>
  <fcode source="deblocker.fs" name="fcode/deblocker.fc" module="deblocker" condition="DEBLOCKER"/>
  <fcode source="disk-label.fs" name="fcode/disk-label.fc" module="disk-label" condition="DISK_LABEL"/>
  <fcode source="mac-parts.fs" name="fcode/mac-parts.fc" module="mac-parts" condition="MAC_PARTS"/>
