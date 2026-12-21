@@ -3,7 +3,7 @@
 \ this code implements IEEE 1275-1994 
 \ 
 \ Copyright (C) 2003 Samuel Rydh
-\ Copyright (C) 2003-2006 Stefan Reinauer
+\ Copyright (C) 2003-2026 Stefan Reinauer
 \ 
 \ See the file "COPYING" for further information about
 \ the copyright and warranty status of this work.
@@ -241,7 +241,7 @@
 
 \ helper, also used by client interface (package-to-path)
 : get-package-path ( phandle -- str len )
-  ?dup 0= if 0 0 then
+  ?dup 0= if 0 0 exit then
 
   dup >dn.parent @ 0= if drop " /" exit then
   \ dictionary abused for temporary storage
@@ -257,7 +257,7 @@
 
 \ used by client interface (instance-to-path)
 : get-instance-path ( ihandle -- str len )
-  ?dup 0= if 0 0 then
+  ?dup 0= if 0 0 exit then
 
   dup ihandle>phandle >dn.parent @ 0= if drop " /" exit then
     
@@ -278,7 +278,7 @@
 
 \ used by client interface (instance-to-interposed-path)
 : get-instance-interposed-path ( ihandle -- str len )
-  ?dup 0= if 0 0 then
+  ?dup 0= if 0 0 exit then
 
   dup ihandle>phandle >dn.parent @ 0= if drop " /" exit then
     
@@ -487,6 +487,12 @@
 
 \ This function hardwires data formats to particular node properties
 : (.property-by-name) ( name-str name-len data len -- )
+  active-package get-nodename " options" strcmp 0= if
+    2over " security-password" strcmp 0= if
+      2drop 2drop ." ********" exit
+    then
+  then
+
   2over 2dup " reg" strcmp 0= -rot " assigned-addresses" strcmp 0= or if
     my-#acells my-#scells 2swap .p-reg
     2drop exit
@@ -581,5 +587,17 @@
 \ Set to true if the last probe-self was successful
 0 value probe-fcode?
 
+variable PROBE-list
+
+: PROBE-initializer ( xt -- )
+  PROBE-list list-add ,
+;
+
+defer (probe-all)
+:noname ( -- )
+  PROBE-list begin list-get while @ execute repeat
+; to (probe-all)
+
 : probe-all    ( -- )
-  ;
+  (probe-all)
+;

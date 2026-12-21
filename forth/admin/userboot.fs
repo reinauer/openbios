@@ -1,7 +1,10 @@
 \ 7.4.3.5 User commands for booting
+\ Copyright (C) 2003-2026 Stefan Reinauer
 
 : boot		( "{param-text}<cr>" -- )
   linefeed parse
+
+  s" (security-check-boot)" $find if execute else 2drop then
 
   \ Copy NVRAM parameters from boot-file to bootargs in case any parameters have
   \ been specified for the platform-specific boot code

@@ -25,6 +25,7 @@ d# 15  constant hist-mask
 
 " print-prompt" find-xt value print-prompt-xt
 " print-status" find-xt value print-status-xt
+" (check-command-security)" find-xt value check-sec-xt
 " terminate?"   find-xt dup if cell+ then value terminate-ptr
 " my-self"      find-xt dup if cell+ then value my-self-ptr
 
@@ -308,6 +309,13 @@ d# 15  constant hist-mask
   line-buf line-len hist-push
   do-end
   bl emit
+
+  check-sec-xt ?dup if
+    line-buf line-len rot execute 0= if
+      true to need-prompt?
+      exit
+    then
+  then
 
   \ Evaluate line with user's my-self, preserving cmdline instance on rstack
   line-buf line-len

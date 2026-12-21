@@ -3,6 +3,7 @@
 \ Open Firmware Startup
 \ 
 \ Copyright (C) 2003 Samuel Rydh
+\ Copyright (C) 2026 Stefan Reinauer
 \ 
 \ See the file "COPYING" for further information about
 \ the copyright and warranty status of this work.
@@ -40,7 +41,11 @@ variable DIAG-list
 
   \ evaluate nvramrc script
   use-nvramrc? if
-    nvramrc evaluate
+    nvramrc ['] evaluate catch ?dup if
+      0 state !
+      ." Warning: nvramrc evaluation failed (exception " . ." )" cr
+      2drop
+    then
   then
 
   \ probe-all etc.
@@ -51,6 +56,8 @@ variable DIAG-list
   then
 
   DIAG-list begin list-get while @ execute repeat
+
+  s" (security-init)" $find if execute else 2drop then
 
   auto-boot? if
     boot-command evaluate

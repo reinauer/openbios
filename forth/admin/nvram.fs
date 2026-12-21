@@ -1,8 +1,9 @@
 \ tag: nvram config handling
 \ 
-\ this code implements IEEE 1275-1994 
+\ this code implements IEEE 1275-1994 ch. 7.4.4
 \ 
 \ Copyright (C) 2003, 2004 Samuel Rydh
+\ Copyright (C) 2026 Stefan Reinauer
 \ 
 \ See the file "COPYING" for further information about
 \ the copyright and warranty status of this work.
@@ -14,9 +15,21 @@ struct ( config )
   /n field >cf.check-xt
   /n field >cf.exec-xt
   /n field >cf.next
+  /n field >cf.flags                   \ bit 0: raw binary bytes (no trailing NUL)
+  /n field >cf.maxlen                  \ maximum byte length for nodefault-bytes
 constant config-info.size
 
-0 value config-root 
+0 value config-root
+0 value nvram-loading?
+
+: (flush-nvram) ( -- )
+  nvram-loading? if exit then
+  s" (update-nvram)" $find if
+    execute
+  else
+    2drop
+  then
+;
 
 \ --------------------------------------------------------
 \ config handling
@@ -30,7 +43,7 @@ constant config-info.size
     strcmp 0= if
       2drop exit
     then
-    rot  >cf.next @
+    rot >cf.next @
   repeat
   2drop 0
 ;
@@ -42,8 +55,10 @@ constant config-info.size
     s" /options" find-dev if
       get-package-property if 0 -1 then
       ( configp prop-str prop-len )
-      \ drop trailing zero
-      ?dup if 1- then
+      \ drop trailing zero for string-encoded configs (not raw bytes)
+      2 pick >cf.flags @ 0= if
+        dup 0> if 1- then
+      then
     else
       2drop 0 -1
     then
@@ -58,7 +73,9 @@ constant config-info.size
 : new-config ( name-str name-len -- configp )
   2dup find-config ?dup if
     nip nip
-    0 0 2 pick >cf.default 2!
+    0 -1 2 pick >cf.default 2!
+    0 2 pick >cf.flags !
+    0 2 pick >cf.maxlen !
   else
     dict-strdup
     here config-info.size allot
@@ -102,18 +119,101 @@ constant config-info.size
 
 \ ------------------------------------------------------------
 
+: (parse-digits) ( str len base -- n true | false )
+  base @ >r base !
+  dup 0<= if 2drop r> base ! false exit then
+  0 -rot bounds ?do
+    i c@ base @ digit 0= if
+      2drop unloop r> base ! false exit
+    then
+    swap base @ * +
+  loop
+  r> base ! true
+;
+
+\ Parse signed decimal integer (or 0x.../h#... hex)
+: (parse-int) ( str len -- n true | false )
+  dup 0<= if 2drop false exit then
+  0 >r
+  over c@ ascii - = if
+    r> drop -1 >r
+    1 /string
+    dup 0<= if r> drop 2drop false exit then
+  else
+    over c@ ascii + = if
+      1 /string
+      dup 0<= if r> drop 2drop false exit then
+    then
+  then
+  dup 2 > if
+    over c@ ascii 0 = if
+      over 1+ c@ upc ascii X = if
+        2 /string d# 16 (parse-digits)
+        if r> if negate then true else r> drop false then
+        exit
+      then
+    then
+  then
+  dup 2 > if
+    over c@ upc ascii H = if
+      over 1+ c@ ascii # = if
+        2 /string
+        begin dup 0> if over c@ bl = else false then while 1 /string repeat
+        d# 16 (parse-digits)
+        if r> if negate then true else r> drop false then
+        exit
+      then
+    then
+  then
+  d# 10 (parse-digits)
+  if r> if negate then true else r> drop false then
+;
+
+\ Parse signed hexadecimal integer (supporting -1 and optional 0x)
+: (parse-hex-int) ( str len -- n true | false )
+  dup 0<= if 2drop false exit then
+  0 >r
+  over c@ ascii - = if
+    r> drop -1 >r
+    1 /string
+    dup 0<= if r> drop 2drop false exit then
+  then
+  dup 2 > if
+    over c@ ascii 0 = if
+      over 1+ c@ upc ascii X = if
+        2 /string
+      then
+    then
+  then
+  d# 16 (parse-digits)
+  if r> if negate then true else r> drop false then
+;
+
 : exec-int-conf ( str len -- value )
-  \ fixme
-  parse-hex
+  (parse-int) 0= if 0 then
 ;
 : check-int-conf ( str len -- str len valid? )
-  true
+  2dup (parse-int) if drop true else false then
 ;
 
 : int-config ( def-str len name len -- configp )
   new-config >r
   ['] exec-int-conf r@ >cf.exec-xt !
   ['] check-int-conf r@ >cf.check-xt !
+  r> config-default
+;
+
+: exec-hex-conf ( str len -- value )
+  (parse-hex-int) 0= if 0 then
+;
+: check-hex-conf ( str len -- str len valid? )
+  2dup (parse-hex-int) if drop true else false then
+;
+
+: hex-config ( def-str len name len -- configp )
+  new-config >r
+  ['] exec-hex-conf r@ >cf.exec-xt !
+  ['] check-hex-conf r@ >cf.check-xt !
   r> config-default
 ;
 
@@ -156,7 +256,7 @@ constant config-info.size
   false
 ;
 
-: bool-config ( configp -- configp )
+: bool-config ( def-str len name len -- configp )
   new-config >r
   ['] exec-bool-conf r@ >cf.exec-xt !
   ['] check-bool-conf r@ >cf.check-xt !
@@ -168,21 +268,35 @@ constant config-info.size
 \ 7.4.4    Nonvolatile memory
 \ --------------------------------------------------------
 
-: $setenv    ( data-addr data-len name-str name-len -- )
+: ($setenv)    ( data-addr data-len name-str name-len -- )
   2dup find-config ?dup if
     >r 2swap r>
     ( name len data len configptr )
+    dup >cf.flags @ 1 and if
+      >cf.maxlen @ over u< abort" Value exceeds maximum length."
+      encode-bytes 2swap
+      s" /options" find-package drop
+      encode-property exit
+    then
     >cf.check-xt @ execute
     0= abort" Invalid value."
     2swap
   else
     \ create string config type
-    2dup no-conf-def 2swap str-config
+    2dup no-conf-def 2swap str-config drop
   then
-  
+
   2swap encode-string 2swap
   s" /options" find-package drop
   encode-property
+;
+
+: $setenv    ( data-addr data-len name-str name-len -- )
+  2dup s" security-mode" strcmp 0= if
+    s" (security-reset)" $find if execute else 2drop then
+  then
+  ($setenv)
+  (flush-nvram)
 ;
 
 : setenv    ( "nv-param< >new-value<eol>" -- )
@@ -196,10 +310,25 @@ constant config-info.size
   
 : printenv    ( "{param-name}<eol>" -- )
   parse-word dup if
+    2dup s" security-password" strcmp 0= if
+      " /options" find-dev if
+        2 pick 2 pick rot get-package-property 0= if
+          2drop type ."  = ********" cr
+        else
+          type ." : no such parameter." cr
+        then
+      else
+        2drop
+      then
+      exit
+    then
     " /options" find-dev if
       2 pick 2 pick rot get-package-property 0= if
         2swap type ."  = "
-        dup if 1- then type cr
+        dup if
+          2dup + 1- c@ 0= if 1- then
+        then
+        type cr
       else
         type ." : no such parameter." cr
       then
@@ -218,7 +347,7 @@ constant config-info.size
 
 : (set-default) ( configptr -- )
     dup >cf.default 2@ dup 0>= if
-      rot >cf.name 2@ $setenv
+      rot >cf.name 2@ ($setenv)
     else
       \ no default value
       3drop
@@ -228,23 +357,35 @@ constant config-info.size
 : set-default    ( "param-name<eol>" -- )
   linefeed parse
   find-config ?dup if
+    dup >cf.name 2@ s" security-mode" strcmp 0= if
+      s" (security-reset)" $find if execute else 2drop then
+    then
     (set-default)
+    (flush-nvram)
   else
     ." No such parameter." -2 throw
   then
 ;
   
 : set-defaults    ( -- )
+  s" (security-reset)" $find if execute else 2drop then
   config-root
   begin ?dup while
     dup (set-default)
     >cf.next @
   repeat
+  (flush-nvram)
 ;
 
-( maxlen "new-name< >" -- ) ( E: -- addr len )
-: nodefault-bytes
-  ;
+: nodefault-bytes    ( maxlen "new-name< >" -- )
+  parse-word dup 0= abort" Missing parameter name."
+  new-config >r
+  no-conf-def r@ config-default
+  ['] exec-str-conf r@ >cf.exec-xt !
+  ['] check-str-conf r@ >cf.check-xt !
+  1 r@ >cf.flags !
+  r> >cf.maxlen !
+;
 
 
 \ --------------------------------------------------------
@@ -253,17 +394,38 @@ constant config-info.size
 
 \ CHRP format (array of null-terminated strings, "variable=value")
 : nvram-load-configs ( data len -- )
-  \ XXX: no len checking performed...
-  drop
-  begin dup c@ while
-    ( data )
-    dup cstrlen 2dup + 1+ -rot
-    ( next str len )
-    ascii = left-split ( next val len name str )
-    ['] $setenv catch if
-      2drop 2drop
+  dup 0<= if 2drop exit then
+  over 0= if 2drop exit then
+  true to nvram-loading?
+  begin dup 0> while
+    over c@ 0= if
+      2drop
+      false to nvram-loading?
+      exit
     then
-  repeat drop
+    2dup 0 strchr ?dup 0= if
+      \ Non-NUL-terminated or truncated buffer: stop safely
+      2drop
+      false to nvram-loading?
+      exit
+    then
+    ( data rem nul-ptr )
+    2 pick -                            ( data rem entry-len )
+    >r
+    over r@                             ( data rem data entry-len R: entry-len )
+    2dup ascii = strchr if
+      ascii = left-split
+      ['] ($setenv) catch if
+        2drop 2drop
+      then
+    else
+      2drop
+    then
+    r> 1+                               ( data rem advance )
+    /string
+  repeat
+  2drop
+  false to nvram-loading?
 ;
 
 : (nvram-store-one) ( buf len str len -- buf len success? )
@@ -277,6 +439,9 @@ constant config-info.size
 
 : (make-configstr) ( configptr ph -- str len )
   >r
+  dup >cf.flags @ 1 and if
+    r> 2drop 0 0 exit
+  then
   >cf.name 2@
   2dup r> get-package-property if
     2drop 0 0 exit
@@ -300,7 +465,11 @@ constant config-info.size
   begin ?dup while
     r@ over >r (make-configstr)
     ( buf len val len R: configptr phandle )
-    (nvram-store-one) drop
+    dup 0> if
+      (nvram-store-one) drop
+    else
+      2drop
+    then
     r> >cf.next @
   repeat
   \ null terminate
@@ -331,10 +500,12 @@ s" screen"   s" output-device"        str-config    \ 7.4.5
 s" 80"       s" screen-#columns"      int-config    \ 7.4.5
 s" 24"       s" screen-#rows"         int-config    \ 7.4.5
 s" 0"        s" selftest-#megs"       int-config
-no-conf-def  s" security-mode"        secmode-config
+s" none"     s" security-mode"        secmode-config \ 7.4.6
+s" "         s" security-password"    str-config     \ 7.4.6
+s" 0"        s" security-#badlogins"   int-config     \ 7.4.6
 
 \ --- devices ---
-s" -1"       s" pci-probe-mask"       int-config
+s" -1"       s" pci-probe-mask"       hex-config
 s" false"    s" default-mac-address"  bool-config
 s" false"    s" skip-netboot?"        bool-config
 s" true"     s" scroll-lock"          bool-config
@@ -343,11 +514,11 @@ s" true"     s" scroll-lock"          bool-config
 \ ---- PPC ----
 s" false"    s" little-endian?"       bool-config
 s" false"    s" real-mode?"           bool-config
-s" -1"       s" real-base"            int-config
-s" -1"       s" real-size"            int-config
-s" 4000000"  s" load-base"          int-config
-s" -1"       s" virt-base"            int-config
-s" -1"       s" virt-size"            int-config
+s" -1"       s" real-base"            hex-config
+s" -1"       s" real-size"            hex-config
+s" 4000000"  s" load-base"            hex-config
+s" -1"       s" virt-base"            hex-config
+s" -1"       s" virt-size"            hex-config
 s" true"     s" vga-ndrv?"            bool-config
 [THEN]
 
@@ -358,7 +529,7 @@ s" true"     s" little-endian?"       bool-config
 
 [IFDEF] CONFIG_SPARC32
 \ ---- SPARC32 ----
-s" 4000"     s" load-base"             int-config
+s" 4000"     s" load-base"            hex-config
 s" true"     s" tpe-link-test?"        bool-config
 s" 9600,8,n,1,-" s" ttya-mode"         str-config
 s" true"     s" ttya-ignore-cd"        bool-config
@@ -370,7 +541,7 @@ s" false"    s" ttyb-rts-dtr-off"      bool-config
 
 [IFDEF] CONFIG_SPARC64
 \ ---- SPARC64 ----
-s" 4000"     s" load-base"          int-config
+s" 4000"     s" load-base"            hex-config
 s" false"    s" little-endian?"       bool-config
 [THEN]
 
