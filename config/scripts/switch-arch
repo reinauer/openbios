@@ -35,7 +35,7 @@ is_bigendian()
 longbits()
 {
     cpu=$1
-    if test "$cpu" = "sparc64" -o "$cpu" = "ia64" \
+    if test "$cpu" = "sparc64" \
         -o "$cpu" = "amd64" -o "$cpu" = "x86_64" \
         -o "$cpu" = "powerpc64" -o "$cpu" = "ppc64" \
         -o "$cpu" = "ppc64le" -o "$cpu" = "alpha" \
@@ -84,7 +84,7 @@ crosscflags()
         cflags="$cflags -DNATIVE_BITWIDTH_LARGER_THAN_HOST_BITWIDTH"
     fi
 
-    if test "$target" = "sparc64" -o "$target" = "ia64" \
+    if test "$target" = "sparc64" \
          -o "$target" = "amd64" -o "$target" = "x86_64" \
          -o "$target" = "alpha"; then
         if test "$host" = "x86"; then

@@ -91,13 +91,8 @@ typedef struct Elf_Nhdr
 
 /* Etherboot specific notes */
 #define EB_PARAM_NOTE		"Etherboot"
-#define EB_IA64_SYSTAB		0x00000001
-#define EB_IA64_MEMMAP		0x00000002
-#define EB_IA64_FPSWA		0x00000003
-#define EB_IA64_CONINFO		0x00000004
 #define EB_BOOTP_DATA		0x00000005
 #define EB_HEADER		0x00000006
-#define EB_IA64_IMAGE_HANDLE	0x00000007
 #define EB_I386_MEMMAP		0x00000008
 
 extern const struct elf_image_note elf_image_notes;
