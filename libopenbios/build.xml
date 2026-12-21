@@ -6,6 +6,7 @@
   <object source="console.c"/>
   <object source="elf_info.c" />
   <object source="fcode_modules.c"/>
+  <object source="fw_cfg.c" condition="DRIVER_FW_CFG"/>
   <object source="init.c"/>
   <object source="ipchecksum.c"/>
   <object source="linuxbios_info.c" condition="LINUXBIOS"/>

@@ -649,7 +649,26 @@ void arch_nvram_get(char *data)
     fword("find-device");
 
     /* Boot order */
-    bootorder_file = fw_cfg_read_file("bootorder", &bootorder_sz);
+    push_str("bootorder");
+    fword("fw-cfg-read-file");
+    if (POP()) {
+        char *raw;
+        bootorder_sz = POP();
+        raw = cell2pointer(POP());
+        if (raw && bootorder_sz > 0) {
+            bootorder_file = malloc(bootorder_sz + 1);
+            memcpy(bootorder_file, raw, bootorder_sz);
+            bootorder_file[bootorder_sz] = '\0';
+            PUSH(pointer2cell(raw));
+            PUSH(bootorder_sz);
+            fword("free-mem");
+        } else {
+            bootorder_file = NULL;
+        }
+    } else {
+        bootorder_sz = 0;
+        bootorder_file = NULL;
+    }
 
     if (bootorder_file == NULL) {
         switch (fw_cfg_read_i16(FW_CFG_BOOT_DEVICE)) {
@@ -746,6 +765,16 @@ void udelay(unsigned int usecs)
     for (i = 0; i < usecs * 100; i++);
 }
 
+void ndelay(unsigned int nsecs)
+{
+    udelay((nsecs + 999) / 1000);
+}
+
+void mdelay(unsigned int msecs)
+{
+    udelay(msecs * 1000);
+}
+
 static void init_memory(void)
 {
     phys_addr_t phys;
@@ -836,6 +865,16 @@ arch_init( void )
 {
 	openbios_init();
 	modules_init();
+#ifdef CONFIG_DRIVER_FW_CFG
+        push_str("/");
+        fword("find-device");
+        fword("new-device");
+        set_int_property(get_cur_dev(), "mmio?", 0);
+        set_int_property(get_cur_dev(), "io-base", CONFIG_FW_CFG_ADDR);
+        feval("\" fw_cfg\" eval-fcode-module");
+        fword("finish-device");
+        device_end();
+#endif
 
     bind_func("sparc64-dma-alloc", dma_alloc);
     feval("['] sparc64-dma-alloc to (dma-alloc)");

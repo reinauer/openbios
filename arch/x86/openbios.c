@@ -55,10 +55,34 @@ extern void x86_arch_peek(void);
 extern void x86_arch_poke(void);
 
 #ifdef CONFIG_DRIVER_IDE
-static void
-x86_get_msecs(void)
+void setup_timers(void)
 {
-	PUSH((ucell)currticks());
+	outb((inb(PPC_PORTB) & ~PPCB_SPKR) | PPCB_T2GATE, PPC_PORTB);
+	outb(TIMER2_SEL | WORD_ACCESS | MODE0 | BINARY_COUNT,
+	     TIMER_MODE_PORT);
+	outb(0, TIMER2_PORT);
+	outb(0, TIMER2_PORT);
+}
+
+void udelay(unsigned int usecs)
+{
+	unsigned int ticks = (usecs * TICKS_PER_MS) / 1000;
+	outb((inb(PPC_PORTB) & ~PPCB_SPKR) | PPCB_T2GATE, PPC_PORTB);
+	outb(TIMER2_SEL | WORD_ACCESS | MODE0 | BINARY_COUNT,
+	     TIMER_MODE_PORT);
+	outb(ticks & 0xFF, TIMER2_PORT);
+	outb(ticks >> 8, TIMER2_PORT);
+	while ((inb(PPC_PORTB) & PPCB_T2OUT) == 0);
+}
+
+void ndelay(unsigned int nsecs)
+{
+	udelay((nsecs + 999) / 1000);
+}
+
+void mdelay(unsigned int msecs)
+{
+	udelay(msecs * 1000);
 }
 #endif
 
@@ -79,7 +103,17 @@ arch_init( void )
 	feval("0 to my-self");
 #endif
 #ifdef CONFIG_DRIVER_IDE
-	setup_timers();
+	if (find_dev("/pci/isa")) {
+		push_str("/pci/isa");
+	} else {
+		push_str("/");
+	}
+	fword("find-device");
+	fword("new-device");
+	set_int_property(get_cur_dev(), "io-base", 0x40);
+	set_int_property(get_cur_dev(), "system-clock?", 1);
+	feval("\" timer\" eval-fcode-module");
+	fword("finish-device");
 	ob_ide_init("/pci/isa", 0x1f0, 0x3f6, 0x170, 0x376);
 #endif
 #ifdef CONFIG_DRIVER_FLOPPY
@@ -101,11 +135,6 @@ arch_init( void )
 	bind_func("(x86-poke)", x86_arch_poke);
 	feval("['] (x86-peek) to (arch-peek) ['] (x86-poke) to (arch-poke)");
 	feval("['] (arch-peek-dispatch) to (peek) ['] (arch-poke-dispatch) to (poke)");
-
-#ifdef CONFIG_DRIVER_IDE
-	bind_func("(x86-get-msecs)", x86_get_msecs);
-	feval("['] (x86-get-msecs) to (get-msecs)");
-#endif
 }
 
 extern struct _console_ops arch_console_ops;

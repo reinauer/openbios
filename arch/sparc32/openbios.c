@@ -887,6 +887,16 @@ arch_init( void )
 
 	openbios_init();
 	modules_init();
+#ifdef CONFIG_DRIVER_FW_CFG
+        push_str("/");
+        fword("find-device");
+        fword("new-device");
+        set_int_property(get_cur_dev(), "mmio?", 1);
+        set_int_property(get_cur_dev(), "address", (ucell)fw_cfg_virt_base());
+        feval("\" fw_cfg\" eval-fcode-module");
+        fword("finish-device");
+        device_end();
+#endif
         ob_init_mmu(hwdef->simm_size);
         ob_init_iommu(hwdef->iommu_base);
 

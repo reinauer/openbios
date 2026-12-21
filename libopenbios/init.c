@@ -33,8 +33,6 @@
 #include "drivers/drivers.h"
 extern void flush_icache_range(char *start, char *stop);
 #endif
-#define NO_QEMU_PROTOS
-#include "arch/common/fw_cfg.h"
 
 struct sys_info sys_info;
 void *elf_boot_notes = NULL;
@@ -248,11 +246,6 @@ openbios_init( void )
 	// Bind the saved program state context into Forth
 	PUSH(pointer2cell((void *)&__context));
 	feval("['] __context cell+ !");
-	
-#if defined(CONFIG_DRIVER_FW_CFG)
-	// Bind the Forth fw_cfg file interface
-	bind_func("fw-cfg-read-file", forth_fw_cfg_read_file);
-#endif
 	
 	// Bind the C implementation of (go) into Forth
 	bind_func("(go)", forth_go);

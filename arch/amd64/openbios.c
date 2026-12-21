@@ -38,13 +38,21 @@ static void init_memory(void)
 static void
 arch_init( void )
 {
-	void setup_timers(void);
-
 	openbios_init();
 	modules_init();
 #ifdef CONFIG_DRIVER_IDE
-	setup_timers();
-	ob_ide_init("/pci/pci-ata", 0x1f0, 0x3f6, 0x170, 0x376);
+	if (find_dev("/pci/isa")) {
+		push_str("/pci/isa");
+	} else {
+		push_str("/");
+	}
+	fword("find-device");
+	fword("new-device");
+	set_int_property(get_cur_dev(), "io-base", 0x40);
+	set_int_property(get_cur_dev(), "system-clock?", 1);
+	feval("\" timer\" eval-fcode-module");
+	fword("finish-device");
+	ob_ide_init("/pci/isa", 0x1f0, 0x3f6, 0x170, 0x376);
 #endif
 	device_end();
 	bind_func("platform-boot", boot );

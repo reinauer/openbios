@@ -1189,6 +1189,15 @@ int ebus_config_cb(const pci_config_t *config)
 
 int i82378_config_cb(const pci_config_t *config)
 {
+#ifdef CONFIG_DRIVER_IDE
+    push_str(config->path);
+    fword("find-device");
+    fword("new-device");
+    set_int_property(get_cur_dev(), "io-base", 0x40);
+    set_int_property(get_cur_dev(), "system-clock?", 0);
+    feval("\" timer\" eval-fcode-module");
+    fword("finish-device");
+#endif
 #ifdef CONFIG_DRIVER_PC_SERIAL
     ob_pc_serial_init(config->path, "serial", arch->io_base, 0x3f8ULL, 0);
 #endif

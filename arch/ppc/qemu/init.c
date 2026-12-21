@@ -36,6 +36,7 @@
 #include "arch/common/fw_cfg.h"
 #include "arch/ppc/processor.h"
 #include "context.h"
+#include "../../drivers/timer.h"
 
 #define UUID_FMT "%02x%02x%02x%02x-%02x%02x-%02x%02x-%02x%02x-%02x%02x%02x%02x%02x%02x"
 
@@ -255,8 +256,32 @@ push_physaddr(phys_addr_t value)
 #endif
 }
 
-/* From drivers/timer.c */
-extern unsigned long timer_freq;
+/* Minimal delay shim for remaining C drivers */
+unsigned long timer_freq = 10000000 / 4;
+
+void
+setup_timers(void)
+{
+}
+
+void
+udelay(unsigned int usecs)
+{
+    unsigned long ticksperusec = timer_freq / 1000000;
+    _wait_ticks(ticksperusec * usecs);
+}
+
+void
+ndelay(unsigned int nsecs)
+{
+    udelay((nsecs + 999) / 1000);
+}
+
+void
+mdelay(unsigned int msecs)
+{
+    udelay(msecs * 1000);
+}
 
 static void
 cpu_generic_init(const struct cpudef *cpu)
@@ -936,6 +961,17 @@ arch_of_init(void)
     modules_init();
     setup_timers();
 
+#ifdef CONFIG_DRIVER_FW_CFG
+    push_str("/");
+    fword("find-device");
+    fword("new-device");
+    set_int_property(get_cur_dev(), "mmio?", 1);
+    set_int_property(get_cur_dev(), "address", CONFIG_FW_CFG_ADDR);
+    feval("\" fw_cfg\" eval-fcode-module");
+    fword("finish-device");
+    device_end();
+#endif
+
     bind_func("ppc-dma-alloc", dma_alloc);
     feval("['] ppc-dma-alloc to (dma-alloc)");
     bind_func("ppc-dma-map-in", dma_map_in);
@@ -1165,7 +1201,26 @@ arch_of_init(void)
     fword("find-device");
 
     /* Boot order */
-    bootorder_file = fw_cfg_read_file("bootorder", &bootorder_sz);
+    push_str("bootorder");
+    fword("fw-cfg-read-file");
+    if (POP()) {
+        char *raw;
+        bootorder_sz = POP();
+        raw = cell2pointer(POP());
+        if (raw && bootorder_sz > 0) {
+            bootorder_file = malloc(bootorder_sz + 1);
+            memcpy(bootorder_file, raw, bootorder_sz);
+            bootorder_file[bootorder_sz] = '\0';
+            PUSH(pointer2cell(raw));
+            PUSH(bootorder_sz);
+            fword("free-mem");
+        } else {
+            bootorder_file = NULL;
+        }
+    } else {
+        bootorder_sz = 0;
+        bootorder_file = NULL;
+    }
 
     if (bootorder_file == NULL) {
         /* No bootorder present, use fw_cfg device if no custom
