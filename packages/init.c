@@ -57,8 +57,8 @@ modules_init( void )
 #ifdef CONFIG_MAC_PARTS
 	macparts_init();
 #endif
-#ifdef CONFIG_PC_PARTS
-	pcparts_init();
+#ifdef CONFIG_MBR_PARTS
+	init_fcode_package("mbr-parts");
 #endif
 #ifdef CONFIG_SUN_PARTS
 	sunparts_init();

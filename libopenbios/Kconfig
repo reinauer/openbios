@@ -39,12 +39,12 @@ config MAC_PARTS
 	help
 	  Support for Macintosh partition tables
 
-config PC_PARTS
+config MBR_PARTS
 	depends on PART_SUPPORT
-	bool "PC style partition support"
+	bool "MBR partition support"
 	default y
 	help
-	  Support for PC style partition tables
+	  Support for Master Boot Record (DOS/PC) partition tables
 
 config FS
 	depends on DISK_LABEL
