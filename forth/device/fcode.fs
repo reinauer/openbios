@@ -11,6 +11,7 @@
 hex 
 
 0    value fcode-sys-table \ table with built-in fcodes (0-0x7ff)
+0    value fcode-sys-imm   \ immediate flags for built-in fcodes (0-0x7ff)
 
 true value ?fcode-offset16 \ fcode offsets are 16 instead of 8 bit?
 1    value fcode-spread    \ fcode spread (1, 2 or 4)
@@ -62,6 +63,15 @@ defer fcode-c@             \ get byte
   then
   fcode-table ?dup 0= abort" User FCODE# referenced."
   swap h# 800 - cells +
+;
+
+: fcode-imm-ptr ( u16 -- addr )
+  dup h# 1000 u>= abort" Invalid FCODE#."
+  dup h# 800 u< if
+    fcode-sys-imm + exit
+  then
+  fcode-table ?dup 0= abort" User FCODE# referenced."
+  h# 800 cells + swap h# 800 - +
 ;
   
 \ fcode>xt
@@ -199,9 +209,12 @@ defer fcode-c@             \ get byte
     over   ."   Checksum : " u. cr
     dup    ."   Length   : " u. cr
   then
-  rot drop
-  fcode-checksum-ok? 0= if
-    ." Warning: FCode checksum mismatch" cr
+  rot h# 08 = if
+    fcode-checksum-ok? 0= if
+      ." Warning: FCode checksum mismatch" cr
+    then
+  else
+    2drop
   then
   ;
 
@@ -215,7 +228,8 @@ defer fcode-c@             \ get byte
   ?fcode-verbose if
     dup ."        (fcode#) " . cr
   then
-  fcode-ptr !
+  dup >r fcode-ptr !
+  0 r> fcode-imm-ptr c!
   ;
 
   
@@ -400,7 +414,7 @@ defer fcode-c@             \ get byte
 \   Convert FCode number to function execution token.
 
 : get-token
-  fcode>xt dup immediate?
+  dup fcode>xt swap fcode-imm-ptr c@ 0<>
   ;
 
 
@@ -408,8 +422,8 @@ defer fcode-c@             \ get byte
 \   Assign FCode number to existing function.
   
 : set-token
-  nip \ TODO we use the xt's immediate state for now.
-  fcode-ptr !
+  >r 0<> 1 and r@ fcode-imm-ptr c!
+  r> fcode-ptr !
   ;
 
   

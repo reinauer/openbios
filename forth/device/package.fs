@@ -113,6 +113,21 @@ defer find-dev
   r> active-package!
 ;
 
+: (match-pkg-name?) ( name-str name-len phandle -- match? )
+  >r " name" r> get-package-property if
+    2drop false exit
+  then
+  dup 0> if 2dup + 1- c@ 0= if 1- then then
+  2over 2over strcmp 0= if
+    2drop 2drop true exit
+  then
+  2over ascii , strchr if
+    2drop 2drop false exit
+  then
+  ascii , left-split 2drop
+  strcmp 0=
+;
+
 : find-package  ( name-str name-len -- false | phandle true )
 \ Locate the support package named by name string.
 \ If the package can be located, return its phandle and true; otherwise, 
@@ -121,13 +136,27 @@ defer find-dev
 \ If there are multiple packages with the same name (within the "packages" 
 \ node), return the phandle for the most recently created one.
 
-  \ This does the full path resolution stuff (including
-  \ alias expansion. If we don't want that, then we should just
-  \ iterade the children of /packages.
+  dup 0= if 2drop false exit then
   " /packages" find-dev 0= if 2drop false exit then
-  find-rel-dev 0= if false exit then
-
-  true
+  ( name-str name-len packages-ph )
+  2 pick c@ 2f <> if
+    2 pick 2 pick ascii / strchr 0= if
+      0 over >dn.child @
+      begin ?dup while
+        ( name-str name-len packages-ph match-ph cur-ph )
+        4 pick 4 pick 2 pick (match-pkg-name?) if
+          nip dup
+        then
+        >dn.peer @
+      repeat
+      nip
+      ?dup if
+        -rot 2drop true exit
+      then
+      2drop false exit
+    then
+  then
+  find-rel-dev
 ;
 
 : open-package  ( arg-str arg-len phandle -- ihandle | 0 )

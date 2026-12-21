@@ -446,6 +446,7 @@ here fcode-master-table - constant fcode-master-table-size
 
 :noname
   800 cells alloc-mem to fcode-sys-table
+  800 alloc-mem to fcode-sys-imm
 
   fcode-sys-table
   dup 0 5ff ['] reserved-fcode nreserved        \ built-in fcodes
@@ -453,11 +454,18 @@ here fcode-master-table - constant fcode-master-table-size
   
   \ copy built-in fcodes
   fcode-master-table swap fcode-master-table-size move
+
+  \ initialize immediate flags for built-in fcodes
+  800 0 do
+    fcode-sys-table i cells + @ immediate? 0<> 1 and
+    fcode-sys-imm i + c!
+  loop
 ; initializer
 
 : (init-fcode-table) ( -- )
   \ clear local fcodes (0x800..0xfff mapped to slots 0x000..0x7ff)
   fcode-table 0 7ff ['] undefined-fcode nreserved
+  fcode-table 800 cells + 800 0 fill
 ;
 
 ['] (init-fcode-table) to init-fcode-table

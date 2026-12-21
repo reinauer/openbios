@@ -239,29 +239,140 @@ alarm-table #alarm-slots 3 * cells erase
 
 : user-abort    ( ... -- )  ( R: ... -- )
   (poll-alarms)
+  abort
   ;
 
 
 \ 5.3.7.4 System information
 0003.0000 value fcode-revision    ( -- n )
-  
+
+create (default-mac-addr) 6 allot
+(default-mac-addr) 6 erase
+
+: (find-mac-in-tree) ( phandle -- mac-str mac-len true | false )
+  recursive
+  ?dup 0= if false exit then
+  >r
+  " local-mac-address" r@ get-package-property 0= if
+    dup 6 = if r> drop true exit then
+    2drop
+  then
+  " mac-address" r@ get-package-property 0= if
+    dup 6 = if r> drop true exit then
+    2drop
+  then
+  r@ child (find-mac-in-tree) if r> drop true exit then
+  r> peer (find-mac-in-tree)
+  ;
+
 : mac-address    ( -- mac-str mac-len )
+  my-self if
+    " local-mac-address" get-my-property 0= if exit then
+    " mac-address" get-my-property 0= if exit then
+  then
+  device-tree @ if
+    " idprom" device-tree @ get-package-property 0= if
+      8 >= if 2 + 6 exit else drop then
+    then
+    device-tree @ (find-mac-in-tree) if exit then
+  then
+  (default-mac-addr) 6
   ;
 
 
 \ 5.3.7.5 FCode self-test
-: display-status    ( n -- )
-  ;
-  
-: memory-test-suite ( addr len -- fail? )
-  ;
-  
-: mask    ( -- a-addr )
-  ;
-  
 : diagnostic-mode?     ( -- diag? )
   \ Return the NVRAM diag-switch? setting
   _diag-switch?
+  ;
+
+: display-status    ( n -- )
+  diagnostic-mode? if
+    ." Status: " . cr
+  else
+    drop
+  then
+  ;
+
+variable (test-mask)
+-1 (test-mask) !
+
+: mask    ( -- a-addr )
+  (test-mask)
+  ;
+
+64bit? [IF]
+5555555555555555 constant (memtest-pat1)
+aaaaaaaaaaaaaaaa constant (memtest-pat2)
+[ELSE]
+55555555 constant (memtest-pat1)
+aaaaaaaa constant (memtest-pat2)
+[THEN]
+
+: (memtest-cell) ( addr -- fail? )
+  dup @
+  0 2 pick !
+  over @ mask @ and if swap ! true exit then
+  -1 2 pick !
+  over @ invert mask @ and if swap ! true exit then
+  (memtest-pat1) 2 pick !
+  over @ (memtest-pat1) xor mask @ and if swap ! true exit then
+  (memtest-pat2) 2 pick !
+  over @ (memtest-pat2) xor mask @ and if swap ! true exit then
+  swap ! false
+  ;
+
+: (memtest-byte) ( addr -- fail? )
+  mask @ ff and 0= if drop false exit then
+  dup c@
+  0 2 pick c!
+  over c@ mask @ ff and and if swap c! true exit then
+  ff 2 pick c!
+  over c@ ff xor mask @ ff and and if swap c! true exit then
+  55 2 pick c!
+  over c@ 55 xor mask @ ff and and if swap c! true exit then
+  aa 2 pick c!
+  over c@ aa xor mask @ ff and and if swap c! true exit then
+  swap c! false
+  ;
+
+: memory-test-suite ( addr len -- fail? )
+  dup 0<= if 2drop false exit then
+  mask @ 0= if 2drop false exit then
+  over cpeek 0= if 2drop true exit then
+  2 pick cpoke 0= if 2drop true exit then
+  2dup + 1- dup cpeek 0= if 3drop true exit then
+  swap cpoke 0= if 2drop true exit then
+  bounds
+  \ Leading unaligned bytes
+  begin
+    2dup u>
+    over /n 1- and 0<> and
+  while
+    dup (memtest-byte) if
+      2drop true exit
+    then
+    1+
+  repeat
+  \ Cell-aligned words
+  begin
+    2dup - /n u>=
+  while
+    dup (memtest-cell) if
+      2drop true exit
+    then
+    /n +
+  repeat
+  \ Trailing bytes
+  begin
+    2dup u>
+  while
+    dup (memtest-byte) if
+      2drop true exit
+    then
+    1+
+  repeat
+  2drop false
   ;
   
 \ 5.3.7.6 Start and end.
@@ -317,8 +428,11 @@ alarm-table #alarm-slots 3 * cells erase
   ;
 
 \ Pause FCode evaluation if desired; can resume later.
+defer (suspend-fcode)
+['] noop to (suspend-fcode)
+
 : suspend-fcode ( -- )
-  \ NOT YET IMPLEMENTED.
+  (suspend-fcode)
   ;
 
 

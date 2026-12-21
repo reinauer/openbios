@@ -13,7 +13,7 @@ hex
 
 defer init-fcode-table
 
-h# 800 cells constant /fcode-local-table
+h# 800 cells h# 800 + constant /fcode-local-table
 
 : alloc-fcode-table
   /fcode-local-table alloc-mem to fcode-table
@@ -46,8 +46,8 @@ h# 800 cells constant /fcode-local-table
     ?fcode-verbose if
       (debug-feval)
     then
-    fcode>xt
-    dup flags? 0<> state @ 0= or if
+    get-token
+    state @ 0= or if
       execute
     else
       ,
