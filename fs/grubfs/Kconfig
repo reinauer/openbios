@@ -12,13 +12,6 @@ config FSYS_FAT
 	help
 	  Include VFAT/FAT (MSDOS / Windows95) filesystem support
 
-config FSYS_MINIX
-	depends on GRUBFS
-	bool "Minix filesystem support"
-	default n
-	help
-	  Include Minix filesystem support
-
 config FSYS_UFS
 	depends on GRUBFS
 	bool "UFS/UFS2 support"
@@ -39,13 +32,6 @@ config FSYS_FFS
 	default n
 	help
 	  Include FreeBSD FFS filesystem support
-
-config FSYS_VSTAFS
-	depends on GRUBFS
-	bool "VSTA filesystem support"
-	default n
-	help
-	  Include VSTA filesystem support
 
 config FSYS_NTFS
 	depends on GRUBFS

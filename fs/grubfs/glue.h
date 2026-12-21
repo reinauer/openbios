@@ -32,10 +32,6 @@ int ffs_read (char *buf, int len);
 int ffs_dir (char *dirname);
 int ffs_embed (int *start_sector, int needed_sectors);
 
-int vstafs_mount (void);
-int vstafs_dir (char *dirname);
-int vstafs_read (char *addr, int len);
-
 int ntfs_mount (void);
 int ntfs_dir (char *dirname);
 int ntfs_read (char *addr, int len);

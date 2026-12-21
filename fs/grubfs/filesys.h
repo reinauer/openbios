@@ -203,12 +203,6 @@ int ext2fs_read (char *buf, int len);
 int ext2fs_dir (char *dirname);
 #endif
 
-#ifdef CONFIG_FSYS_MINIX
-int minix_mount (void);
-int minix_read (char *buf, int len);
-int minix_dir (char *dirname);
-#endif
-
 #ifdef CONFIG_FSYS_UFS
 int ufs_mount (void);
 int ufs_read (char *buf, int len);
@@ -235,11 +229,8 @@ int iso9660_dir (char *dirname);
 #define PC_SLICE_TYPE_FAT16_LBA		0xe
 #define PC_SLICE_TYPE_WIN95_EXTENDED	0xf
 #define PC_SLICE_TYPE_EZD        	0x55
-#define PC_SLICE_TYPE_MINIX		0x80
-#define PC_SLICE_TYPE_LINUX_MINIX	0x81
 #define PC_SLICE_TYPE_EXT2FS       	0x83
 #define PC_SLICE_TYPE_LINUX_EXTENDED	0x85
-#define PC_SLICE_TYPE_VSTAFS		0x9e
 #define PC_SLICE_TYPE_DELL_UTIL		0xde
 #define PC_SLICE_TYPE_LINUX_RAID	0xfd
 
@@ -255,10 +246,6 @@ int iso9660_dir (char *dirname);
      || _type == PC_SLICE_TYPE_FAT32 \
      || _type == PC_SLICE_TYPE_FAT32_LBA \
      || _type == PC_SLICE_TYPE_DELL_UTIL; })
-
-#define IS_PC_SLICE_TYPE_MINIX(type) \
-  (((type) == PC_SLICE_TYPE_MINIX)	\
-   || ((type) == PC_SLICE_TYPE_LINUX_MINIX))
 
 #define IS_PC_SLICE_TYPE_BSD_WITH_FS(type,fs) 0
 
