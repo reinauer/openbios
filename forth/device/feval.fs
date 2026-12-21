@@ -68,8 +68,8 @@ defer init-fcode-table
   \ save state
   >r >r fcode-push-state r> r>
 
-  \ set fcode-c@ defer
-  dup 1 = if drop ['] c@ then      \ FIXME: uses c@ rather than rb@ for now...
+  \ set fcode-c@ defer (IEEE 1275-1994 5.3.7.6: xt=1 selects rb@)
+  dup 1 = if drop ['] rb@ then
   to fcode-c@
   dup to fcode-stream-start
   to fcode-stream

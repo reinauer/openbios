@@ -57,13 +57,11 @@ cell /x = constant 64bit?
   unaligned-x! \ for now
 ;
 
-: (rx@) ( oaddr - o )
-  x@
-;
+defer (rx@) ( oaddr -- o )
+['] x@ to (rx@)
 
-: (rx!) ( o oaddr -- )
-  x!
-;
+defer (rx!) ( o oaddr -- )
+['] x! to (rx!)
 
 : x, ( o -- )
   here /x allot x!

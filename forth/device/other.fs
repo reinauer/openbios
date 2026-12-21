@@ -57,27 +57,23 @@ defer (poke)
 
 \ 5.3.7.2 Device-register access
 
-: rb@    ( addr -- byte )
-  ;
-  
-: rw@    ( waddr -- w )
-  ;
-  
-: rl@    ( qaddr -- quad )
-  ;
-  
-: rb!    ( byte addr -- )
-  ;
-  
-: rw!    ( w waddr -- )
-  ;
-  
-: rl!    ( quad qaddr -- )
-  ;
+defer rb@    ( addr -- byte )
+defer rw@    ( waddr -- w )
+defer rl@    ( qaddr -- quad )
+defer rb!    ( byte addr -- )
+defer rw!    ( w waddr -- )
+defer rl!    ( quad qaddr -- )
 
-: rx@ ( oaddr - o )
+['] c@ to rb@
+['] w@ to rw@
+['] l@ to rl@
+['] c! to rb!
+['] w! to rw!
+['] l! to rl!
+
+: rx@ ( oaddr -- o )
   state @ if
-    h# 22e get-token if , else execute then
+    h# 22e get-token if execute else , then
   else
     h# 22e get-token drop execute
   then
@@ -85,7 +81,7 @@ defer (poke)
 
 : rx! ( o oaddr -- )
   state @ if
-    h# 22f get-token if , else execute then
+    h# 22f get-token if execute else , then
   else
     h# 22f get-token drop execute
   then

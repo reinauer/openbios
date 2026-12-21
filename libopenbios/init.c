@@ -23,6 +23,89 @@
 #include "arch/common/fw_cfg.h"
 
 
+static inline void io_barrier(void)
+{
+#if defined(__powerpc__)
+	__asm__ __volatile__("eieio" ::: "memory");
+#elif defined(__sparc__) && defined(__arch64__)
+	__asm__ __volatile__("membar #Sync" ::: "memory");
+#elif defined(__sparc__)
+	__asm__ __volatile__("stbar" ::: "memory");
+#else
+	__asm__ __volatile__("" ::: "memory");
+#endif
+}
+
+/*
+ *  IEEE 1275-1994 5.3.7.2 Device-register access primitives
+ */
+
+static void rbfetch(void)
+{
+	volatile u8 *addr = (volatile u8 *)cell2pointer(POP());
+	u8 val = *addr;
+	io_barrier();
+	PUSH(val);
+}
+
+static void rbstore(void)
+{
+	volatile u8 *addr = (volatile u8 *)cell2pointer(POP());
+	u8 val = (u8)POP();
+	*addr = val;
+	io_barrier();
+}
+
+static void rwfetch(void)
+{
+	volatile u16 *addr = (volatile u16 *)cell2pointer(POP());
+	u16 val = *addr;
+	io_barrier();
+	PUSH(val);
+}
+
+static void rwstore(void)
+{
+	volatile u16 *addr = (volatile u16 *)cell2pointer(POP());
+	u16 val = (u16)POP();
+	*addr = val;
+	io_barrier();
+}
+
+static void rlfetch(void)
+{
+	volatile u32 *addr = (volatile u32 *)cell2pointer(POP());
+	u32 val = *addr;
+	io_barrier();
+	PUSH(val);
+}
+
+static void rlstore(void)
+{
+	volatile u32 *addr = (volatile u32 *)cell2pointer(POP());
+	u32 val = (u32)POP();
+	*addr = val;
+	io_barrier();
+}
+
+#if BITS == 64
+static void rxfetch(void)
+{
+	volatile u64 *addr = (volatile u64 *)cell2pointer(POP());
+	u64 val = *addr;
+	io_barrier();
+	PUSH(val);
+}
+
+static void rxstore(void)
+{
+	volatile u64 *addr = (volatile u64 *)cell2pointer(POP());
+	u64 val = (u64)POP();
+	*addr = val;
+	io_barrier();
+}
+#endif
+
 /*
  *  le-w!          ( w waddr -- )
  */
@@ -83,6 +166,26 @@ openbios_init( void )
 	// Bind the C implementation of (go) into Forth
 	bind_func("(go)", go);
 	
+	// Bind IEEE 1275-1994 5.3.7.2 device-register access words
+	PUSH_xt(bind_noname_func(rbfetch));
+	feval("to rb@");
+	PUSH_xt(bind_noname_func(rbstore));
+	feval("to rb!");
+	PUSH_xt(bind_noname_func(rwfetch));
+	feval("to rw@");
+	PUSH_xt(bind_noname_func(rwstore));
+	feval("to rw!");
+	PUSH_xt(bind_noname_func(rlfetch));
+	feval("to rl@");
+	PUSH_xt(bind_noname_func(rlstore));
+	feval("to rl!");
+#if BITS == 64
+	PUSH_xt(bind_noname_func(rxfetch));
+	feval("to (rx@)");
+	PUSH_xt(bind_noname_func(rxstore));
+	feval("to (rx!)");
+#endif
+
 	// Bind the LE access words
 	bind_func("le-w!", lewstore);
 	bind_func("le-l!", lelstore);
