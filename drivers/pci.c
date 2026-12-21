@@ -1040,9 +1040,8 @@ int vga_config_cb (const pci_config_t *config)
             }
 #endif
 
-            /* Currently we don't read FCode from the hardware but execute
-             * it directly */
-            feval("['] vga-driver-fcode 2 cells + 1 byte-load");
+            /* Evaluate built-in QEMU VGA FCode module from ROM (.rodata) */
+            feval("\" QEMU,VGA\" eval-fcode-module");
 
 #ifdef CONFIG_MOL
             /* Install special words for Mac On Linux */

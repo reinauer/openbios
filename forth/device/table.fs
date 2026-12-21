@@ -456,9 +456,8 @@ here fcode-master-table - constant fcode-master-table-size
 ; initializer
 
 : (init-fcode-table) ( -- )
-  fcode-sys-table fcode-table 800 cells move
-  \ clear local fcodes
-  fcode-table 800 fff ['] undefined-fcode nreserved
+  \ clear local fcodes (0x800..0xfff mapped to slots 0x000..0x7ff)
+  fcode-table 0 7ff ['] undefined-fcode nreserved
 ;
 
 ['] (init-fcode-table) to init-fcode-table

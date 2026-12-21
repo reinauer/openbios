@@ -75,9 +75,3 @@ finish-device
 :noname
   " keyboard" input
 ; CONSOLE-IN-initializer
-  
-\ Load VGA FCode driver blob
-[IFDEF] CONFIG_DRIVER_VGA
-  -1 value vga-driver-fcode
-  " QEMU,VGA.bin" $encode-file to vga-driver-fcode
-[THEN]

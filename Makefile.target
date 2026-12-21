@@ -50,7 +50,7 @@ $(call set-vpath, $(SRCDIR))
 # pre rules
 #
 
-all: versions dictionaries host-libraries target-libraries host-executables target-executables
+all: versions fcodes dictionaries host-libraries target-libraries host-executables target-executables
 
 versions: $(ODIR)/target/include/openbios-version.h $(ODIR)/forth/version.fs
 
@@ -74,7 +74,7 @@ info:
 clean:
 	@printf "Cleaning up for $(ARCH)..."
 	@rm -rf forth.dict.core forthstrap *.dict openbios-*
-	@rm -f $(ODIR)/target/include/openbios-version.h $(ODIR)/forth/version.fs
+	@rm -f $(ODIR)/target/include/openbios-version.h $(ODIR)/target/include/fcode-modules.h $(ODIR)/forth/version.fs
 	@find . -type f \( -name "*~" -o -name '*.o' -o -name '*.d' -o -name '*.a' \) -exec rm \{\} \;
 	@echo " ok"
 

@@ -14,7 +14,7 @@
 	$(call quiet--command,$(AR) cru $@ $^; $(RANLIB) $@," HOSTAR $(TARGET_DIR)$@")
 </rule>
 <rule target="host" entity="fcode">
-	$(call quiet-command,$(TOKE) -o $@ $^,"  TOKE  $(TARGET_DIR)$@")
+	$(call quiet-command,mkdir -p $(dir $@) &amp;&amp; $(TOKE) -o $@ $^,"  TOKE  $(TARGET_DIR)$@")
 </rule>
 
  <!-- target/cross compiler build rules -->

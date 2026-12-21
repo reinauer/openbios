@@ -75,12 +75,3 @@ defer ignore-dfault
 
   sfsr@ 0=              \ true if no fault
 ; to (poke)
-
-\ Load TCX FCode driver blob
-[IFDEF] CONFIG_DRIVER_SBUS
-  [IFDEF] CONFIG_QEMU
-  [ELSE]
-    -1 value tcx-driver-fcode
-    " QEMU,tcx.bin" $encode-file to tcx-driver-fcode
-  [THEN]
-[THEN]

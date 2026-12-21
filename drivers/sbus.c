@@ -157,7 +157,7 @@ ob_tcx_init(unsigned int slot, const char *path)
     snprintf(buf, 6, "%x,0", slot);
     push_str(buf);
     fword("set-args");
-    feval("['] tcx-driver-fcode 2 cells + 1 byte-load");
+    feval("\" QEMU,tcx\" eval-fcode-module");
     fword("finish-device");
 
     /* Restore */

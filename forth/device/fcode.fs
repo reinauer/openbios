@@ -56,12 +56,12 @@ defer fcode-c@             \ get byte
 \   convert FCode number to pointer to xt in FCode table.
 
 : fcode-ptr ( u16 -- *xt )
-  cells
-  fcode-table ?dup if + exit then
-  
-  \ we are not parsing fcode at the moment
-  dup 800 cells u>= abort" User FCODE# referenced."
-  fcode-sys-table +
+  dup h# 1000 u>= abort" Invalid FCODE#."
+  dup h# 800 u< if
+    cells fcode-sys-table + exit
+  then
+  fcode-table ?dup 0= abort" User FCODE# referenced."
+  swap h# 800 - cells +
 ;
   
 \ fcode>xt

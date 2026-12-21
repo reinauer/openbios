@@ -9,10 +9,14 @@
 \ the copyright and warranty status of this work.
 \ 
 
+hex
+
 defer init-fcode-table
 
-: alloc-fcode-table 
-  4096 cells alloc-mem to fcode-table
+h# 800 cells constant /fcode-local-table
+
+: alloc-fcode-table
+  /fcode-local-table alloc-mem to fcode-table
   ?fcode-verbose if
     ." fcode-table at 0x" fcode-table . cr
   then
@@ -20,7 +24,7 @@ defer init-fcode-table
   ;
  
 : free-fcode-table
-  fcode-table 4096 cells free-mem
+  fcode-table /fcode-local-table free-mem
   0 to fcode-table
   ;
 
@@ -97,4 +101,42 @@ defer init-fcode-table
 
   \ restore state
   fcode-pop-state
+;
+
+\ -------------------------------------------------------------------------
+\ ROM FCode module registry (.rodata)
+\ -------------------------------------------------------------------------
+
+: (no-fcode-module) ( name-str name-len -- false ) 2drop false ;
+defer find-fcode-module
+['] (no-fcode-module) to find-fcode-module
+
+: (no-fcode-module-at) ( idx -- false ) drop false ;
+defer (fcode-module-at)
+['] (no-fcode-module-at) to (fcode-module-at)
+
+: $eval-fcode-module ( name-str name-len -- found? )
+  find-fcode-module if
+    drop 1 byte-load true
+  else
+    false
+  then
+;
+
+: eval-fcode-module ( name-str name-len -- )
+  2dup $eval-fcode-module 0= if
+    ." eval-fcode-module: not found: " type cr
+  else
+    2drop
+  then
+;
+
+: .fcode-modules ( -- )
+  0 begin
+    dup (fcode-module-at)
+  while
+    2swap type ."  @ 0x" swap u. ." (" .d ." bytes)" cr
+    1+
+  repeat
+  drop
 ;
