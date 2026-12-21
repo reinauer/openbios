@@ -54,6 +54,9 @@ modules_init( void )
 #ifdef CONFIG_FAT
 	init_fcode_package("fat-file-system");
 #endif
+#ifdef CONFIG_EXFAT
+	init_fcode_package("exfat-file-system");
+#endif
 #ifdef CONFIG_GRUBFS
 	grubfs_init();
 #endif

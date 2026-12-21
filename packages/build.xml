@@ -13,6 +13,7 @@
  <fcode source="deblocker.fs" name="fcode/deblocker.fc" module="deblocker" condition="DEBLOCKER"/>
  <fcode source="disk-label.fs" name="fcode/disk-label.fc" module="disk-label" condition="DISK_LABEL"/>
  <fcode source="elf-loader.fs" name="fcode/elf-loader.fc" module="elf-loader" condition="LOADER_ELF"/>
+ <fcode source="exfat-file-system.fs" name="fcode/exfat-file-system.fc" module="exfat-file-system" condition="EXFAT"/>
  <fcode source="ext2-file-system.fs" name="fcode/ext2-file-system.fc" module="ext2-file-system" condition="EXT2"/>
  <fcode source="fat-file-system.fs" name="fcode/fat-file-system.fc" module="fat-file-system" condition="FAT"/>
  <fcode source="fcode-loader.fs" name="fcode/fcode-loader.fc" module="fcode-loader" condition="LOADER_FCODE"/>
