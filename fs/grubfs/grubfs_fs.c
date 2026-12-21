@@ -60,9 +60,6 @@ static const struct fsys_entry fsys_table[] = {
 # ifdef CONFIG_FSYS_NTFS
     {"ntfs", ntfs_mount, ntfs_read, ntfs_dir, NULL, NULL},
 # endif
-# ifdef CONFIG_FSYS_AFFS
-    {"affs", affs_mount, affs_read, affs_dir, NULL, NULL},
-# endif
 };
 
 /* We don't provide a file search mechanism (yet) */

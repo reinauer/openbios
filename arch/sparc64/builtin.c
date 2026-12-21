@@ -14,8 +14,8 @@
  * wrap an array around the hex'ed dictionary file
  */
 
-/* 512K for the dictionary */
-#define DICTIONARY_SIZE (512 * 1024 / sizeof(ucell))
+/* 768K for the dictionary */
+#define DICTIONARY_SIZE (768 * 1024 / sizeof(ucell))
 #define DICTIONARY_BASE ((ucell)((char *)&forth_dictionary))
 
 static ucell forth_dictionary[DICTIONARY_SIZE] = {

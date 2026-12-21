@@ -31,9 +31,4 @@ int ntfs_mount (void);
 int ntfs_dir (char *dirname);
 int ntfs_read (char *addr, int len);
 
-int affs_mount (void);
-int affs_dir (char *dirname);
-int affs_read (char *addr, int len);
-
-
 #endif /* FS_H */

@@ -6,6 +6,8 @@
   <object source="molvideo.c" condition="MOL"/>
  </library>
 
+ <fcode source="affs-file-system.fs" name="fcode/affs-file-system.fc" module="affs-file-system" condition="AFFS"/>
+
  <fcode source="aout-loader.fs" name="fcode/aout-loader.fc" module="aout-loader" condition="LOADER_AOUT"/>
  <fcode source="bootcode-loader.fs" name="fcode/bootcode-loader.fc" module="bootcode-loader" condition="LOADER_BOOTCODE"/>
  <fcode source="bootinfo-loader.fs" name="fcode/bootinfo-loader.fc" module="bootinfo-loader" condition="LOADER_BOOTINFO"/>

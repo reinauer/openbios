@@ -40,9 +40,9 @@
   <option name="CONFIG_FAT" type="boolean" value="true"/>
   <option name="CONFIG_EXFAT" type="boolean" value="true"/>
   <option name="CONFIG_UFS" type="boolean" value="true"/>
+  <option name="CONFIG_AFFS" type="boolean" value="true"/>
   <option name="CONFIG_GRUBFS" type="boolean" value="true"/>
   <option name="CONFIG_FSYS_NTFS" type="boolean" value="false"/>
-  <option name="CONFIG_FSYS_AFFS" type="boolean" value="false"/>
   <option name="CONFIG_DEBUG_FS" type="boolean" value="false"/>
 
   <!-- Miscellaneous -->
