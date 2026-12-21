@@ -55,7 +55,7 @@ modules_init( void )
 	grubfs_init();
 #endif
 #ifdef CONFIG_MAC_PARTS
-	macparts_init();
+	init_fcode_package("mac-parts");
 #endif
 #ifdef CONFIG_GPT_PARTS
 	init_fcode_package("gpt-parts");

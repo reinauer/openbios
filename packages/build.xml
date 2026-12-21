@@ -5,7 +5,6 @@
   <object source="cmdline.c" condition="CMDLINE"/>
   <object source="elf-loader.c" condition="LOADER_ELF"/>
   <object source="init.c"/>
-  <object source="mac-parts.c" condition="MAC_PARTS"/>
   <object source="nvram.c"/>
   <object source="molvideo.c" condition="MOL"/>
   <object source="xcoff-loader.c" condition="LOADER_XCOFF"/>
@@ -17,6 +16,7 @@
 
  <fcode source="deblocker.fs" name="fcode/deblocker.fc" module="deblocker" condition="DEBLOCKER"/>
  <fcode source="disk-label.fs" name="fcode/disk-label.fc" module="disk-label" condition="DISK_LABEL"/>
+ <fcode source="mac-parts.fs" name="fcode/mac-parts.fc" module="mac-parts" condition="MAC_PARTS"/>
  <fcode source="gpt-parts.fs" name="fcode/gpt-parts.fc" module="gpt-parts" condition="GPT_PARTS"/>
  <fcode source="mbr-parts.fs" name="fcode/mbr-parts.fc" module="mbr-parts" condition="MBR_PARTS"/>
  <fcode source="sun-parts.fs" name="fcode/sun-parts.fc" module="sun-parts" condition="SUN_PARTS"/>
