@@ -28,4 +28,7 @@
   <object source="builtin.fs"/>
  </dictionary>
 
+ <romasset source="font_8x8.bin" module="romfont-8x8"/>
+ <romasset source="font_8x16.bin" module="romfont-8x16"/>
+
 </build>

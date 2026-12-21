@@ -10,7 +10,6 @@
 #include "libopenbios/console.h"
 #include "kernel/kernel.h"
 #include "drivers/drivers.h"
-#include "libopenbios/fontdata.h"
 #include "openbios.h"
 #include "libc/vsprintf.h"
 #include "libopenbios/sys_info.h"

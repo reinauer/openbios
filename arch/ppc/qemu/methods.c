@@ -62,48 +62,6 @@ NODE_METHODS( rtas ) = {
 
 
 /************************************************************************/
-/*	tty								*/
-/************************************************************************/
-
-DECLARE_NODE( tty, INSTALL_OPEN, 0, "/packages/terminal-emulator" );
-
-/* ( addr len -- actual ) */
-static void
-tty_read( void )
-{
-	int ch, len = POP();
-	char *p = (char*)cell2pointer(POP());
-	int ret=0;
-
-	if( len > 0 ) {
-		ret = 1;
-		ch = getchar();
-		if( ch >= 0 ) {
-			*p = ch;
-		} else {
-			ret = 0;
-		}
-	}
-	PUSH( ret );
-}
-
-/* ( addr len -- actual ) */
-static void
-tty_write( void )
-{
-	int i, len = POP();
-	char *p = (char*)cell2pointer(POP());
-	for( i=0; i<len; i++ )
-		putchar( *p++ );
-	RET( len );
-}
-
-NODE_METHODS( tty ) = {
-	{ "read",	tty_read	},
-	{ "write",	tty_write	},
-};
-
-/************************************************************************/
 /*	client interface 'quiesce'					*/
 /************************************************************************/
 
@@ -327,7 +285,6 @@ node_methods_init( const char *cpuname )
 	REGISTER_NODE( memory );
 	REGISTER_NODE_METHODS( mmu, cpuname );
 	REGISTER_NODE( mmu_ciface );
-	REGISTER_NODE( tty );
 
 	chosen = find_dev("/chosen");
 	if (chosen) {

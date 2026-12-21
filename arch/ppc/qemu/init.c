@@ -1235,11 +1235,6 @@ arch_of_init(void)
     push_str("output-device");
     fword("$setenv");
 
-#if 0
-    if(getbool("tty-interface?") == 1)
-#endif
-        fword("activate-tty-interface");
-
     device_end();
 
     /* Implementation of filll word (required by BootX) */

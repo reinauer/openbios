@@ -42,12 +42,6 @@ active-package!
 
 ; SYSTEM-initializer
 
-\ use the tty interface if available
-: activate-tty-interface
-  " /packages/terminal-emulator" find-dev if drop
-  then
-;
-
 device-end
 
 : rmap@    ( virt -- rmentry )

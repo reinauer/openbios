@@ -12,7 +12,7 @@ BASE_ADDR = 0xffd00000;
 
 /* 16KB stack */
 STACK_SIZE = 16384;
-VMEM_SIZE = 128 * 1024;
+VMEM_SIZE = 16 * 1024;
 IOMEM_SIZE = 256 * 1024 + 768 * 1024;
 
 SECTIONS
@@ -30,7 +30,7 @@ SECTIONS
         *(.text)
         *(.text.*)
     }
-    .rodata ALIGN(4096): {
+    .rodata ALIGN(16): {
         _rodata = .;
 	sound_drivers_start = .;
 	*(.rodata.sound_drivers)
@@ -39,13 +39,13 @@ SECTIONS
 	*(.rodata.*)
         *(.note.ELFBoot)
     }
-    .data ALIGN(4096): {
+    .data ALIGN(16): {
         _data = .;
         *(.data)
         *(.data.*)
     }
 
-    .bss ALIGN(4096): {
+    .bss ALIGN(16): {
         _bss = .;
 	*(.bss)
 	*(.bss.*)

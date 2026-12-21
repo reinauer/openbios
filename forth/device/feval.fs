@@ -107,10 +107,6 @@ h# 800 cells h# 800 + constant /fcode-local-table
 \ ROM FCode module registry (.rodata)
 \ -------------------------------------------------------------------------
 
-: (no-fcode-module) ( name-str name-len -- false ) 2drop false ;
-defer find-fcode-module
-['] (no-fcode-module) to find-fcode-module
-
 : (no-fcode-module-at) ( idx -- false ) drop false ;
 defer (fcode-module-at)
 ['] (no-fcode-module-at) to (fcode-module-at)

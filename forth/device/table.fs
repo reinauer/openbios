@@ -436,6 +436,17 @@ create fcode-master-table
 
 here fcode-master-table - constant fcode-master-table-size
 
+\ Vendor FCode range (0x600-0x7ff) internal firmware hooks
+: (fcode-video-width@)     ( -- width )  openbios-video-width ;
+: (fcode-video-height@)    ( -- height ) openbios-video-height ;
+: (fcode-depth-bits@)      ( -- depth )  depth-bits ;
+: (fcode-depth-bits!)      ( depth -- )  to depth-bits ;
+: (fcode-line-bytes@)      ( -- bytes )  line-bytes ;
+: (fcode-line-bytes!)      ( bytes -- )  to line-bytes ;
+: (fcode-fb8-fillrect)     ( col x y w h -- ) fb8-fillrect ;
+: (fcode-fw-cfg-read-file) ( str len -- buf size -1 | 0 )
+  s" fw-cfg-read-file" $find if execute else 2drop 0 then
+;
 
 : nreserved ( fcode-table-ptr first last xt -- )
   -rot 1+ swap do
@@ -454,6 +465,18 @@ here fcode-master-table - constant fcode-master-table-size
   
   \ copy built-in fcodes
   fcode-master-table swap fcode-master-table-size move
+
+  \ register OpenBIOS vendor fcodes (0x600-0x609)
+  ['] (fcode-video-width@)     fcode-sys-table 600 cells + !
+  ['] (fcode-video-height@)    fcode-sys-table 601 cells + !
+  ['] (fcode-depth-bits@)      fcode-sys-table 602 cells + !
+  ['] (fcode-depth-bits!)      fcode-sys-table 603 cells + !
+  ['] (fcode-line-bytes@)      fcode-sys-table 604 cells + !
+  ['] (fcode-line-bytes!)      fcode-sys-table 605 cells + !
+  ['] (fcode-fb8-fillrect)     fcode-sys-table 606 cells + !
+  ['] (fcode-fw-cfg-read-file) fcode-sys-table 607 cells + !
+  ['] ioc!                     fcode-sys-table 608 cells + !
+  ['] iow!                     fcode-sys-table 609 cells + !
 
   \ initialize immediate flags for built-in fcodes
   800 0 do

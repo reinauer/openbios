@@ -2,7 +2,7 @@
 \ 
 \ this code implements IEEE 1275-1994 ch. 5.3.6
 \ 
-\ Copyright (C) 2003 Stefan Reinauer
+\ Copyright (C) 2003-2026 Stefan Reinauer
 \ 
 \ See the file "COPYING" for further information about
 \ the copyright and warranty status of this work.
@@ -53,7 +53,6 @@ create color-palette 100 cells allot
 0 value line-bytes
 0 value display-ih
 
-\ internal values
 0 value openbios-video-height
 0 value openbios-video-width
 
@@ -83,7 +82,21 @@ defer fb-emit ( x -- )
 \ 5.3.6.2 Frame-buffer support routines
 \ 
 
+: (select-romfont) ( -- )
+  openbios-video-width d# 640 >=
+  openbios-video-height d# 480 >= and if
+    (romfont-8x16) to (romfont)
+    d# 8 to (romfont-width)
+    d# 16 to (romfont-height)
+  else
+    (romfont-8x8) to (romfont)
+    d# 8 to (romfont-width)
+    d# 8 to (romfont-height)
+  then
+  ;
+
 : default-font ( -- addr width height advance min-char #glyphs )
+  (select-romfont)
   (romfont) (romfont-width) (romfont-height) (romfont-height) 0 100
   ;
 
@@ -103,6 +116,166 @@ defer fb-emit ( x -- )
   font +
   ;
 
+: (fb-color@) ( col-ind -- val )
+  h# ff and
+  depth-bits d# 8 = if exit then
+  cells color-palette + @
+  depth-bits case
+    d# 15 of
+      dup d# 9 rshift h# 7c00 and
+      over d# 6 rshift h# 03e0 and or
+      swap d# 3 rshift h# 001f and or
+    endof
+    d# 16 of
+      dup d# 8 rshift h# f800 and
+      over d# 5 rshift h# 07e0 and or
+      swap d# 3 rshift h# 001f and or
+    endof
+  endcase
+  ;
+
+: (fb-pix24!) ( rgb addr -- )
+  bigendian? if
+    over d# 16 rshift over c!
+    over d# 8 rshift over 1+ c!
+    swap h# ff and swap 2 + c!
+  else
+    over h# ff and over c!
+    over d# 8 rshift over 1+ c!
+    swap d# 16 rshift swap 2 + c!
+  then
+  ;
+
+: (fb-pix24@) ( addr -- rgb )
+  bigendian? if
+    dup c@ d# 16 lshift
+    over 1+ c@ d# 8 lshift or
+    swap 2 + c@ or
+  else
+    dup 2 + c@ d# 16 lshift
+    over 1+ c@ d# 8 lshift or
+    swap c@ or
+  then
+  ;
+
+: (fb8-color-store!) ( r g b index -- )
+  dup 0 h# ff between if
+    >r
+    h# ff and
+    swap h# ff and d# 8 lshift or
+    swap h# ff and d# 16 lshift or
+    r> cells color-palette + !
+  else
+    2drop 2drop
+  then
+  ;
+
+: (fb8-color!) ( r g b index drv-xt -- )
+  >r
+  3 pick 3 pick 3 pick 3 pick (fb8-color-store!)
+  r> ?dup if
+    execute
+  else
+    2drop 2drop
+  then
+  ;
+
+: fb8-color@ ( index -- r g b )
+  dup 0 h# ff between if
+    cells color-palette + @
+    dup d# 16 rshift h# ff and
+    over d# 8 rshift h# ff and
+    rot h# ff and
+  else
+    drop 0 0 0
+  then
+  ;
+
+: fb8-get-colors ( addr index #indices -- )
+  dup 0<= if 3drop exit then
+  0 do
+    dup i + fb8-color@
+    rot 4 pick c!
+    swap 3 pick 1+ c!
+    2 pick 2 + c!
+    swap 3 + swap
+  loop
+  2drop
+  ;
+
+0 value (fb8-color!-xt)
+
+: fb8-set-colors ( addr index #indices -- )
+  dup 0<= if 3drop exit then
+  my-self if
+    s" color!" my-self ihandle>phandle find-method 0= if 0 then
+  else
+    0
+  then to (fb8-color!-xt)
+  0 do
+    over dup c@
+    over 1+ c@
+    2 pick 2 + c@
+    3 roll drop
+    3 pick i +
+    (fb8-color!-xt) ?dup if
+      my-self call-package
+    else
+      (fb8-color-store!)
+    then
+    swap 3 + swap
+  loop
+  2drop
+  ;
+
+: (fb8-rect-setup) ( addr x y w h -- addr fb-addr row-bytes copy-bytes h true | false )
+  frame-buffer-adr 0= line-bytes 0= or if
+    2drop 2drop drop false exit
+  then
+  dup 0<= 2 pick 0<= or if
+    2drop 2drop drop false exit
+  then
+  3 pick 0< 2 pick 0< or if
+    2drop 2drop drop false exit
+  then
+  3 pick screen-width >= 2 pick screen-height >= or if
+    2drop 2drop drop false exit
+  then
+  screen-height 3 pick - min >r
+  dup depth-bytes * >r
+  screen-width 3 pick - min
+  depth-bytes *
+  >r
+  line-bytes * frame-buffer-adr +
+  swap depth-bytes * +
+  r> r> swap r>
+  true
+  ;
+
+: fb8-draw-rectangle ( addr x y w h -- )
+  (fb8-rect-setup) 0= if exit then
+  0 do
+    3 pick 3 pick 2 pick move
+    >r >r
+    line-bytes +
+    swap r@ + swap
+    r> r>
+  loop
+  2drop 2drop
+  ;
+
+: fb8-read-rectangle ( addr x y w h -- )
+  (fb8-rect-setup) 0= if exit then
+  0 do
+    2 pick 4 pick 2 pick move
+    >r >r
+    line-bytes +
+    swap r@ + swap
+    r> r>
+  loop
+  2drop 2drop
+  ;
+
 \ 
 \ 5.3.6.3 Display device support
 \ 
@@ -114,7 +287,8 @@ defer fb-emit ( x -- )
 : is-install    ( xt -- )
   external
   \ Create open and other methods for this display device.
-  \ Methods to be created: open, write, draw-logo, restore
+  \ Methods to be created: open, write, draw-logo, restore,
+  \ color!, color@, get-colors, set-colors, draw-rectangle, read-rectangle
   s" open" header 
   1 , \ colon definition
   ,
@@ -122,9 +296,27 @@ defer fb-emit ( x -- )
   -1 ,
   ['] (semis) ,
   reveal
+  s" color!" active-package find-method 0= if 0 then
+  s" color!" header
+  1 ,
+  ['] (lit) ,
+  ,
+  ['] (fb8-color!) ,
+  ['] (semis) ,
+  reveal
   s" : write dup >r bounds do i c@ fb-emit loop r> ; " evaluate
   s" : draw-logo draw-logo ; " evaluate
   s" : restore reset-screen ; " evaluate
+  s" : color@ fb8-color@ ; " evaluate
+  s" : get-colors fb8-get-colors ; " evaluate
+  s" : set-colors fb8-set-colors ; " evaluate
+  s" : draw-rectangle fb8-draw-rectangle ; " evaluate
+  s" : read-rectangle fb8-read-rectangle ; " evaluate
+  s" dimensions" active-package find-method if
+    drop
+  else
+    s" : dimensions screen-width screen-height ; " evaluate
+  then
   ;
 
 : is-remove    ( xt -- )
@@ -172,14 +364,231 @@ defer fb-emit ( x -- )
   
 \ 5.3.6.3.3 Generic eight-bit frame-buffer support
 
-\ bind to low-level C function later
+\ Framebuffer blitters (8/15/16/24/32 bpp)
 defer fb8-blitmask
 defer fb8-fillrect
 defer fb8-invertrect
 
+0 value bm-fg
+0 value bm-bg
+0 value bm-w
+0 value bm-h
+0 value bm-xt
+0 value bm-bpr
+
+: (bm-bits-8) ( fb maskbyte nbits -- fb+nbits )
+  0 ?do
+    dup h# 80 and if bm-fg else bm-bg then
+    2 pick c!
+    2* swap 1+ swap
+  loop
+  drop
+  ;
+
+: (bm-bits-16) ( fb maskbyte nbits -- fb+2*nbits )
+  0 ?do
+    dup h# 80 and if bm-fg else bm-bg then
+    2 pick w!
+    2* swap 2 + swap
+  loop
+  drop
+  ;
+
+: (bm-bits-24) ( fb maskbyte nbits -- fb+3*nbits )
+  0 ?do
+    dup h# 80 and if bm-fg else bm-bg then
+    2 pick (fb-pix24!)
+    2* swap 3 + swap
+  loop
+  drop
+  ;
+
+: (bm-bits-32) ( fb maskbyte nbits -- fb+4*nbits )
+  0 ?do
+    dup h# 80 and if bm-fg else bm-bg then
+    2 pick l!
+    2* swap 4 + swap
+  loop
+  drop
+  ;
+
+: (bm-row) ( fb mask -- )
+  bm-w >r
+  begin r@ 0> while
+    over over c@
+    r@ d# 8 min
+    dup >r bm-xt execute
+    rot drop
+    swap 1+
+    r> r> swap - >r
+  repeat
+  r> drop 2drop
+  ;
+
+: (fb8-blitmask) ( fbaddr maskaddr width height fgcolor bgcolor -- )
+  (fb-color@) to bm-bg
+  (fb-color@) to bm-fg
+  to bm-h
+  to bm-w
+  bm-w 0<= bm-h 0<= or if 2drop exit then
+  depth-bits case
+    d# 8  of ['] (bm-bits-8)  endof
+    d# 15 of ['] (bm-bits-16) endof
+    d# 16 of ['] (bm-bits-16) endof
+    d# 24 of ['] (bm-bits-24) endof
+    d# 32 of ['] (bm-bits-32) endof
+    drop 2drop exit
+  endcase to bm-xt
+  bm-w d# 7 + d# 3 rshift to bm-bpr
+  bm-w d# 8 = if
+    depth-bits d# 8 = if
+      bm-h 0 do
+        dup c@ dup 0= if
+          drop over d# 8 bm-bg fill
+        else
+          dup h# ff = if
+            drop over d# 8 bm-fg fill
+          else
+            2 pick swap d# 8 (bm-bits-8) drop
+          then
+        then
+        1+ swap line-bytes + swap
+      loop
+      2drop exit
+    then
+    bm-h 0 do
+      2dup c@ d# 8 bm-xt execute drop
+      1+ swap line-bytes + swap
+    loop
+    2drop exit
+  then
+  bm-h 0 do
+    2dup (bm-row)
+    bm-bpr + swap line-bytes + swap
+  loop
+  2drop
+  ;
+
+0 value fr-col
+0 value fr-w
+0 value fr-h
+0 value fr-rbytes
+
+: (fb8-fillrect) ( col-ind x y width height -- )
+  display-ih 0= frame-buffer-adr 0= or if 2drop 2drop drop exit then
+  to fr-h to fr-w
+  fr-w 0<= fr-h 0<= or if 2drop drop exit then
+  2dup 0< swap 0< or if 2drop drop exit then
+  over fr-w + openbios-video-width >
+  over fr-h + openbios-video-height > or if 2drop drop exit then
+  line-bytes * frame-buffer-adr +
+  swap depth-bytes * +
+  swap (fb-color@) to fr-col
+  fr-w depth-bytes * to fr-rbytes
+  depth-bits d# 8 = if
+    fr-h 0 do
+      dup fr-rbytes fr-col fill
+      line-bytes +
+    loop
+    drop exit
+  then
+  dup
+  depth-bits case
+    d# 15 of fr-w 0 do fr-col over w! 2 + loop endof
+    d# 16 of fr-w 0 do fr-col over w! 2 + loop endof
+    d# 24 of fr-w 0 do fr-col over (fb-pix24!) 3 + loop endof
+    d# 32 of fr-w 0 do fr-col over l! 4 + loop endof
+    2drop exit
+  endcase drop
+  dup line-bytes +
+  fr-h 1- 0 ?do
+    2dup fr-rbytes move
+    line-bytes +
+  loop
+  2drop
+  ;
+
+0 value ir-fg
+0 value ir-bg
+
+: (fb8-invertrect) ( x y width height fgcolor bgcolor -- )
+  display-ih 0= frame-buffer-adr 0= or if 2drop 2drop 2drop exit then
+  (fb-color@) to ir-bg
+  (fb-color@) to ir-fg
+  to fr-h to fr-w
+  fr-w 0<= fr-h 0<= or if 2drop exit then
+  2dup 0< swap 0< or if 2drop exit then
+  over fr-w + openbios-video-width >
+  over fr-h + openbios-video-height > or if 2drop exit then
+  line-bytes * frame-buffer-adr +
+  swap depth-bytes * +
+  depth-bits case
+    d# 8 of
+      fr-h 0 do
+        dup fr-w 0 do
+          dup c@
+          dup ir-fg = if drop ir-bg over c!
+          else ir-bg = if ir-fg over c! then then
+          1+
+        loop drop
+        line-bytes +
+      loop drop
+    endof
+    d# 15 of
+      fr-h 0 do
+        dup fr-w 0 do
+          dup w@
+          dup ir-fg = if drop ir-bg over w!
+          else ir-bg = if ir-fg over w! then then
+          2 +
+        loop drop
+        line-bytes +
+      loop drop
+    endof
+    d# 16 of
+      fr-h 0 do
+        dup fr-w 0 do
+          dup w@
+          dup ir-fg = if drop ir-bg over w!
+          else ir-bg = if ir-fg over w! then then
+          2 +
+        loop drop
+        line-bytes +
+      loop drop
+    endof
+    d# 24 of
+      fr-h 0 do
+        dup fr-w 0 do
+          dup (fb-pix24@)
+          dup ir-fg = if drop ir-bg over (fb-pix24!)
+          else ir-bg = if ir-fg over (fb-pix24!) then then
+          3 +
+        loop drop
+        line-bytes +
+      loop drop
+    endof
+    d# 32 of
+      fr-h 0 do
+        dup fr-w 0 do
+          dup l@
+          dup ir-fg = if drop ir-bg over l!
+          else ir-bg = if ir-fg over l! then then
+          4 +
+        loop drop
+        line-bytes +
+      loop drop
+    endof
+    drop
+  endcase
+  ;
+
+['] (fb8-blitmask) to fb8-blitmask
+['] (fb8-fillrect) to fb8-fillrect
+['] (fb8-invertrect) to fb8-invertrect
+
 : fb8-line2addr ( line -- addr )
   window-top +
-  screen-width * depth-bytes *
+  line-bytes *
   frame-buffer-adr + 
   window-left depth-bytes * +
 ;
@@ -205,14 +614,16 @@ defer fb8-invertrect
 ;
   
 : fb8-draw-character ( char -- )
-  \ erase the current character
-  background-color
-  column# char-width * window-left +
-  line# char-height * window-top +
-  char-width char-height fb8-fillrect
+  \ erase the font-spacing rows below the glyph
+  font-spacing 0> if
+    background-color
+    column# char-width * window-left +
+    line# char-height * window-top + char-height + font-spacing -
+    char-width font-spacing fb8-fillrect
+  then
   \ draw the character:
   >font  
-  line# char-height * window-top + screen-width * depth-bytes *
+  line# char-height * window-top + line-bytes *
   column# char-width * depth-bytes *
   window-left depth-bytes * + + frame-buffer-adr +
   swap char-width char-height font-spacing -
@@ -394,19 +805,19 @@ create iso6429-palette
   ['] fb8-reset-screen to reset-screen
 
   \ setup base grayscale palette
-  10101 ['] color-palette cell+ 100 0 do
+  10101 color-palette 100 0 do
     dup 2 pick i * swap ! cell+
   loop 2drop
 
   \ populate ISO 6429-1983 16-color entries at indices 0..15
-  iso6429-palette ['] color-palette cell+ 10 cells move
+  iso6429-palette color-palette 10 cells move
 
   \ Recommended Practice: 16-Color Text Extension vs classic IEEE 1275 / Sun palette
   s" iso6429-1983-colors" get-my-property if
     \ Classic IEEE 1275 / Sun OBP: crisp white bg (0), indigo-blue logo (1), black fg (ff)
-    ffffff ['] color-palette cell+ 0 cells + !
-    4b55a2 ['] color-palette cell+ 1 cells + !
-    000000 ['] color-palette cell+ ff cells + !
+    ffffff color-palette 0 cells + !
+    4b55a2 color-palette 1 cells + !
+    000000 color-palette ff cells + !
     0 to default-bg-color
     ff to default-fg-color
     1 to logo-color
@@ -422,15 +833,18 @@ create iso6429-palette
   default-bg-color to background-color
 
   \ load palette onto the hardware
-  ['] color-palette cell+ 100 0 do
-    dup @ ff0000 and d# 16 rshift
-    1 pick @ ff00 and d# 8 rshift
-    2 pick @ ff and
-    i
-    s" color!" $find if
-      execute
-    else
-      2drop
+  my-self if
+    s" color!" my-self ihandle>phandle find-method 0= if 0 then
+  else
+    0
+  then to (fb8-color!-xt)
+  color-palette 100 0 do
+    (fb8-color!-xt) if
+      dup @ ff0000 and d# 16 rshift
+      1 pick @ ff00 and d# 8 rshift
+      2 pick @ ff and
+      i
+      (fb8-color!-xt) my-self call-package
     then
     cell+
   loop drop

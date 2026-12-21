@@ -40,12 +40,6 @@
 ; SYSTEM-initializer
 
 
-\ use the tty interface if available
-: activate-tty-interface
-  " /packages/terminal-emulator" find-dev if drop
-  then
-;
-
 variable keyboard-phandle 0 keyboard-phandle !
 
 : (find-keyboard-device) ( phandle -- )

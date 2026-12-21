@@ -10,53 +10,50 @@
 fcode-version3
 
 \
-\ Dictionary lookups for words that don't have an FCode
+\ OpenBIOS vendor FCode hooks (0x600-0x609) & PCI BAR helper
 \
 
-: (find-xt)   \ ( str len -- xt | -1 )
-  $find if
-    exit
-  else
-    -1
-  then
+: openbios-video-width  ( -- width )  tokenizer[ h# 06 emit-byte h# 00 emit-byte ]tokenizer ;
+: openbios-video-height ( -- height ) tokenizer[ h# 06 emit-byte h# 01 emit-byte ]tokenizer ;
+: depth-bits            ( -- depth )  tokenizer[ h# 06 emit-byte h# 02 emit-byte ]tokenizer ;
+: line-bytes            ( -- bytes )  tokenizer[ h# 06 emit-byte h# 04 emit-byte ]tokenizer ;
+: fb8-fillrect          ( col x y w h -- ) tokenizer[ h# 06 emit-byte h# 06 emit-byte ]tokenizer ;
+: fw-cfg-read-file      ( str len -- buf size -1 | 0 ) tokenizer[ h# 06 emit-byte h# 07 emit-byte ]tokenizer ;
+: ioc!                  ( val port -- ) tokenizer[ h# 06 emit-byte h# 08 emit-byte ]tokenizer ;
+: iow!                  ( val port -- ) tokenizer[ h# 06 emit-byte h# 09 emit-byte ]tokenizer ;
+
+: le-w!  ( w addr -- )
+  over h# ff and over rb!
+  swap d# 8 rshift swap 1+ rb!
 ;
-
-" openbios-video-width" (find-xt) cell+ value openbios-video-width-xt
-" openbios-video-height" (find-xt) cell+ value openbios-video-height-xt
-" depth-bits" (find-xt) cell+ value depth-bits-xt
-" line-bytes" (find-xt) cell+ value line-bytes-xt
-
-: openbios-video-width openbios-video-width-xt @ ;
-: openbios-video-height openbios-video-height-xt @ ;
-: depth-bits depth-bits-xt @ ;
-: line-bytes line-bytes-xt @ ;
-
-" fb8-fillrect" (find-xt) value fb8-fillrect-xt
-: fb8-fillrect fb8-fillrect-xt execute ;
-
-" fw-cfg-read-file" (find-xt) value fw-cfg-read-file-xt
-: fw-cfg-read-file fw-cfg-read-file-xt execute ;
-
-\
-\ IO port words
-\
-
-" ioc!" (find-xt) value ioc!-xt
-" iow!" (find-xt) value iow!-xt
-
-: ioc! ioc!-xt execute ;
-: iow! iow!-xt execute ;
-
-" le-w!" (find-xt) value le-w!-xt
-
-: le-w! le-w!-xt execute ;
 
 \
 \ PCI
 \
 
-" pci-bar>pci-addr" (find-xt) value pci-bar>pci-addr-xt
-: pci-bar>pci-addr pci-bar>pci-addr-xt execute ;
+: pci-bar>pci-addr ( bar-reg -- addr.lo addr.mid addr.hi size -1 | 0 )
+  " assigned-addresses" get-my-property 0= if
+    begin
+      decode-phys    \ ( reg prop prop-len phys.lo phys.mid phys.hi )
+      dup h# ff and 6 pick = if
+        >r >r >r rot drop
+        decode-int drop decode-int
+        -rot 2drop
+        r> swap r> r> rot
+        -1 exit
+      else
+        3drop
+      then
+      \ Drop the size as we don't need it
+      decode-int drop decode-int drop
+      dup 0=
+    until
+    3drop
+    0 exit
+  else
+    drop 0
+  then
+;
 
 h# 10 constant cfg-bar0    \ Framebuffer BAR
 h# 18 constant cfg-bar2    \ QEMU MMIO ioport BAR
@@ -120,7 +117,7 @@ defer vbe-iow!
 ;
 
 : vbe-mmio-iow!  ( val addr -- )
-  1 lshift h# 500 + mmio-addr + cr .s cr le-w!
+  1 lshift h# 500 + mmio-addr + le-w!
 ;
 
 \
@@ -212,18 +209,6 @@ defer mol-color!
 : dimensions  ( -- width height )
   openbios-video-width
   openbios-video-height
-;
-
-: set-colors  ( table start count -- )
-  0 do
-    over dup        \ ( table start table table )
-    c@ swap 1+      \ ( table start r table-g )
-    dup c@ swap 1+  \ ( table start r g table-b )
-    c@ 3 pick       \ ( table start r g b index )
-    color!          \ ( table start )
-    1+
-    swap 3 + swap   \ ( table+3 start+1 )
-  loop
 ;
 
 \
