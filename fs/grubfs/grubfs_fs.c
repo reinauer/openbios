@@ -57,9 +57,6 @@ typedef struct fsys_entry {
 } fsys_entry_t;
 
 static const struct fsys_entry fsys_table[] = {
-# ifdef CONFIG_FSYS_FAT
-    {"fat", fat_mount, fat_read, fat_dir, NULL, NULL},
-# endif
 # ifdef CONFIG_FSYS_UFS
     {"ufs", ufs_mount, ufs_read, ufs_dir, NULL, ufs_embed},
 # endif

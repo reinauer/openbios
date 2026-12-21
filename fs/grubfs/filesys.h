@@ -191,12 +191,6 @@ extern char FSYS_BUF[FSYS_BUFLEN];
 #define SECTOR_SIZE 512
 #define SECTOR_BITS 9
 
-#ifdef CONFIG_FSYS_FAT
-int fat_mount (void);
-int fat_read (char *buf, int len);
-int fat_dir (char *dirname);
-#endif
-
 #ifdef CONFIG_FSYS_UFS
 int ufs_mount (void);
 int ufs_read (char *buf, int len);

@@ -183,6 +183,7 @@ variable loader-list
   then
   dup >r
   0 state-valid !
+  0 load-state >ls.file-size !
   -1 load-state >ls.file-type !
   " load-base" evaluate swap ( load-base ihandle )
   dup ihandle>phandle " load" rot find-method ( xt 0|1 )

@@ -51,6 +51,9 @@ modules_init( void )
 #ifdef CONFIG_ISO9660
 	init_fcode_package("iso9660-file-system");
 #endif
+#ifdef CONFIG_FAT
+	init_fcode_package("fat-file-system");
+#endif
 #ifdef CONFIG_GRUBFS
 	grubfs_init();
 #endif
