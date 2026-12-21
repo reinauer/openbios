@@ -14,14 +14,23 @@
 
 : $test ( devname-addr devname-len -- )
   2dup ." Testing device " type ." : "
-  find-dev if
-    s" self-test" rot find-method if
-      execute
-    else 
-      ." no self-test method."
+  2dup find-dev if
+    s" selftest" rot find-method if
+      drop
+      s" selftest" execute-device-method if
+        if
+          ." failed."
+        else
+          ." ok."
+        then
+      else
+        ." failed to open."
+      then
+    else
+      2drop ." no selftest method."
     then
   else
-    ." no such device."
+    2drop ." no such device."
   then
   cr
 ;

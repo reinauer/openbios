@@ -192,10 +192,11 @@
   then
   ;
 
-: decode-bytes  ( addr1 len1 #bytes -- addr len2 addr1 #bytes )
-  tuck -  ( addr1 #bytes len2 )
-  r> 2dup +  ( addr1 #bytes addr2 ) ( R: len2 )
-  r> 2swap
+: decode-bytes  ( prop-addr1 prop-len1 #bytes -- prop-addr2 prop-len2 data-addr data-len )
+  over min
+  tuck -          ( prop-addr1 data-len prop-len2 )
+  >r 2dup +       ( prop-addr1 data-len prop-addr2  R: prop-len2 )
+  r> 2swap        ( prop-addr2 prop-len2 prop-addr1 data-len )
   ;
   
 : decode-phys 
@@ -231,7 +232,14 @@
   ;
 
 : encode+ ( prop-addr1 prop-len1 prop-addr2 prop-len2 -- prop-addr3 prop-len3 )
-  nip +
+  3 pick 3 pick + 2 pick = if
+    nip + exit
+  then
+  \ Non-contiguous property buffers: copy both into a new combined buffer
+  2 pick over + dup alloc-tree swap >r >r   ( a1 l1 a2 l2  R: tot dst )
+  2swap tuck r@ swap move                   ( a2 l2 l1     R: tot dst )
+  r@ + swap move                            (              R: tot dst )
+  r> r>
   ;
 
 : encode-phys ( phys.lo ... phys.hi -- prop-addr prop-len )
@@ -321,11 +329,38 @@ defer sbus-intr>cpu ( sbus-intr# -- cpu-intr# )
   encode-string  " device_type"  property
   ;
 
+\ Helper: encode a single-cell size according to parent's #size-cells
+64bit? [IF]
+: encode-size ( size -- prop-addr prop-len )
+  my-#scells dup 0= if
+    2drop 0 0 exit
+  then
+  2 = if
+    dup d# 32 rshift encode-int
+    rot h# ffffffff and encode-int encode+
+  else
+    encode-int
+  then
+  ;
+[ELSE]
+: encode-size ( size -- prop-addr prop-len )
+  my-#scells dup 0= if
+    2drop 0 0 exit
+  then
+  2 = if
+    0 encode-int
+    rot encode-int encode+
+  else
+    encode-int
+  then
+  ;
+[THEN]
+
 \ Create the "reg" property with the given values.
 : reg ( phys.lo ... phys.hi size -- )
   >r  ( phys.lo ... phys.hi ) encode-phys  ( addr len )
-  r>  ( addr1 len1 size )     encode-int   ( addr1 len1 addr2 len2 )
-  encode+  ( addr len )
+  r>  ( addr1 len1 size )     encode-size  ( addr1 len1 addr2 len2 )
+  dup if encode+ else 2drop then
   " reg"  property
   ;
 

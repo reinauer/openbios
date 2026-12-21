@@ -143,7 +143,7 @@ constant config-info.size
 : exec-bool-conf ( str len -- value )
   2dup s" true" strcmp 0= if 2drop true exit then
   2dup s" false" strcmp 0= if 2drop false exit then
-  2dup s" TRUE" strcmp 0= if 2drop false exit then
+  2dup s" TRUE" strcmp 0= if 2drop true exit then
   2dup s" FALSE" strcmp 0= if 2drop false exit then
   parse-hex 0<>
 ;
