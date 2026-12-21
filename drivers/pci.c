@@ -1052,6 +1052,154 @@ int vga_config_cb (const pci_config_t *config)
 	return 0;
 }
 
+#if defined(CONFIG_DRIVER_EBUS) || defined(CONFIG_PPC)
+static void
+pci_set_nvram_aliases(const char *parent_path, const char *dev_name)
+{
+    char nodebuff[300];
+    phandle_t aliases = find_dev("/aliases");
+
+    if (parent_path && dev_name && aliases) {
+        snprintf(nodebuff, sizeof(nodebuff), "%s/%s", parent_path, dev_name);
+        set_property(aliases, "eeprom", nodebuff, strlen(nodebuff) + 1);
+        set_property(aliases, "rtc", nodebuff, strlen(nodebuff) + 1);
+        set_property(aliases, "nvram", nodebuff, strlen(nodebuff) + 1);
+    }
+}
+#endif
+
+#ifdef CONFIG_DRIVER_PC_SERIAL
+static void
+pci_init_pc_serial(const char *path, const char *dev_name, uint64_t base,
+                   uint64_t offset, int intr)
+{
+    phandle_t aliases;
+    char nodebuff[300];
+
+    (void)intr;
+
+    push_str(path);
+    fword("find-device");
+    fword("new-device");
+
+    push_str(dev_name);
+    fword("device-name");
+
+    push_str("serial");
+    fword("device-type");
+
+    PUSH((base + offset) >> 32);
+    fword("encode-int");
+    PUSH((base + offset) & 0xffffffff);
+    fword("encode-int");
+    fword("encode+");
+    PUSH(8);
+    fword("encode-int");
+    fword("encode+");
+    push_str("reg");
+    fword("property");
+
+#if !defined(CONFIG_SPARC64)
+    PUSH(offset);
+    fword("encode-int");
+    push_str("address");
+    fword("property");
+#endif
+
+#if defined(CONFIG_SPARC64)
+    set_int_property(get_cur_dev(), "interrupts", 1);
+#endif
+
+    feval("\" pc-serial\" eval-fcode-module");
+
+    fword("finish-device");
+
+    aliases = find_dev("/aliases");
+    snprintf(nodebuff, sizeof(nodebuff), "%s/%s", path, dev_name);
+    set_property(aliases, "ttya", nodebuff, strlen(nodebuff) + 1);
+}
+#endif
+
+#ifdef CONFIG_DRIVER_PC_KBD
+static void
+pci_init_pc_kbd(const char *path, const char *kdev_name, uint64_t base,
+                uint64_t offset, int kintr)
+{
+    phandle_t chosen, aliases;
+    char nodebuff[300];
+
+    push_str(path);
+    fword("find-device");
+    fword("new-device");
+
+    push_str("8042");
+    fword("device-type");
+
+    push_str("8042");
+    fword("device-name");
+
+    fword("is-open");
+
+    PUSH((base + offset) >> 32);
+    fword("encode-int");
+    PUSH((base + offset) & 0xffffffff);
+    fword("encode-int");
+    fword("encode+");
+    PUSH(8);
+    fword("encode-int");
+    fword("encode+");
+    push_str("reg");
+    fword("property");
+
+    chosen = get_cur_dev();
+    set_int_property(chosen, "#address-cells", 1);
+    set_int_property(chosen, "#size-cells", 0);
+
+    PUSH(kintr);
+    fword("encode-int");
+    push_str("interrupts");
+    fword("property");
+
+    fword("new-device");
+
+    push_str(kdev_name);
+    fword("device-name");
+
+    push_str("serial");
+    fword("device-type");
+
+    PUSH(0);
+    fword("encode-int");
+    push_str("reg");
+    fword("property");
+
+    PUSH(-1);
+    fword("encode-int");
+    push_str("keyboard");
+    fword("property");
+
+    PUSH(offset);
+    fword("encode-int");
+    push_str("address");
+    fword("property");
+
+    feval("\" pc-kbd\" eval-fcode-module");
+
+    fword("finish-device");
+
+    snprintf(nodebuff, sizeof(nodebuff), "%s/8042/%s", path, kdev_name);
+    chosen = find_dev("/chosen");
+    push_str(nodebuff);
+    fword("open-dev");
+    set_int_property(chosen, "keyboard", POP());
+
+    aliases = find_dev("/aliases");
+    set_property(aliases, "keyboard", nodebuff, strlen(nodebuff) + 1);
+
+    fword("finish-device");
+}
+#endif
+
 int ebus_config_cb(const pci_config_t *config)
 {
 #ifdef CONFIG_DRIVER_EBUS
@@ -1135,10 +1283,16 @@ int ebus_config_cb(const pci_config_t *config)
     fword("encode-int");
     push_str("address");
     fword("property");
-    
+
+    set_int_property(get_cur_dev(), "mmio?", 0);
+    set_int_property(get_cur_dev(), "io-base", 0x2000);
+
     push_str("eeprom");
     fword("device-name");
+
+    feval("\" m48t59\" eval-fcode-module");
     fword("finish-device");
+    pci_set_nvram_aliases(config->path, "eeprom");
 
     /* Build power node */
     fword("new-device");
@@ -1178,10 +1332,10 @@ int ebus_config_cb(const pci_config_t *config)
     ob_floppy_init(config->path, "fdthree", 0x3f0ULL, 0);
 #endif
 #ifdef CONFIG_DRIVER_PC_SERIAL
-    ob_pc_serial_init(config->path, "su", (PCI_BASE_ADDR_1 | 0ULL) << 32, 0x3f8ULL, 0);
+    pci_init_pc_serial(config->path, "su", (PCI_BASE_ADDR_1 | 0ULL) << 32, 0x3f8ULL, 0);
 #endif
 #ifdef CONFIG_DRIVER_PC_KBD
-    ob_pc_kbd_init(config->path, "kb_ps2", NULL, (PCI_BASE_ADDR_1 | 0ULL) << 32, 0x60ULL, 1, 0);
+    pci_init_pc_kbd(config->path, "kb_ps2", (PCI_BASE_ADDR_1 | 0ULL) << 32, 0x60ULL, 1);
 #endif
 #endif
     return 0;
@@ -1198,11 +1352,36 @@ int i82378_config_cb(const pci_config_t *config)
     feval("\" timer\" eval-fcode-module");
     fword("finish-device");
 #endif
+#ifdef CONFIG_PPC
+    {
+        push_str(config->path);
+        fword("find-device");
+        fword("new-device");
+        push_str("eeprom");
+        fword("device-name");
+        push_str("mk48t59");
+        fword("model");
+        PUSH(0x74);
+        fword("encode-int");
+        PUSH(4);
+        fword("encode-int");
+        fword("encode+");
+        push_str("reg");
+        fword("property");
+        set_int_property(get_cur_dev(), "io-base", 0x74);
+        set_int_property(get_cur_dev(), "indexed?", 1);
+        set_int_property(get_cur_dev(), "mmio?", 0);
+        set_int_property(get_cur_dev(), "year-base", 1900);
+        feval("\" m48t59\" eval-fcode-module");
+        fword("finish-device");
+        pci_set_nvram_aliases(config->path, "eeprom");
+    }
+#endif
 #ifdef CONFIG_DRIVER_PC_SERIAL
-    ob_pc_serial_init(config->path, "serial", arch->io_base, 0x3f8ULL, 0);
+    pci_init_pc_serial(config->path, "serial", arch->io_base, 0x3f8ULL, 0);
 #endif
 #ifdef CONFIG_DRIVER_PC_KBD
-    ob_pc_kbd_init(config->path, "keyboard", NULL, arch->io_base, 0x60ULL, 0, 0);
+    pci_init_pc_kbd(config->path, "keyboard", arch->io_base, 0x60ULL, 0);
 #endif
 #ifdef CONFIG_DRIVER_IDE
     ob_ide_init(config->path, 0x1f0, 0x3f6, 0x170, 0x376);

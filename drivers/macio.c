@@ -358,6 +358,159 @@ static void macio_gpio_init(const char *path)
     fword("finish-device");
 }
 
+static void
+macio_escc_add_channel(const char *path, const char *node, phys_addr_t addr,
+                       int esnum)
+{
+    char buf[64], tty[32];
+    phandle_t dnode, aliases;
+
+    cell props[10];
+    ucell offset;
+    int index;
+    int legacy;
+
+    static const int dbdma_offsets[2][2] = {
+        { 0x6, 0x7 },
+        { 0x4, 0x5 }
+    };
+
+    static const int reg_offsets[2][2][3] = {
+        {
+            { 0x00, 0x10, 0x40 },
+            { 0x20, 0x30, 0x50 }
+        }, {
+            { 0x0, 0x4, 0x8 },
+            { 0x2, 0x6, 0xa }
+        }
+    };
+
+    switch (esnum) {
+        case 2: index = 1; legacy = 0; break;
+        case 3: index = 0; legacy = 0; break;
+        case 4: index = 1; legacy = 1; break;
+        case 5: index = 0; legacy = 1; break;
+        default: return;
+    }
+
+    fword("new-device");
+
+    snprintf(buf, sizeof(buf), "ch-%s", node);
+    push_str(buf);
+    fword("device-name");
+
+    if (!legacy) {
+        aliases = find_dev("/aliases");
+
+        snprintf(buf, sizeof(buf), "%s/ch-%s", path, node);
+        OLDWORLD(snprintf(tty, sizeof(tty), "tty%s", node));
+        OLDWORLD(set_property(aliases, tty, buf, strlen(buf) + 1));
+        snprintf(tty, sizeof(tty), "scc%s", node);
+        set_property(aliases, tty, buf, strlen(buf) + 1);
+    }
+
+    dnode = get_cur_dev();
+    set_property(dnode, "device_type", "serial", strlen("serial") + 1);
+
+    snprintf(buf, sizeof(buf), "chrp,es%d", esnum);
+    set_property(dnode, "compatible", buf, 9);
+
+    offset = legacy ? IO_ESCC_LEGACY_OFFSET : IO_ESCC_OFFSET;
+
+    props[0] = offset + reg_offsets[legacy][index][0];
+    props[1] = 0x1;
+    props[2] = offset + reg_offsets[legacy][index][1];
+    props[3] = 0x1;
+    props[4] = offset + reg_offsets[legacy][index][2];
+    props[5] = 0x1;
+    props[6] = 0x8000 + dbdma_offsets[index][0] * 0x100;
+    props[7] = 0x100;
+    props[8] = 0x8000 + dbdma_offsets[index][1] * 0x100;
+    props[9] = 0x100;
+    set_property(dnode, "reg", (char *)&props, 10 * sizeof(cell));
+
+    set_int_property(dnode, "address",
+                     addr + offset + reg_offsets[legacy][index][0]);
+
+    props[0] = addr + offset + reg_offsets[legacy][index][0];
+    OLDWORLD(set_property(dnode, "AAPL,address",
+            (char *)&props, 1 * sizeof(cell)));
+
+    props[0] = 0x10 - index;
+    OLDWORLD(set_property(dnode, "AAPL,interrupts",
+            (char *)&props, 1 * sizeof(cell)));
+
+    props[0] = (0x24) + index;
+    props[1] = 0x1;
+    props[2] = dbdma_offsets[index][0];
+    props[3] = 0x0;
+    props[4] = dbdma_offsets[index][1];
+    props[5] = 0x0;
+    NEWWORLD(set_property(dnode, "interrupts",
+             (char *)&props, 6 * sizeof(cell)));
+
+    set_int_property(dnode, "slot-names", 0);
+
+    feval("\" escc\" eval-fcode-module");
+
+    fword("finish-device");
+}
+
+static void
+macio_escc_init(const char *path, phys_addr_t addr)
+{
+    char buf[64];
+    int props[2];
+    phandle_t dnode;
+
+    fword("new-device");
+
+    push_str("escc");
+    fword("device-name");
+
+    dnode = get_cur_dev();
+    set_int_property(dnode, "#address-cells", 1);
+    props[0] = __cpu_to_be32(IO_ESCC_OFFSET);
+    props[1] = __cpu_to_be32(IO_ESCC_SIZE);
+    set_property(dnode, "reg", (char *)&props, sizeof(props));
+    set_property(dnode, "device_type", "escc", strlen("escc") + 1);
+    set_property(dnode, "compatible", "escc\0CHRP,es0", 14);
+    set_property(dnode, "ranges", "", 0);
+    fword("is-open");
+
+    snprintf(buf, sizeof(buf), "%s/escc", path);
+    macio_escc_add_channel(buf, "a", addr, 2);
+    macio_escc_add_channel(buf, "b", addr, 3);
+
+    fword("finish-device");
+
+#if defined(CONFIG_DEBUG_CONSOLE_SERIAL) && defined(CONFIG_PPC)
+    escc_set_early_base((uintptr_t)addr + IO_ESCC_OFFSET +
+                        (CONFIG_SERIAL_PORT ? 0 : 0x20));
+#endif
+
+    fword("new-device");
+
+    push_str("escc-legacy");
+    fword("device-name");
+
+    dnode = get_cur_dev();
+    set_int_property(dnode, "#address-cells", 1);
+    props[0] = __cpu_to_be32(IO_ESCC_LEGACY_OFFSET);
+    props[1] = __cpu_to_be32(IO_ESCC_LEGACY_SIZE);
+    set_property(dnode, "reg", (char *)&props, sizeof(props));
+    set_property(dnode, "device_type", "escc-legacy", strlen("escc-legacy") + 1);
+    set_property(dnode, "compatible", "chrp,es1", 9);
+    set_property(dnode, "ranges", "", 0);
+    fword("is-open");
+
+    snprintf(buf, sizeof(buf), "%s/escc-legacy", path);
+    macio_escc_add_channel(buf, "a", addr, 4);
+    macio_escc_add_channel(buf, "b", addr, 5);
+
+    fword("finish-device");
+}
+
 void
 ob_macio_heathrow_init(const char *path, phys_addr_t addr)
 {
@@ -367,7 +520,7 @@ ob_macio_heathrow_init(const char *path, phys_addr_t addr)
 
     cuda_init(path, addr);
     macio_nvram_init(path, addr);
-    escc_init(path, addr);
+    macio_escc_init(path, addr);
     macio_ide_init(path, addr, 2);
 
     aliases = find_dev("/aliases");
@@ -388,7 +541,7 @@ ob_macio_keylargo_init(const char *path, phys_addr_t addr)
         cuda_init(path, addr);
     }
 
-    escc_init(path, addr);
+    macio_escc_init(path, addr);
     macio_ide_init(path, addr, 2);
     openpic_init(path, addr);
 

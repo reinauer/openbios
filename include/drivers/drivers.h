@@ -111,28 +111,17 @@ int ob_floppy_init(const char *path, const char *dev_name,
                    unsigned long io_base, unsigned long mmio_base);
 #endif
 #ifdef CONFIG_DRIVER_PC_KBD
-void ob_pc_kbd_init(const char *path, const char *kdev_name, const char *mdev_name,
-                    uint64_t base, uint64_t offset, int kintr, int mintr);
-int pc_kbd_dataready(void);
-unsigned char pc_kbd_readdata(void);
+/* Early debug console stubs (when enabled) */
 #endif
 #ifdef CONFIG_DRIVER_PC_SERIAL
-void ob_pc_serial_init(const char *path, const char *dev_name, uint64_t base,
-                       uint64_t offset, int intr);
 int uart_init(int port, unsigned long speed);
-int uart_charav(int port);
-char uart_getchar(int port);
-void uart_putchar(int c);
 #endif
 #ifdef CONFIG_DRIVER_ESCC
+#ifdef CONFIG_PPC
+void escc_set_early_base(uintptr_t addr);
+#else
 int escc_uart_init(phys_addr_t port, unsigned long speed);
-int escc_uart_charav(uintptr_t port);
-char escc_uart_getchar(uintptr_t port);
 void escc_uart_putchar(int c);
-void serial_cls(void);
-#ifdef CONFIG_DRIVER_ESCC_SUN
-int keyboard_dataready(void);
-unsigned char keyboard_readdata(void);
 #endif
 #endif
 #ifdef CONFIG_DRIVER_VIRTIO_BLK

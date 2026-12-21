@@ -15,9 +15,6 @@
   <object source="esp.c"   condition="DRIVER_ESP"/>
   <object source="obio.c"   condition="DRIVER_OBIO"/>
   <object source="macio.c" condition="DRIVER_MACIO"/>
-  <object source="pc_kbd.c" condition="DRIVER_PC_KBD"/>
-  <object source="pc_serial.c" condition="DRIVER_PC_SERIAL"/>
-  <object source="escc.c" condition="DRIVER_ESCC"/>
   <object source="usb.c" condition="DRIVER_USB"/>
   <object source="usbhid.c" condition="USB_HID"/>
   <object source="usbohci.c" condition="DRIVER_USB"/>
@@ -37,5 +34,9 @@
  <fcode source="vga.fs" name="QEMU,VGA.bin" module="QEMU,VGA" condition="DRIVER_VGA" />
  <fcode source="fw_cfg.fs" name="fw_cfg.bin" module="fw_cfg" condition="DRIVER_FW_CFG" />
  <fcode source="timer.fs" name="timer.bin" module="timer" condition="DRIVER_IDE" />
+ <fcode source="pc-serial.fs" name="pc-serial.bin" module="pc-serial" condition="DRIVER_PC_SERIAL" />
+ <fcode source="escc.fs" name="escc.bin" module="escc" condition="DRIVER_ESCC" />
+ <fcode source="pc-kbd.fs" name="pc-kbd.bin" module="pc-kbd" condition="DRIVER_PC_KBD" />
+ <fcode source="m48t59.fs" name="m48t59.bin" module="m48t59" condition="OFMEM" />
 
 </build>

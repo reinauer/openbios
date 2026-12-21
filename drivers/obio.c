@@ -165,8 +165,70 @@ ss5_init(uint64_t base)
 }
 
 static void
+ob_zs_init(phys_addr_t base, uint64_t offset, int intr, int slave, int keyboard)
+{
+    char nodebuff[256];
+    phandle_t aliases;
+
+    ob_new_obio_device("zs", "serial");
+
+    ob_reg(base, offset, ZS_REGS, 1);
+
+    PUSH(slave);
+    fword("encode-int");
+    push_str("slave");
+    fword("property");
+
+    if (keyboard) {
+        PUSH(0);
+        PUSH(0);
+        push_str("keyboard");
+        fword("property");
+
+        PUSH(0);
+        PUSH(0);
+        push_str("mouse");
+        fword("property");
+    }
+
+    ob_intr(intr);
+
+    PUSH(0);
+    PUSH(0);
+    push_str("port-a-ignore-cd");
+    fword("property");
+
+    PUSH(0);
+    PUSH(0);
+    push_str("port-b-ignore-cd");
+    fword("property");
+
+    feval("\" escc\" eval-fcode-module");
+
+    fword("finish-device");
+
+    aliases = find_dev("/aliases");
+    if (keyboard) {
+        snprintf(nodebuff, sizeof(nodebuff), "/obio/zs@0,%x",
+                 (int)offset & 0xffffffff);
+        set_property(aliases, "keyboard", nodebuff, strlen(nodebuff) + 1);
+    } else {
+        snprintf(nodebuff, sizeof(nodebuff), "/obio/zs@0,%x:a",
+                 (int)offset & 0xffffffff);
+        set_property(aliases, "ttya", nodebuff, strlen(nodebuff) + 1);
+
+        snprintf(nodebuff, sizeof(nodebuff), "/obio/zs@0,%x:b",
+                 (int)offset & 0xffffffff);
+        set_property(aliases, "ttyb", nodebuff, strlen(nodebuff) + 1);
+    }
+}
+
+static void
 ob_nvram_init(uint64_t base, uint64_t offset)
 {
+    phandle_t eeprom_ph, aliases;
+    char *node_path;
+
     ob_new_obio_device("eeprom", NULL);
 
     nvram = (unsigned char *)ob_reg(base, offset, NVRAM_SIZE, 1);
@@ -179,7 +241,22 @@ ob_nvram_init(uint64_t base, uint64_t offset)
     push_str("mk48t08");
     fword("model");
 
+    set_int_property(get_cur_dev(), "mmio?", 1);
+    set_int_property(get_cur_dev(), "idprom?", 1);
+
+    feval("\" m48t59\" eval-fcode-module");
+    eeprom_ph = get_cur_dev();
+
     fword("finish-device");
+
+    node_path = get_path_from_ph(eeprom_ph);
+    aliases = find_dev("/aliases");
+    if (node_path && aliases) {
+        set_property(aliases, "eeprom", node_path, strlen(node_path) + 1);
+        set_property(aliases, "rtc", node_path, strlen(node_path) + 1);
+        set_property(aliases, "nvram", node_path, strlen(node_path) + 1);
+    }
+    free(node_path);
 
     // Add /idprom
     push_str("/");
