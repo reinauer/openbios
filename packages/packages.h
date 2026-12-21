@@ -18,7 +18,6 @@
 #define _H_MODULES
 
 extern void	files_init( void );
-extern void	iso9660_init( void );
 extern void 	hfsp_init( void );
 extern void 	hfs_init( void );
 extern void 	ext2_init( void );

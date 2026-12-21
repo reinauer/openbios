@@ -49,7 +49,7 @@ modules_init( void )
 	ext2_init();
 #endif
 #ifdef CONFIG_ISO9660
-	iso9660_init();
+	init_fcode_package("iso9660-file-system");
 #endif
 #ifdef CONFIG_GRUBFS
 	grubfs_init();

@@ -66,9 +66,6 @@ static const struct fsys_entry fsys_table[] = {
 # ifdef CONFIG_FSYS_UFS
     {"ufs", ufs_mount, ufs_read, ufs_dir, NULL, ufs_embed},
 # endif
-# ifdef CONFIG_FSYS_ISO9660
-    {"iso9660", iso9660_mount, iso9660_read, iso9660_dir, NULL, NULL},
-# endif
 # ifdef CONFIG_FSYS_NTFS
     {"ntfs", ntfs_mount, ntfs_read, ntfs_dir, NULL, NULL},
 # endif

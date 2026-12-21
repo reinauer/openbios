@@ -124,7 +124,15 @@ external
   0 0 my-self find-filesystem          ( ph | 0 )
   ?dup if
     dup to filesystem-ph
-    my-args rot interpose
+    \ Strip optional leading ',' (e.g. from "dir cd:,\"); interpose only if a path remains
+    my-args dup 0> if
+      over c@ h# 2c = if 1- swap 1+ swap then
+    then
+    dup 0> if
+      rot interpose
+    else
+      2drop drop
+    then
     true exit
   then
 

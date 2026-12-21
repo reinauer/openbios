@@ -210,12 +210,6 @@ int ufs_dir (char *dirname);
 int ufs_embed (int *start_sector, int needed_sectors);
 #endif
 
-#ifdef CONFIG_FSYS_ISO9660
-int iso9660_mount (void);
-int iso9660_read (char *buf, int len);
-int iso9660_dir (char *dirname);
-#endif
-
 /* This is not a flag actually, but used as if it were a flag.  */
 #define PC_SLICE_TYPE_HIDDEN_FLAG	0x10
 
