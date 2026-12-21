@@ -749,6 +749,116 @@ defer fb8-invertrect
   fb8-blitmask
 ;
 
+0 value cl-ih
+0 value cl-pal
+0 value cl-pix
+0 value cl-w
+0 value cl-h
+0 value cl-nc
+0 value cl-base
+0 value cl-buf
+0 value cl-lut
+0 value cl-bsize
+0 value cl-y
+
+: (rgb>pixel) ( r g b -- pix )
+  depth-bits case
+    d# 15 of
+      rot d# 3 rshift d# 10 lshift
+      rot d# 3 rshift d# 5 lshift or
+      swap d# 3 rshift or
+      exit
+    endof
+    d# 16 of
+      rot d# 3 rshift d# 11 lshift
+      rot d# 2 rshift d# 5 lshift or
+      swap d# 3 rshift or
+      exit
+    endof
+  endcase
+  rot d# 16 lshift
+  rot d# 8 lshift or
+  swap or
+;
+
+\ Render the embedded 100x100 color boot logo at a specific text line# via stdout
+\ display methods. On 8bpp, programs only [base..base+ncolors-1] (16..254) via
+\ set-colors, preserving ISO 6429-1983 (0..15) and foreground 0xff; on
+\ 15/16/24/32 bpp, expands indices to native pixels in RAM and blits via
+\ draw-rectangle.
+: fb8-draw-color-logo-at ( line# ih -- drawn? )
+  depth-bits d# 8 < if 2drop false exit then
+  swap 0 max char-height * window-top + to cl-y
+  (color-logo-info) 0= if drop false exit then
+  to cl-base to cl-nc to cl-h to cl-w to cl-pix to cl-pal to cl-ih
+  screen-width 0> if
+    cl-w screen-width <= cl-y cl-h + screen-height <= and 0= if false exit then
+  then
+  s" draw-rectangle" cl-ih ihandle>phandle find-method 0= if
+    false exit
+  then drop
+  depth-bits d# 8 = if
+    s" set-colors" cl-ih ihandle>phandle find-method 0= if
+      false exit
+    then drop
+    cl-pal cl-base cl-nc s" set-colors" cl-ih $call-method
+    cl-pix window-left cl-y cl-w cl-h s" draw-rectangle" cl-ih $call-method
+    true exit
+  then
+  depth-bits d# 15 <> depth-bits d# 16 <> and
+  depth-bits d# 24 <> and depth-bits d# 32 <> and if
+    false exit
+  then
+  cl-w cl-h * depth-bytes * to cl-bsize
+  cl-bsize 0<= if false exit then
+  cl-bsize ['] alloc-mem catch if drop false exit then to cl-buf
+  cl-nc cells ['] alloc-mem catch if
+    drop cl-buf cl-bsize free-mem false exit
+  then to cl-lut
+  cl-nc 0 do
+    cl-pal i d# 3 * +
+    dup c@ over 1+ c@ rot d# 2 + c@
+    (rgb>pixel)
+    cl-lut i cells + !
+  loop
+  cl-buf
+  depth-bits case
+    d# 15 of
+      cl-pix cl-w cl-h * bounds do
+        i c@ cl-base - 0 max cl-nc 1- min cells cl-lut + @
+        over w! d# 2 +
+      loop
+    endof
+    d# 16 of
+      cl-pix cl-w cl-h * bounds do
+        i c@ cl-base - 0 max cl-nc 1- min cells cl-lut + @
+        over w! d# 2 +
+      loop
+    endof
+    d# 24 of
+      cl-pix cl-w cl-h * bounds do
+        i c@ cl-base - 0 max cl-nc 1- min cells cl-lut + @
+        over (fb-pix24!) d# 3 +
+      loop
+    endof
+    d# 32 of
+      cl-pix cl-w cl-h * bounds do
+        i c@ cl-base - 0 max cl-nc 1- min cells cl-lut + @
+        over l! d# 4 +
+      loop
+    endof
+  endcase
+  drop
+  cl-buf window-left cl-y cl-w cl-h s" draw-rectangle" cl-ih $call-method
+  cl-lut cl-nc cells free-mem
+  cl-buf cl-bsize free-mem
+  true
+;
+
+: fb8-draw-color-logo ( ih -- drawn? )
+  0 swap fb8-draw-color-logo-at
+;
+
 \ IEEE 1275 16-Color Text Extension (ISO 6429-1983) standard 16-color palette
 create iso6429-palette
   000000 , 0000aa , 00aa00 , 00aaaa ,
