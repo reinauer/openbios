@@ -117,7 +117,48 @@ arch_init( void )
 	ob_ide_init("/pci/isa", 0x1f0, 0x3f6, 0x170, 0x376);
 #endif
 #ifdef CONFIG_DRIVER_FLOPPY
-	ob_floppy_init("/isa", "floppy0", 0x3f0, 0);
+	{
+		phandle_t aliases;
+		int created_isa = 0;
+
+		if (find_dev("/isa")) {
+			push_str("/isa");
+			fword("find-device");
+		} else {
+			push_str("/");
+			fword("find-device");
+			fword("new-device");
+			push_str("isa");
+			fword("device-name");
+			created_isa = 1;
+		}
+		fword("new-device");
+		push_str("floppy0");
+		fword("device-name");
+		push_str("block");
+		fword("device-type");
+		PUSH(0);
+		fword("encode-int");
+		PUSH(0);
+		fword("encode-int");
+		fword("encode+");
+		PUSH(0);
+		fword("encode-int");
+		fword("encode+");
+		push_str("reg");
+		fword("property");
+		set_int_property(get_cur_dev(), "io-base", 0x3f0);
+		set_int_property(get_cur_dev(), "mmio?", 0);
+		fword("is-deblocker");
+		feval("\" floppy\" eval-fcode-module");
+		fword("finish-device");
+		if (created_isa)
+			fword("finish-device");
+
+		aliases = find_dev("/aliases");
+		set_property(aliases, "floppy", "/isa/floppy0",
+			     strlen("/isa/floppy0") + 1);
+	}
 #endif
 #ifdef CONFIG_XBOX
 	setup_video();

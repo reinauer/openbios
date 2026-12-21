@@ -630,7 +630,7 @@ static const struct machdef sun4m_defs[] = {
         .banner_name = "SPARCstation 5",
         .model = "SUNW,501-3059",
         .name = "SUNW,SPARCstation-5",
-        .initfn = ss5_init,
+        .initfn = dummy_mach_init,
     },
     {
         .machine_id = 33,
@@ -651,7 +651,7 @@ static const struct machdef sun4m_defs[] = {
         .banner_name = "SPARCstation 4",
         .model = "SUNW,501-2572",
         .name = "SUNW,SPARCstation-4",
-        .initfn = ss5_init,
+        .initfn = dummy_mach_init,
     },
     {
         .machine_id = 36,
@@ -665,28 +665,28 @@ static const struct machdef sun4m_defs[] = {
         .banner_name = "Tadpole S3 GX",
         .model = "S3",
         .name = "Tadpole_S3GX",
-        .initfn = ss5_init,
+        .initfn = dummy_mach_init,
     },
     {
         .machine_id = 64,
         .banner_name = "SPARCstation 10 (1 X 390Z55)",
         .model = "SUNW,S10,501-2365",
         .name = "SUNW,SPARCstation-10",
-        .initfn = ob_eccmemctl_init,
+        .initfn = dummy_mach_init,
     },
     {
         .machine_id = 65,
         .banner_name = "SPARCstation 20 (1 X 390Z55)",
         .model = "SUNW,S20,501-2324",
         .name = "SUNW,SPARCstation-20",
-        .initfn = ob_eccmemctl_init,
+        .initfn = dummy_mach_init,
     },
     {
         .machine_id = 66,
         .banner_name = "SPARCsystem 600(1 X 390Z55)",
         .model = NULL,
         .name = "SUNW,SPARCsystem-600",
-        .initfn = ob_eccmemctl_init,
+        .initfn = dummy_mach_init,
     },
 };
 
@@ -703,7 +703,7 @@ id_machine(uint16_t machine_id)
     for (;;);
 }
 
-static void setup_machine(uint64_t base)
+static void setup_machine(void)
 {
     uint16_t machine_id;
     const struct machdef *mach;
@@ -728,8 +728,6 @@ static void setup_machine(uint64_t base)
     fword("encode-string");
     push_str("name");
     fword("property");
-
-    mach->initfn(base);
 }
 
 /* Add /uuid */
@@ -856,6 +854,111 @@ dma_map_in(void)
     PUSH((ucell)iova);
 }
 
+volatile unsigned char *power_reg;
+volatile unsigned int *reset_reg;
+volatile struct sun4m_timer_regs *counter_regs;
+static volatile uintptr_t intregs_base;
+static unsigned char *obio_nvram;
+
+#define NVRAM_OB_START   (0)
+#define NVRAM_OB_SIZE    ((0x1fd8 - NVRAM_OB_START) & ~15)
+
+void arch_nvram_get(char *data)
+{
+    if (obio_nvram)
+        memcpy(data, &obio_nvram[NVRAM_OB_START], NVRAM_OB_SIZE);
+}
+
+void arch_nvram_put(char *data)
+{
+    if (obio_nvram)
+        memcpy(&obio_nvram[NVRAM_OB_START], data, NVRAM_OB_SIZE);
+}
+
+int arch_nvram_size(void)
+{
+    return NVRAM_OB_SIZE;
+}
+
+/* SMP CPU boot structure */
+struct smp_cfg {
+    uint32_t smp_ctx;
+    uint32_t smp_ctxtbl;
+    uint32_t smp_entry;
+    uint32_t valid;
+};
+
+static struct smp_cfg *smp_header;
+
+int start_cpu(unsigned int pc, unsigned int context_ptr, unsigned int context, int cpu)
+{
+    if (!cpu || !smp_header || !intregs_base)
+        return -1;
+
+    cpu &= 7;
+
+    smp_header->smp_entry = pc;
+    smp_header->smp_ctxtbl = context_ptr;
+    smp_header->smp_ctx = context;
+    smp_header->valid = cpu;
+
+    *(volatile uint32_t *)(intregs_base + (cpu * PAGE_SIZE) + 8) = (1U << (16 + 14));
+
+    return 0;
+}
+
+static void ob_smp_init(unsigned long mem_size)
+{
+    /* See arch/sparc32/entry.S for memory layout */
+    smp_header = (struct smp_cfg *)ofmem_map_io((uint64_t)(mem_size - 0x100),
+                                                sizeof(struct smp_cfg));
+}
+
+/* ( lo hi size -- virt ) */
+static void forth_ofmem_map_io(void)
+{
+    ucell size = POP();
+    uint64_t hi = POP();
+    uint64_t lo = (uint32_t)POP();
+    phys_addr_t pa = (hi << 32) | lo;
+
+    PUSH(ofmem_map_io(pa, size));
+}
+
+/* ( virt size -- ) */
+static void forth_ofmem_release_io(void)
+{
+    ucell size = POP();
+    ucell virt = POP();
+
+    ofmem_release_io(virt, size);
+}
+
+static void forth_set_counter_regs(void)
+{
+    counter_regs = cell2pointer(POP());
+}
+
+static void forth_set_power_reg(void)
+{
+    power_reg = cell2pointer(POP());
+}
+
+static void forth_set_reset_reg(void)
+{
+    reset_reg = cell2pointer(POP());
+}
+
+static void forth_set_int_regs(void)
+{
+    intregs_base = (uintptr_t)POP();
+}
+
+static void forth_set_nvram_addr(void)
+{
+    obio_nvram = cell2pointer(POP());
+}
+
 static void
 arch_init( void )
 {
@@ -883,8 +986,6 @@ arch_init( void )
             for(;;);
         }
 
-        graphic_depth = fw_cfg_read_i16(FW_CFG_SUN4M_DEPTH);
-
 	openbios_init();
 	modules_init();
 #ifdef CONFIG_DRIVER_FW_CFG
@@ -897,8 +998,13 @@ arch_init( void )
         fword("finish-device");
         device_end();
 #endif
+        ucell saved_self;
         ob_init_mmu(hwdef->simm_size);
         ob_init_iommu(hwdef->iommu_base);
+        device_end();
+        feval("my-self");
+        saved_self = POP();
+        feval("0 to my-self");
 
         bind_func("(sparc32-dma-alloc)", dma_alloc);
         feval("['] (sparc32-dma-alloc) to (dma-alloc)");
@@ -907,24 +1013,38 @@ arch_init( void )
         bind_func("(sparc32-dma-map-in)", dma_map_in);
         feval("['] (sparc32-dma-map-in) to (dma-map-in)");
 
+        bind_func("(ofmem-map-io)", forth_ofmem_map_io);
+        bind_func("ofmem-release-io", forth_ofmem_release_io);
+        bind_func("(set-counter-regs)", forth_set_counter_regs);
+        bind_func("(set-power-reg)", forth_set_power_reg);
+        bind_func("(set-reset-reg)", forth_set_reset_reg);
+        bind_func("(set-int-regs)", forth_set_int_regs);
+        bind_func("(set-nvram-addr)", forth_set_nvram_addr);
+
 #ifdef CONFIG_DRIVER_OBIO
         mem_size = fw_cfg_read_i32(FW_CFG_RAM_SIZE);
-	ob_obio_init(hwdef->slavio_base, hwdef->fd_offset,
-                     hwdef->counter_offset, hwdef->intr_offset, hwdef->intr_ncpu,
-                     hwdef->aux1_offset, hwdef->aux2_offset,
-                     mem_size);
+        setup_machine();
 
-        setup_machine(hwdef->slavio_base);
+        push_str("/obio");
+        fword("find-device");
+        set_int_property(get_cur_dev(), "machine-id", qemu_machine_type);
+        feval("\" obio\" eval-fcode-module");
 
+        ob_smp_init(mem_size);
         nvconf_init();
 #endif
 #ifdef CONFIG_DRIVER_SBUS
 #ifdef CONFIG_DEBUG_CONSOLE_VIDEO
 	setup_video();
 #endif
-	ob_sbus_init(hwdef->iommu_base + 0x1000ULL, qemu_machine_type);
+        push_str("/iommu/sbus");
+        fword("find-device");
+        set_int_property(get_cur_dev(), "machine-id", qemu_machine_type);
+        feval("\" sbus\" eval-fcode-module");
 #endif
 	device_end();
+        PUSH(saved_self);
+        feval("to my-self");
 
         setup_cpu(hwdef->mid_offset);
 

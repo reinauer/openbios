@@ -1,5 +1,20 @@
 include config.fs
 
+\ Early SBus unit/mapping helpers before SBus FCode module runs
+: decode-unit-sbus ( str len -- id lun )
+  2 parse-nhex
+;
+
+: encode-unit-sbus ( id lun -- str len )
+  swap
+  pocket tohexstr
+  " ," pocket tmpstrcat >r
+  rot pocket tohexstr r> tmpstrcat drop
+;
+
+defer map-in-sbus
+defer map-out-sbus
+
 \ ---------
 \ DMA words
 \ ---------
@@ -23,6 +38,9 @@ include config.fs
   " sun4m" encode-string " compatible" property
   h# 0a21fe80 encode-int " clock-frequency" property
 
+  external
+  : open true ;
+  : close ;
   : encode-unit encode-unit-sbus ;
   : decode-unit decode-unit-sbus ;
 
@@ -86,18 +104,6 @@ new-device
   h# 01443fd0 encode-int " clock-frequency" property
   h# 1c encode-int " slot-address-bits" property
   h# 3f encode-int " burst-sizes" property
-  external
-  : open ( cr ." opening SBus" cr) true ;
-  : close ;
-  : encode-unit encode-unit-sbus ;
-  : decode-unit decode-unit-sbus ;
-  : map-in map-in-sbus ;
-  : map-out map-out-sbus ;
-  : dma-alloc " dma-alloc" $call-parent ;
-  : dma-free " dma-free" $call-parent ;
-  : dma-map-in " dma-map-in" $call-parent ;
-  : dma-map-out " dma-map-out" $call-parent ;
-  : dma-sync " dma-sync" $call-parent ;
 finish-device
 
 [IFDEF] CONFIG_BPP
@@ -113,6 +119,8 @@ finish-device
 new-device
   " espdma" device-name
   external
+  : open true ;
+  : close ;
   : encode-unit encode-unit-sbus ;
   : decode-unit decode-unit-sbus ;
   : dma-alloc " dma-alloc" $call-parent ;
@@ -156,11 +164,6 @@ new-device
   " hierarchical" device-type
   2 encode-int " #address-cells" property
   1 encode-int " #size-cells" property
-  external
-  : open ( cr ." opening obio" cr) true ;
-  : close ;
-  : encode-unit encode-unit-sbus ;
-  : decode-unit decode-unit-sbus ;
 finish-device
 
 " /options" find-device

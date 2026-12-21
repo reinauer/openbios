@@ -175,6 +175,38 @@ external
   then
 ;
 
+: block-size ( -- n )
+  " block-size" parent-method ?dup if
+    my-parent call-package
+  else
+    h# 200
+  then
+;
+
+: max-transfer ( -- n )
+  " max-transfer" parent-method ?dup if
+    my-parent call-package
+  else
+    block-size
+  then
+;
+
+: read-blocks ( addr blk# #blks -- #actual )
+  " read-blocks" parent-method ?dup if
+    my-parent call-package
+  else
+    3drop 0
+  then
+;
+
+: write-blocks ( addr blk# #blks -- #actual )
+  " write-blocks" parent-method ?dup if
+    my-parent call-package
+  else
+    3drop 0
+  then
+;
+
 : offset ( d.rel -- d.abs )
 ;
 

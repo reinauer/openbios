@@ -10,10 +10,6 @@
   <object source="adb_mouse.c" condition="DRIVER_ADB"/>
   <object source="cuda.c"  condition="DRIVER_ADB"/>
   <object source="pmu.c"  condition="DRIVER_ADB"/>
-  <object source="floppy.c" condition="DRIVER_FLOPPY"/>
-  <object source="sbus.c"  condition="DRIVER_SBUS"/>
-  <object source="esp.c"   condition="DRIVER_ESP"/>
-  <object source="obio.c"   condition="DRIVER_OBIO"/>
   <object source="macio.c" condition="DRIVER_MACIO"/>
   <object source="usb.c" condition="DRIVER_USB"/>
   <object source="usbhid.c" condition="USB_HID"/>
@@ -25,9 +21,12 @@
 
  <dictionary name="openbios" target="forth">
   <object source="pci.fs" condition="DRIVER_PCI"/>
-  <object source="sbus.fs" condition="DRIVER_SBUS"/>
-  <object source="esp.fs" condition="DRIVER_ESP"/>
  </dictionary>
+
+ <fcode source="obio.fs" name="obio.bin" module="obio" condition="DRIVER_OBIO" />
+ <fcode source="sbus.fs" name="sbus.bin" module="sbus" condition="DRIVER_SBUS" />
+ <fcode source="esp.fs" name="esp.bin" module="esp" condition="DRIVER_ESP" />
+ <fcode source="floppy.fs" name="floppy.bin" module="floppy" condition="DRIVER_FLOPPY" />
 
  <fcode source="tcx.fs" name="QEMU,tcx.bin" module="QEMU,tcx" condition="DRIVER_SBUS" />
  <fcode source="cgthree.fs" name="QEMU,cgthree.bin" module="QEMU,cgthree" condition="DRIVER_SBUS" />

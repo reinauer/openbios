@@ -1329,7 +1329,35 @@ int ebus_config_cb(const pci_config_t *config)
     fword("finish-device");
 
 #ifdef CONFIG_DRIVER_FLOPPY
-    ob_floppy_init(config->path, "fdthree", 0x3f0ULL, 0);
+    {
+        phandle_t aliases;
+        char nodebuff[128];
+
+        fword("new-device");
+        push_str("fdthree");
+        fword("device-name");
+        push_str("block");
+        fword("device-type");
+        PUSH(0);
+        fword("encode-int");
+        PUSH(0);
+        fword("encode-int");
+        fword("encode+");
+        PUSH(0);
+        fword("encode-int");
+        fword("encode+");
+        push_str("reg");
+        fword("property");
+        set_int_property(get_cur_dev(), "io-base", 0x3f0);
+        set_int_property(get_cur_dev(), "mmio?", 0);
+        fword("is-deblocker");
+        feval("\" floppy\" eval-fcode-module");
+        fword("finish-device");
+
+        aliases = find_dev("/aliases");
+        snprintf(nodebuff, sizeof(nodebuff), "%s/fdthree", config->path);
+        set_property(aliases, "floppy", nodebuff, strlen(nodebuff) + 1);
+    }
 #endif
 #ifdef CONFIG_DRIVER_PC_SERIAL
     pci_init_pc_serial(config->path, "su", (PCI_BASE_ADDR_1 | 0ULL) << 32, 0x3f8ULL, 0);

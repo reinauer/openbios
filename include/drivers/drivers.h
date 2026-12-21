@@ -52,9 +52,6 @@ static inline int has_adb(void)
 #define NEWWORLD(_cmd)  do { if (is_newworld()) _cmd; } while(0)
 #endif
 #ifdef CONFIG_DRIVER_SBUS
-/* drivers/sbus.c */
-int ob_sbus_init(uint64_t base, int machine_id);
-
 /* arch/sparc32/console.c */
 void kbd_init(uint64_t base);
 #endif
@@ -65,37 +62,17 @@ int ob_ide_init(const char *path, uint32_t io_port0, uint32_t ctl_port0,
 void ob_ide_quiesce(void);
 int macio_ide_init(const char *path, uint32_t addr, int nb_channels);
 #endif
-#ifdef CONFIG_DRIVER_ESP
-/* drivers/esp.c */
-int ob_esp_init(unsigned int slot, uint64_t base, unsigned long espoffset,
-                unsigned long dmaoffset);
-#endif
 #ifdef CONFIG_DRIVER_LSI_53C810
 /* drivers/lsi.c */
 int ob_lsi_init(const char *path, uint64_t mmio, uint64_t ram);
 #endif
 #ifdef CONFIG_DRIVER_OBIO
-/* drivers/obio.c */
-int ob_obio_init(uint64_t slavio_base, unsigned long fd_offset,
-                 unsigned long counter_offset, unsigned long intr_offset,
-                 int intr_ncpu, unsigned long aux1_offset, unsigned long aux2_offset,
-                 unsigned long mem_size);
 int start_cpu(unsigned int pc, unsigned int context_ptr, unsigned int context,
               int cpu);
-void ob_eccmemctl_init(uint64_t base);
-void ss5_init(uint64_t base);
 
-/* drivers/sbus.c */
-extern uint16_t graphic_depth;
-
-/* drivers/obio.c */
 extern volatile unsigned char *power_reg;
 extern volatile unsigned int *reset_reg;
 extern volatile struct sun4m_timer_regs *counter_regs;
-
-void ob_new_obio_device(const char *name, const char *type);
-unsigned long ob_reg(uint64_t base, uint64_t offset, unsigned long size, int map);
-void ob_intr(int intr);
 
 /* arch/sparc32/boot.c */
 extern uint32_t kernel_image;
@@ -105,10 +82,6 @@ extern uint32_t initrd_size;
 extern uint32_t qemu_cmdline;
 extern uint32_t cmdline_size;
 extern char boot_device;
-#endif
-#ifdef CONFIG_DRIVER_FLOPPY
-int ob_floppy_init(const char *path, const char *dev_name,
-                   unsigned long io_base, unsigned long mmio_base);
 #endif
 #ifdef CONFIG_DRIVER_PC_KBD
 /* Early debug console stubs (when enabled) */

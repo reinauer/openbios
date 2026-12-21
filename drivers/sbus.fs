@@ -1,90 +1,953 @@
+\ tag: SPARC sun4m SBus bus driver
+\
+\ FCode driver for SPARC32 sun4m SBus host bus adapter.
+\ Implements the IEEE 1275 SBus Bus Binding (open, close, decode-unit,
+\ encode-unit, map-in, map-out, sbus-intr>cpu, probe-self-sbus) and
+\ probes SBus slot FCode ROMs and built-in platform devices while
+\ preserving Solaris 2.6 SPARC32 ABI invariants (espdma -> esp,
+\ ledma -> le, QEMU,tcx / QEMU,cgthree, SUNW,CS4231, power-management,
+\ SUNW,bpp).
+\
+\ Copyright (C) 2026 Stefan Reinauer
+\
+\ Based on earlier OpenBIOS C driver (drivers/sbus.c) and FCode (drivers/sbus.fs):
+\   Copyright (C) 2004 Stefan Reinauer
+\   Copyright (C) 2005 Ed Schouten <ed@fxq.nl>
+\   Copyright (C) 2010 Mark Cave-Ayland
+\
+\ See the file "COPYING" for further information about
+\ the copyright and warranty status of this work.
+
+fcode-version3
+
+headers
+
 \ -------------------------------------------------------------------------
-\ SBus encode/decode unit
+\ SBus & sun4m MACIO / SLAVIO constants (drivers/sbus.c)
 \ -------------------------------------------------------------------------
 
-: decode-unit-sbus ( str len -- id lun )
-  2 parse-nhex
+h# 28       constant sbus-regs-sz
+d# 16       constant sbus-slots
+h# 10000000 constant sbus-slot-size
+h# 10000    constant sbus-rom-size
+h# 1000     constant sbus-page-size
+h# 01443fd0 constant sbus-clk-freq
+
+h# 0a000000 constant apc-offset
+h# 10       constant apc-regs-sz
+
+h# 0c000000 constant cs4231-offset
+h# 40       constant cs4231-regs-sz
+5           constant cs4231-intr
+
+h# 0c800000 constant bpp-offset
+h# 1c       constant bpp-regs-sz
+h# 33       constant bpp-intr
+
+h# 00400000 constant macio-espdma
+h# 00800000 constant macio-esp
+h# 00c00000 constant macio-le
+h# 00400010 constant macio-ledma
+
+h# 00081000 constant ss600mp-espdma
+h# 00080000 constant ss600mp-esp
+h# 00060000 constant ss600mp-le
+h# 00081010 constant ss600mp-ledma
+
+h# 10       constant espdma-regs-sz
+h# 10       constant esp-regs-sz
+h# 20       constant ledma-regs-sz
+4           constant le-regs-sz
+h# 26       constant le-intr
+7           constant le-busmaster-val
+
+\ Solaris assumes the LANCE DMA base address register (dmaregs[3]) is
+\ pre-initialized to 0xff000000 by firmware when configuring IOMMU DVMA.
+h# ff000000 constant le-dvma-base
+
+h# 0004     constant fw-cfg-nographic
+h# 0006     constant fw-cfg-machine-id
+
+headerless
+
+\ -------------------------------------------------------------------------
+\ Optional firmware word lookups
+\ -------------------------------------------------------------------------
+
+: (find-xt) ( str len -- xt | 0 )
+  $find if exit then 2drop 0
 ;
 
-: encode-unit-sbus ( id lun -- str len)
-  swap
-  pocket tohexstr
-  " ," pocket tmpstrcat >r
-  rot pocket tohexstr r> tmpstrcat drop
+" active-package"    (find-xt) value active-pkg-xt
+" active-package!"   (find-xt) value active-pkg!-xt
+" find-dev"          (find-xt) value find-dev-xt
+" open-dev"          (find-xt) value open-dev-xt
+" close-dev"         (find-xt) value close-dev-xt
+" $eval-fcode-module" (find-xt) value eval-mod-xt
+" map-pages"         (find-xt) value map-pages-xt
+" (ofmem-map-io)"    (find-xt) value ofmem-map-io-xt
+" ofmem-map-io"      (find-xt) value ofmem-map-io2-xt
+" ofmem-release-io"  (find-xt) value ofmem-rel-io-xt
+" (property)"        (find-xt) value (property)-xt
+" fw-cfg-read-i16"   (find-xt) value fw-cfg-i16-xt
+" is-call-parent"    (find-xt) value is-call-parent-xt
+" (is-user-word)"    (find-xt) value is-user-word-xt
+" (dma-alloc)"       (find-xt) value (dma-alloc)-xt
+" (dma-free)"        (find-xt) value (dma-free)-xt
+" (dma-map-in)"      (find-xt) value (dma-map-in)-xt
+" (dma-map-out)"     (find-xt) value (dma-map-out)-xt
+" (dma-sync)"        (find-xt) value (dma-sync)-xt
+
+\ -------------------------------------------------------------------------
+\ State & scratch buffers
+\ -------------------------------------------------------------------------
+
+d# 32       value sbus-mach-id
+0           value sbus-probe-fcode?
+h# fea00000 value sbus-iova-cursor
+
+create sbus-unit-buf d# 32 allot
+create sbus-slot-buf d# 16 allot
+
+\ -------------------------------------------------------------------------
+\ Helpers for packages, properties, and FCode module delegation
+\ -------------------------------------------------------------------------
+
+: u32-mask ( -- mask )
+  h# ffff h# ffff wljoin
 ;
 
-\ Convert sbus unit (from decode-unit) to physical address using
-\ sbus node ranges property
+: cur-phandle ( -- ph | 0 )
+  my-self ?dup if
+    ihandle>phandle exit
+  then
+  active-pkg-xt ?dup if execute else 0 then
+;
 
-: sbus-unit>addr ( phys.lo phys.hi -- phys.lo phys.hi -1 | 0 )
-  " ranges" my-self ihandle>phandle
-  get-package-property 0= if  ( phys.lo phys.hi prop prop-len )
-    begin
-      2over swap drop 0 swap  \ force phys.lo to zero for matching
-      2swap  ( unit.phys.lo unit.phys.hi 0 phys.hi res prop prop-len )
-      0 -rot  ( unit.phys.lo unit.phys.hi res prop prop-len )
-      2 0 do
-        decode-int -rot >r >r  ( unit.phys.lo unit.phys.hi res phys.x -- R: prop-len prop )
-        rot  ( unit.phys.lo res phys.x phys.hi )
-        = if
-          1+
-        then  ( unit.phys.lo res )
-        r> r>  ( unit.phys.lo res prop prop-len )
-      loop
-      rot  ( prop prop-len res )
-      2 = if  \ did we match the unit address? if so, return the physical address
-        decode-phys 2swap 2drop 2swap  ( unit.phys.lo unit.phys.hi phys.lo phys.hi )
-        drop 0 d+   \ force unit.phys.hi to zero and add address for final offset
-        -1 exit
-      else
-        decode-phys 2drop decode-int drop   \ drop the size and carry on
+: set-active-pkg ( ph -- )
+  active-pkg!-xt ?dup if execute else drop then
+;
+
+: do-find-dev ( str len -- ph true | false )
+  find-dev-xt ?dup if
+    execute
+  else
+    2drop false
+  then
+;
+
+: do-open-dev ( str len -- ih | 0 )
+  open-dev-xt ?dup if
+    execute exit
+  then
+  do-find-dev if
+    0 0 rot open-package
+  else
+    0
+  then
+;
+
+: do-close-dev ( ih -- )
+  dup 0= if drop exit then
+  close-dev-xt ?dup if
+    execute
+  else
+    close-package
+  then
+;
+
+: set-node-prop ( prop-addr prop-len name-str name-len ph -- )
+  (property)-xt ?dup if
+    execute
+  else
+    drop 2drop 2drop
+  then
+;
+
+: set-alias ( path-str path-len alias-str alias-len -- )
+  " /aliases" do-find-dev if
+    >r 2swap encode-string 2swap r> set-node-prop
+  else
+    2drop 2drop
+  then
+;
+
+: has-prop? ( str len -- flag )
+  cur-phandle ?dup 0= if 2drop false exit then
+  get-package-property if false else 2drop true then
+;
+
+: prop-int? ( str len -- val true | false )
+  cur-phandle ?dup 0= if 2drop false exit then
+  get-package-property if false exit then
+  dup 4 >= if
+    decode-int nip nip true
+  else
+    2drop false
+  then
+;
+
+: run-fcode-module ( name-str name-len -- found? )
+  eval-mod-xt ?dup if
+    execute
+  else
+    2drop false
+  then
+;
+
+: parent-method? ( str len -- xt true | false )
+  my-self 0= if 2drop false exit then
+  my-parent 0= if 2drop false exit then
+  my-parent ihandle>phandle find-method
+;
+
+: encode-sbus-reg ( phys.lo phys.hi size -- )
+  >r encode-phys r> encode-int encode+ " reg" property
+;
+
+: fmt-sbus-unit ( lo hi buf -- str len )
+  >r
+  base @ >r hex
+  swap                                 ( hi lo )
+  <# u#s drop h# 2c hold u#s u#>       ( str len )
+  r> base !
+  d# 31 min                            ( str len )
+  tuck r@ swap move                    ( len )
+  r> swap                              ( buf len )
+;
+
+\ -------------------------------------------------------------------------
+\ SBus address translation & mapping
+\ -------------------------------------------------------------------------
+
+0 value sxl-chi
+0 value sxl-clo
+0 value sxl-phi
+0 value sxl-plo
+0 value sxl-sz
+
+: sbus-ph ( -- ph | 0 )
+  cur-phandle ?dup if
+    " ranges" 2 pick get-package-property if
+      drop
+    else
+      2drop exit
+    then
+  then
+  " /iommu/sbus" do-find-dev if exit then
+  0
+;
+
+\ Translate SBus child ( phys.lo phys.hi ) via ranges -> ( host.lo host.hi )
+: sbus-unit>addr ( phys.lo phys.hi -- host.lo host.hi )
+  sbus-ph ?dup 0= if exit then
+  " ranges" rot get-package-property if exit then
+                                       ( phys.lo phys.hi prop len )
+  begin dup d# 20 >= while
+    decode-int to sxl-chi
+    decode-int to sxl-clo
+    decode-int to sxl-phi
+    decode-int to sxl-plo
+    decode-int to sxl-sz               ( phys.lo phys.hi prop' len' )
+    2 pick sxl-chi =
+    3 pick u32-mask and sxl-clo u32-mask and u>= and
+    3 pick u32-mask and sxl-clo u32-mask and - sxl-sz u32-mask and u< and if
+      2drop                            ( phys.lo phys.hi )
+      drop sxl-clo - sxl-plo + u32-mask and
+      sxl-phi exit
+    then
+  repeat
+  2drop
+;
+
+0 value alloc-vm-xt
+
+: sbus-alloc-iova ( size -- va )
+  " /virtual-memory" do-find-dev if
+    " claim" 2 pick find-method if
+      to alloc-vm-xt drop
+      " /virtual-memory" do-open-dev ?dup if
+        >r 0 swap sbus-page-size
+        alloc-vm-xt r@ call-package
+        r> do-close-dev
+        exit
       then
-    dup 0= until
-    2drop 2drop 0
+    else
+      drop
+    then
   then
+  sbus-iova-cursor swap
+  sbus-page-size 1- + sbus-page-size negate and
+  over + to sbus-iova-cursor
 ;
 
-: map-in-sbus ( phys.lo phys.hi size )
-  >r sbus-unit>addr if
-    r@ " map-in" $call-parent
+0 value sm-sz
+0 value sm-off
+0 value sm-va
+
+: host-map-in ( host.lo host.hi size -- virt )
+  " map-in" parent-method? if
+    my-parent call-package exit
   then
-  r> drop
-;
-
-: map-out-sbus ( virt size )
-  " map-out" $call-parent
-;
-
-\ -------------------------------------------------------------------------
-\ SBus probe
-\ -------------------------------------------------------------------------
-
-: probe-self-sbus ( arg-adr arg-len reg-adr reg-len fcode-adr fcode-len -- )
-
-  0 to probe-fcode?
-
-  ['] decode-unit-sbus catch if
-    2drop 2drop 2drop 2drop
+  " /iommu" do-find-dev if
+    " map-in" 2 pick find-method if
+      nip
+      " /iommu" do-open-dev ?dup if
+        >r r@ call-package
+        r> do-close-dev
+        exit
+      else
+        drop
+      then
+    else
+      drop
+    then
+  then
+  ofmem-map-io-xt ?dup if
+    execute exit
+  then
+  ofmem-map-io2-xt ?dup if
+    execute exit
+  then
+  map-pages-xt ?dup if
+    drop
+    to sm-sz
+    over sbus-page-size 1- and to sm-off
+    swap sbus-page-size negate and swap
+    sm-sz sm-off + sbus-page-size 1- + sbus-page-size negate and
+    dup sbus-alloc-iova to sm-va
+    sm-va swap map-pages-xt execute
+    sm-va sm-off +
     exit
   then
+  drop nip
+;
 
-  h# 10000 map-in-sbus
+: host-map-out ( virt size -- )
+  " map-out" parent-method? if
+    my-parent call-package exit
+  then
+  ofmem-rel-io-xt ?dup if
+    execute exit
+  then
+  2drop
+;
 
-  dup cpeek if
-    dup h# f1 = swap h# fd = or if
+: sbus-map-in ( phys.lo phys.hi size -- virt )
+  >r sbus-unit>addr r> host-map-in
+;
+
+: sbus-map-out ( virt size -- )
+  host-map-out
+;
+
+\ Sun4m SBus interrupt levels 1..7 map to CPU PILs [2, 3, 5, 7, 9, 11, 13].
+\ Pre-encoded sun4m CPU vectors (e.g. 0x24, 0x26, 0x33) pass through intact.
+: (sparc-sbus-intr>cpu) ( sbus-intr# -- cpu-intr# )
+  case
+    1 of 2 endof
+    2 of 3 endof
+    3 of 5 endof
+    4 of 7 endof
+    5 of d# 9 endof
+    6 of d# 11 endof
+    7 of d# 13 endof
+    dup
+  endcase
+;
+
+\ -------------------------------------------------------------------------
+\ Public IEEE 1275 SBus methods
+\ -------------------------------------------------------------------------
+
+0 value ps-arg-str
+0 value ps-arg-len
+0 value ps-reg-str
+0 value ps-reg-len
+0 value ps-fcode-str
+0 value ps-fcode-len
+0 value ps-virt
+
+external
+
+: open ( -- flag )
+  true
+;
+
+: close ( -- )
+;
+
+: decode-unit ( str len -- lo hi )
+  base @ >r hex
+  parse-2int
+  r> base !
+;
+
+: encode-unit ( lo hi -- str len )
+  sbus-unit-buf fmt-sbus-unit
+;
+
+: map-in ( phys.lo phys.hi size -- virt )
+  sbus-map-in
+;
+
+: map-out ( virt size -- )
+  sbus-map-out
+;
+
+overload
+: dma-alloc ( size -- virt )
+  " dma-alloc" parent-method? if
+    my-parent call-package exit
+  then
+  (dma-alloc)-xt ?dup if
+    execute exit
+  then
+  alloc-mem
+;
+
+: dma-free ( virt size -- )
+  " dma-free" parent-method? if
+    my-parent call-package exit
+  then
+  (dma-free)-xt ?dup if
+    execute exit
+  then
+  free-mem
+;
+
+: dma-map-in ( virt size cacheable? -- devaddr )
+  " dma-map-in" parent-method? if
+    my-parent call-package exit
+  then
+  (dma-map-in)-xt ?dup if
+    execute exit
+  then
+  2drop
+;
+
+: dma-map-out ( virt devaddr size -- )
+  " dma-map-out" parent-method? if
+    my-parent call-package exit
+  then
+  (dma-map-out)-xt ?dup if
+    execute exit
+  then
+  3drop
+;
+
+: dma-sync ( virt devaddr size -- )
+  " dma-sync" parent-method? if
+    my-parent call-package exit
+  then
+  (dma-sync)-xt ?dup if
+    execute exit
+  then
+  3drop
+;
+
+overload
+: sbus-intr>cpu ( sbus-intr# -- cpu-intr# )
+  (sparc-sbus-intr>cpu)
+;
+
+: probe-self-sbus ( arg-str arg-len reg-str reg-len fcode-str fcode-len -- )
+  to ps-fcode-len to ps-fcode-str
+  to ps-reg-len  to ps-reg-str
+  to ps-arg-len  to ps-arg-str
+
+  false to sbus-probe-fcode?
+  ps-fcode-str ps-fcode-len decode-unit ( off slot )
+  sbus-rom-size sbus-map-in to ps-virt
+
+  ps-virt cpeek if
+    dup h# f0 >= over h# f3 <= and swap h# fd = or if
       new-device
-      >r set-args r>
-      dup 1 byte-load
+      ps-arg-str ps-arg-len ps-reg-str ps-reg-len set-args
+      ps-virt 1 byte-load
       finish-device
-
-      -1 to probe-fcode?
-    else
-      nip nip nip nip
-      ." Invalid FCode start byte" cr
+      true to sbus-probe-fcode?
     then
-  else
-    nip nip nip nip
   then
 
-  h# 10000 map-out-sbus
+  ps-virt sbus-rom-size sbus-map-out
 ;
+
+headerless
+
+\ -------------------------------------------------------------------------
+\ Legacy compatibility user words for Forth/C tree helpers
+\ -------------------------------------------------------------------------
+
+: probe-fcode? ( -- flag )
+  sbus-probe-fcode?
+;
+
+: install-user-word ( xt name-str name-len -- )
+  is-user-word-xt ?dup if
+    execute
+  else
+    2drop drop
+  then
+;
+
+: sbus-install-compat-words ( -- )
+  ['] decode-unit    " decode-unit-sbus" install-user-word
+  ['] encode-unit    " encode-unit-sbus" install-user-word
+  ['] sbus-unit>addr " sbus-unit>addr"    install-user-word
+  ['] sbus-map-in    " map-in-sbus"      install-user-word
+  ['] sbus-map-out   " map-out-sbus"     install-user-word
+  ['] probe-self-sbus " probe-self-sbus" install-user-word
+  ['] probe-fcode?   " probe-fcode?"     install-user-word
+
+  \ Hook deferred compatibility words in forth if present
+  " map-in-sbus" $find if
+    drop ['] sbus-map-in " to map-in-sbus" evaluate
+  else
+    2drop
+  then
+  " map-out-sbus" $find if
+    drop ['] sbus-map-out " to map-out-sbus" evaluate
+  else
+    2drop
+  then
+
+  \ Hook global IEEE 1275 sbus-intr>cpu defer in forth-wordlist
+  active-pkg-xt ?dup if execute else 0 then >r
+  0 set-active-pkg
+  " sbus-intr>cpu" $find if
+    drop
+    ['] (sparc-sbus-intr>cpu)
+    " to sbus-intr>cpu" evaluate
+  else
+    2drop
+  then
+  r> set-active-pkg
+;
+
+\ -------------------------------------------------------------------------
+\ Child DMA/unit method installers & slot device builders
+\ -------------------------------------------------------------------------
+
+: install-child-dma ( -- )
+  is-call-parent-xt ?dup if
+    " dma-alloc"   2 pick execute
+    " dma-free"    2 pick execute
+    " dma-map-in"  2 pick execute
+    " dma-map-out" 2 pick execute
+    " dma-sync"    2 pick execute
+    drop
+  else
+    " external" evaluate
+    " : dma-alloc "(22 20)dma-alloc"(22) $call-parent ;" evaluate
+    " : dma-free "(22 20)dma-free"(22) $call-parent ;" evaluate
+    " : dma-map-in "(22 20)dma-map-in"(22) $call-parent ;" evaluate
+    " : dma-map-out "(22 20)dma-map-out"(22) $call-parent ;" evaluate
+    " : dma-sync "(22 20)dma-sync"(22) $call-parent ;" evaluate
+  then
+;
+
+: install-child-unit-sbus ( -- )
+  " external" evaluate
+  " : encode-unit encode-unit-sbus ;" evaluate
+  " : decode-unit decode-unit-sbus ;" evaluate
+;
+
+0 value sb-saved-pkg
+0 value sb-saved-self
+0 value sb-opened-ih
+0 value sb-dev-new?
+0 value ent-name-str
+0 value ent-name-len
+
+: push-sbus-context ( -- )
+  active-pkg-xt ?dup if execute else 0 then to sb-saved-pkg
+  my-self to sb-saved-self
+  0 to sb-opened-ih
+  " /iommu/sbus" do-find-dev if
+    set-active-pkg
+  then
+  " /iommu/sbus" do-open-dev ?dup if
+    dup to sb-opened-ih
+    " to my-self" evaluate
+  then
+;
+
+: pop-sbus-context ( -- )
+  sb-opened-ih ?dup if
+    do-close-dev
+    0 to sb-opened-ih
+  then
+  sb-saved-self " to my-self" evaluate
+  sb-saved-pkg set-active-pkg
+;
+
+\ Ensure a child exists at path under parent-path, or create it cleanly.
+: enter-or-create-child ( path$ name$ -- new? )
+  to ent-name-len to ent-name-str
+  do-find-dev if
+    set-active-pkg
+    false
+  else
+    new-device
+    ent-name-str ent-name-len device-name
+    true
+  then
+;
+
+: leave-child ( new? -- )
+  if finish-device then
+;
+
+\ Display probe check & fallback (QEMU,tcx -> QEMU,cgthree)
+0 value disp-found?
+
+: sbus-has-display? ( -- flag )
+  false to disp-found?
+  " /iommu/sbus" do-find-dev 0= if false exit then
+  child
+  begin ?dup while
+    " device_type" 2 pick get-package-property 0= if
+      decode-string 2swap 2drop
+      " display" comp 0= if
+        true to disp-found?
+      then
+    then
+    peer
+  repeat
+  disp-found?
+;
+
+: sbus-probe-display-fallback ( slot -- )
+  \ Under QEMU, skip display fallback when fw_cfg reports -nographic mode.
+  fw-cfg-i16-xt ?dup if
+    fw-cfg-nographic swap execute 0<> if drop exit then
+  then
+  sbus-has-display? if drop exit then
+  >r
+  push-sbus-context
+  new-device
+  0 0 0 r> sbus-slot-buf fmt-sbus-unit set-args
+  " QEMU,tcx" run-fcode-module 0= if
+    " QEMU,cgthree" run-fcode-module drop
+  then
+  finish-device
+  pop-sbus-context
+;
+
+\ CS4231 Audio (SUNW,CS4231)
+0 value cs-slot
+
+: sbus-cs4231-init ( slot -- )
+  to cs-slot
+  " /iommu/sbus" do-find-dev 0= if exit then
+  set-active-pkg
+  " /iommu/sbus/SUNW,CS4231" " SUNW,CS4231" enter-or-create-child >r
+  " serial" device-type
+  cs4231-offset cs-slot cs4231-regs-sz encode-sbus-reg
+  cs4231-intr encode-int 0 encode-int encode+ " intr" property
+  cs4231-intr encode-int " interrupts" property
+  r> leave-child
+  " /iommu/sbus/SUNW,CS4231" " audio" set-alias
+;
+
+\ APC Power Management
+0 value apc-slot
+0 value apc-base
+
+: sbus-apc-init ( slot base -- )
+  to apc-base
+  to apc-slot
+  " /iommu/sbus" do-find-dev 0= if exit then
+  set-active-pkg
+  " /iommu/sbus/power-management" " power-management" enter-or-create-child >r
+  apc-base apc-slot apc-regs-sz encode-sbus-reg
+  r> leave-child
+;
+
+\ LANCE Ethernet (ledma + le)
+0 value le-dma-virt
+0 value le-slot
+0 value le-off
+0 value le-dma-off
+0 value le-dma-new?
+0 value le-node-new?
+
+: sbus-setup-le ( slot le-off dma-off -- )
+  to le-dma-off
+  to le-off
+  to le-slot
+  " /iommu/sbus" do-find-dev 0= if exit then
+  set-active-pkg
+
+  " /iommu/sbus/ledma" " ledma" enter-or-create-child to le-dma-new?
+  h# 3f encode-int " burst-sizes" property
+  le-dma-off le-slot ledma-regs-sz encode-sbus-reg
+  le-dma-new? if
+    install-child-unit-sbus
+    install-child-dma
+  then
+
+  le-dma-off le-slot ledma-regs-sz sbus-map-in to le-dma-virt
+  le-dma-virt if
+    le-dvma-base le-dma-virt d# 12 + rl!
+    le-dma-virt ledma-regs-sz sbus-map-out
+  then
+
+  " /iommu/sbus/ledma/le" " le" enter-or-create-child to le-node-new?
+  " network" device-type
+  le-busmaster-val encode-int " busmaster-regval" property
+  le-intr encode-int 0 encode-int encode+ " intr" property
+  le-off le-slot le-regs-sz encode-sbus-reg
+  le-node-new? if
+    install-child-dma
+  then
+  le-node-new? leave-child
+  le-dma-new? leave-child
+;
+
+\ ESP SCSI (espdma + esp)
+0 value esp-slot
+0 value esp-off
+0 value esp-dma-off
+0 value esp-dma-new?
+0 value esp-node-new?
+
+: sbus-setup-esp ( slot esp-off dma-off -- )
+  to esp-dma-off
+  to esp-off
+  to esp-slot
+  " /iommu/sbus" do-find-dev 0= if exit then
+  set-active-pkg
+
+  " /iommu/sbus/espdma" " espdma" enter-or-create-child to esp-dma-new?
+  esp-dma-off esp-slot espdma-regs-sz encode-sbus-reg
+  esp-dma-new? if
+    install-child-unit-sbus
+    install-child-dma
+  then
+
+  " /iommu/sbus/espdma/esp" " esp" enter-or-create-child to esp-node-new?
+  " scsi" device-type
+  esp-off esp-slot esp-regs-sz encode-sbus-reg
+  " esp" run-fcode-module drop
+  esp-node-new? leave-child
+  esp-dma-new? leave-child
+;
+
+0 value sm-slot
+0 value sm-base
+
+: sbus-macio-init ( slot base-off -- )
+  to sm-base to sm-slot
+  sm-slot sm-base macio-esp + sm-base macio-espdma + sbus-setup-esp
+  sm-slot sm-base macio-le  + sm-base macio-ledma  + sbus-setup-le
+;
+
+\ -------------------------------------------------------------------------
+\ Platform detection, SBus ranges setup, and slot probing
+\ -------------------------------------------------------------------------
+
+0 value sr-buf
+0 value sr-len
+
+0 value sr-slot
+0 value sr-phi
+0 value sr-plo
+
+: append-sbus-range ( slot parent.hi parent.lo -- )
+  to sr-plo to sr-phi to sr-slot
+  sr-slot encode-int                   ( addr len )
+  0       encode-int encode+           ( child.lo = 0 )
+  sr-phi  encode-int encode+           ( parent.hi )
+  sr-plo  encode-int encode+           ( parent.lo )
+  sbus-slot-size encode-int encode+    ( size )
+  sr-len if
+    sr-buf sr-len 2swap encode+
+  then
+  to sr-len to sr-buf
+;
+
+: sbus-build-ranges ( -- )
+  " ranges" has-prop? if exit then
+  0 to sr-buf
+  0 to sr-len
+  sbus-mach-id d# 64 >= if
+    0 h# 0e h# 00000000 append-sbus-range
+    1 h# 0e h# 10000000 append-sbus-range
+    2 h# 0e h# 20000000 append-sbus-range
+    3 h# 0e h# 30000000 append-sbus-range
+    h# f h# 0e h# f0000000 append-sbus-range
+  else
+    0 0 h# 20000000 append-sbus-range
+    1 0 h# 30000000 append-sbus-range
+    2 0 h# 40000000 append-sbus-range
+    3 0 h# 50000000 append-sbus-range
+    4 0 h# 60000000 append-sbus-range
+    5 0 h# 70000000 append-sbus-range
+  then
+  sr-buf sr-len " ranges" property
+;
+
+0 value sc-lo
+0 value sc-hi
+
+: sbus-init-controller ( -- )
+  " name" has-prop? 0= if
+    " sbus" device-name
+  then
+  " device_type" has-prop? 0= if
+    " hierarchical" device-type
+  then
+  " #address-cells" has-prop? 0= if
+    2 encode-int " #address-cells" property
+  then
+  " #size-cells" has-prop? 0= if
+    1 encode-int " #size-cells" property
+  then
+  " clock-frequency" has-prop? 0= if
+    sbus-clk-freq encode-int " clock-frequency" property
+  then
+  " slot-address-bits" has-prop? 0= if
+    h# 1c encode-int " slot-address-bits" property
+  then
+  " burst-sizes" has-prop? 0= if
+    h# 3f encode-int " burst-sizes" property
+  then
+
+  sbus-build-ranges
+
+  " reg" cur-phandle ?dup if
+    get-package-property 0= if
+      dup d# 12 >= if
+        decode-int to sc-hi
+        decode-int to sc-lo
+        2drop
+      else
+        2drop
+        0 to sc-lo 0 to sc-hi
+      then
+    else
+      0 to sc-lo 0 to sc-hi
+    then
+  else
+    0 to sc-lo 0 to sc-hi
+  then
+
+  sc-lo 0= sc-hi 0= and if
+    " /iommu" do-find-dev if
+      " reg" rot get-package-property 0= if
+        dup 8 >= if
+          decode-int to sc-hi
+          decode-int h# 1000 + u32-mask and to sc-lo
+        then
+        2drop
+      then
+    then
+  then
+
+  sc-lo 0= sc-hi 0= and if
+    sbus-mach-id d# 64 >= if
+      h# 0f to sc-hi
+      h# e0001000 to sc-lo
+    else
+      0 to sc-hi
+      h# 10001000 to sc-lo
+    then
+  then
+
+  " reg" has-prop? 0= if
+    sc-lo sc-hi sbus-regs-sz encode-sbus-reg
+  then
+
+  " address" has-prop? 0= if
+    sc-lo sc-hi sbus-regs-sz host-map-in
+    dup encode-int " address" property drop
+  then
+;
+
+: sbus-probe-slot-rom ( slot -- )
+  0 swap sbus-slot-buf fmt-sbus-unit  ( str len )
+  push-sbus-context
+  0 0 2over 2dup probe-self-sbus
+  2drop
+  pop-sbus-context
+;
+
+: sbus-probe-ss5 ( -- )
+  6 0 do
+    i sbus-probe-slot-rom
+    sbus-probe-fcode? 0= if
+      i case
+        3 of 3 sbus-probe-display-fallback endof
+        4 of 4 sbus-cs4231-init 4 apc-offset sbus-apc-init endof
+        5 of 5 h# 08000000 sbus-macio-init endof
+      endcase
+    then
+  loop
+;
+
+: sbus-probe-ss10 ( -- )
+  0 sbus-probe-slot-rom
+  1 sbus-probe-slot-rom
+  2 sbus-probe-slot-rom
+  sbus-probe-fcode? 0= if
+    2 sbus-probe-display-fallback
+  then
+  3 sbus-probe-slot-rom
+  h# f sbus-probe-slot-rom
+  sbus-probe-fcode? 0= if
+    h# f 0 sbus-macio-init
+    h# f apc-offset sbus-apc-init
+  then
+;
+
+: sbus-probe-ss600mp ( -- )
+  0 sbus-probe-slot-rom
+  1 sbus-probe-slot-rom
+  2 sbus-probe-slot-rom
+  sbus-probe-fcode? 0= if
+    2 sbus-probe-display-fallback
+  then
+  3 sbus-probe-slot-rom
+  h# f sbus-probe-slot-rom
+  sbus-probe-fcode? 0= if
+    h# f ss600mp-esp ss600mp-espdma sbus-setup-esp
+    h# f ss600mp-le  ss600mp-ledma  sbus-setup-le
+    h# f apc-offset sbus-apc-init
+  then
+;
+
+: sbus-detect-machine ( -- )
+  " machine-id" prop-int? if
+    to sbus-mach-id
+  else
+    fw-cfg-i16-xt ?dup if
+      fw-cfg-machine-id swap execute to sbus-mach-id
+    then
+  then
+;
+
+0 value sbus-init-saved-pkg
+
+: sbus-init ( -- )
+  active-pkg-xt ?dup if execute else 0 then to sbus-init-saved-pkg
+  " /iommu/sbus" do-find-dev if
+    set-active-pkg
+  then
+  sbus-detect-machine
+  sbus-init-controller
+  sbus-install-compat-words
+
+  sbus-mach-id case
+    d# 66 of sbus-probe-ss600mp endof
+    d# 64 of sbus-probe-ss10 endof
+    d# 65 of sbus-probe-ss10 endof
+    sbus-probe-ss5
+  endcase
+  sbus-init-saved-pkg set-active-pkg
+;
+
+sbus-init
+
+end0
