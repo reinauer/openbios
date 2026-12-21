@@ -20,6 +20,7 @@
 #include "libopenbios/bindings.h"
 #include "libopenbios/fcode_modules.h"
 #include "libopenbios/initprogram.h"
+#include "libopenbios/of.h"
 #include "libopenbios/sys_info.h"
 #ifdef CONFIG_LOADER_ELF
 #include "arch/common/elf.h"
@@ -255,6 +256,10 @@ openbios_init( void )
 	
 	// Bind the C implementation of (go) into Forth
 	bind_func("(go)", forth_go);
+
+	// Bind client callback dispatcher into Forth
+	PUSH_xt(bind_noname_func(forth_client_callback));
+	feval("to ($callback)");
 
 	// Bind thin architecture hooks for FCode program loaders
 	bind_func("(arch-init-program)", forth_arch_init_program);

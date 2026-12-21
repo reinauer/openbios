@@ -354,3 +354,12 @@ arch_nvram_get:
 
 arch_nvram_put:
         ret
+
+        .globl  arch_client_callback
+arch_client_callback:
+        movl    4(%esp), %eax
+        movl    8(%esp), %edx
+        pushl   %edx
+        call    *%eax
+        addl    $4, %esp
+        ret

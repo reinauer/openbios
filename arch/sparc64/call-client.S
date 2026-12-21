@@ -140,3 +140,30 @@ sparc64_of_client_interface:
 	
 	jmp	%o7
 	 ldx	[%g1 + 0x30], %g1
+
+/* prom_arg_t arch_client_callback(prom_uarg_t fn, prom_args_t *pb) */
+	.globl arch_client_callback
+arch_client_callback:
+	save	%sp, -256, %sp
+	stx	%g1, [%sp + 2047 + 192 + 0x00]
+	stx	%g2, [%sp + 2047 + 192 + 0x08]
+	stx	%g3, [%sp + 2047 + 192 + 0x10]
+	stx	%g4, [%sp + 2047 + 192 + 0x18]
+	stx	%g5, [%sp + 2047 + 192 + 0x20]
+	stx	%g6, [%sp + 2047 + 192 + 0x28]
+	stx	%g7, [%sp + 2047 + 192 + 0x30]
+
+	mov	%i1, %o0
+	jmpl	%i0, %o7
+	 nop
+
+	ldx	[%sp + 2047 + 192 + 0x00], %g1
+	ldx	[%sp + 2047 + 192 + 0x08], %g2
+	ldx	[%sp + 2047 + 192 + 0x10], %g3
+	ldx	[%sp + 2047 + 192 + 0x18], %g4
+	ldx	[%sp + 2047 + 192 + 0x20], %g5
+	ldx	[%sp + 2047 + 192 + 0x28], %g6
+	ldx	[%sp + 2047 + 192 + 0x30], %g7
+
+	ret
+	 restore %o0, %g0, %o0

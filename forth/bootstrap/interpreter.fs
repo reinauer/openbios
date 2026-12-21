@@ -1,6 +1,6 @@
 \ tag: forth interpreter
 \ 
-\ Copyright (C) 2003 Stefan Reinauer
+\ Copyright (C) 2003-2026 Stefan Reinauer
 \ 
 \ See the file "COPYING" for further information about
 \ the copyright and warranty status of this work.
@@ -13,13 +13,30 @@
 
 0 value interactive?
 0 value terminate?
+0 value lines/page
+0 value (#lines-out)
 
-: exit?
-  interactive? 0= if
+: exit? ( -- flag )
+  interactive? 0= lines/page 0<= or if
     false exit
   then
-  false \ FIXME we should check whether to interrupt output
-        \ and ask the user how to proceed.
+  (#lines-out) 1+ dup ['] (#lines-out) (to)
+  lines/page 1- 1 max < if
+    false exit
+  then
+  0 ['] (#lines-out) (to)
+  s" More [<space>,<cr>,q]? " type
+  key
+  cr
+  case
+    71      of true endof   \ 'q'
+    51      of true endof   \ 'Q'
+    03      of true endof   \ Ctrl-C
+    1b      of true endof   \ ESC
+    0d      of lines/page 2 - 0 max ['] (#lines-out) (to) false endof
+    0a      of lines/page 2 - 0 max ['] (#lines-out) (to) false endof
+    false swap
+  endcase
   ;
 
 
@@ -110,6 +127,7 @@ defer status
 ['] noop ['] status (to)
 
 : print-prompt
+  0 ['] (#lines-out) (to)
   status 
   depth . 3e emit space
   ;
@@ -122,7 +140,14 @@ defer outer-interpreter
     source 0 fill           \ clean input buffer
     refill 
 
-    ['] interpret catch print-status
+    s" (check-command-security)" $find if
+      ib span @ rot execute
+    else
+      2drop true
+    then
+    if
+      ['] interpret catch print-status
+    then
     terminate?
   until
 ; ['] outer-interpreter (to)
@@ -156,8 +181,9 @@ defer outer-interpreter
   dup
   #ib ! span !
   ['] ib (to)
-  interpret
+  ['] interpret catch
   restore-source
+  throw
   ; 
 
 : evaluate ( str len -- ?? )

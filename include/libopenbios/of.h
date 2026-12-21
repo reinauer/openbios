@@ -17,6 +17,12 @@
 #ifndef _H_OF
 #define _H_OF
 
+#include "asm/types.h"
+
+struct prom_args;
+
 extern int		of_client_interface( int *params );
+extern prom_arg_t	arch_client_callback( prom_uarg_t fn, struct prom_args *pb );
+extern void		forth_client_callback( void );
 
 #endif   /* _H_OF */

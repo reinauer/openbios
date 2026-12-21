@@ -92,3 +92,30 @@ ROMVEC_HANDLER(obp_setprop)
 ROMVEC_HANDLER(obp_nextprop)
 ROMVEC_HANDLER(obp_memalloc)
 
+/* prom_arg_t arch_client_callback(prom_uarg_t fn, prom_args_t *pb) */
+	.globl arch_client_callback
+arch_client_callback:
+	save	%sp, -STACKFRAME_SZ - 0x20, %sp
+	st	%g1, [%sp + STACKFRAME_SZ + 0x0]
+	st	%g2, [%sp + STACKFRAME_SZ + 0x4]
+	st	%g3, [%sp + STACKFRAME_SZ + 0x8]
+	st	%g4, [%sp + STACKFRAME_SZ + 0xc]
+	st	%g5, [%sp + STACKFRAME_SZ + 0x10]
+	st	%g6, [%sp + STACKFRAME_SZ + 0x14]
+	st	%g7, [%sp + STACKFRAME_SZ + 0x18]
+
+	mov	%i1, %o0
+	jmpl	%i0, %o7
+	 nop
+
+	ld	[%sp + STACKFRAME_SZ + 0x0], %g1
+	ld	[%sp + STACKFRAME_SZ + 0x4], %g2
+	ld	[%sp + STACKFRAME_SZ + 0x8], %g3
+	ld	[%sp + STACKFRAME_SZ + 0xc], %g4
+	ld	[%sp + STACKFRAME_SZ + 0x10], %g5
+	ld	[%sp + STACKFRAME_SZ + 0x14], %g6
+	ld	[%sp + STACKFRAME_SZ + 0x18], %g7
+
+	ret
+	 restore %o0, %g0, %o0
+

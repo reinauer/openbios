@@ -726,6 +726,32 @@ _GLOBAL(ppc_peek_recovery):
 	li	r3, -1
 	blr
 
+/* prom_arg_t arch_client_callback(prom_uarg_t fn, prom_args_t *pb) */
+_GLOBAL(arch_client_callback):
+#ifdef CONFIG_PPC64
+	PPC_STLU r1, -(STACKFRAME_MINSIZE + 16)(r1)
+	mflr	r0
+	PPC_STL r0, (STACKFRAME_MINSIZE + 16 + PPC_LR_STKOFF)(r1)
+	mtctr	r3
+	mr	r3, r4
+	bctrl
+	PPC_LL	r0, (STACKFRAME_MINSIZE + 16 + PPC_LR_STKOFF)(r1)
+	mtlr	r0
+	addi	r1, r1, (STACKFRAME_MINSIZE + 16)
+	blr
+#else
+	stwu	r1, -16(r1)
+	mflr	r0
+	stw	r0, 20(r1)
+	mtctr	r3
+	mr	r3, r4
+	bctrl
+	lwz	r0, 20(r1)
+	mtlr	r0
+	addi	r1, r1, 16
+	blr
+#endif
+
         /* Get RAM size from QEMU configuration device */
 
 #define CFG_ADDR 0xf0000510

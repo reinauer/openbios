@@ -365,3 +365,74 @@ of_client_interface(int *params)
 	dstackcnt = dstacksave;
 	return 0;
 }
+
+/*
+ * Default client callback trampoline (overridden by per-arch asm ABI
+ * trampolines on ppc, sparc32, sparc64, x86).
+ */
+prom_arg_t __attribute__((weak))
+arch_client_callback(prom_uarg_t fn, prom_args_t *pb)
+{
+	typedef prom_arg_t (*cb_fn_t)(prom_args_t *);
+	cb_fn_t cb = (cb_fn_t)(uintptr_t)fn;
+	return cb(pb);
+}
+
+/*
+ * ( argn ... arg1 nargs addr len fn -- retn ... ret2 Nreturns-1 )
+ * IEEE 1275-1994 §7.4.9 Client program callback dispatcher.
+ */
+void
+forth_client_callback(void)
+{
+	prom_args_t pb;
+	char svc[128];
+	prom_uarg_t fn = (prom_uarg_t)POP();
+	ucell slen = POP();
+	ucell saddr = POP();
+	prom_arg_t nargs = (prom_arg_t)POP();
+	prom_arg_t i, nret, ret;
+
+	if (nargs < 0 || nargs > PROM_MAX_ARGS) {
+		for (i = 0; i < nargs && dstackcnt > 0; i++)
+			POP();
+		PUSH(-1);
+		return;
+	}
+
+	for (i = 0; i < nargs; i++)
+		pb.args[i] = (prom_uarg_t)POP();
+	for (i = nargs; i < PROM_MAX_ARGS; i++)
+		pb.args[i] = 0;
+
+	if (fn == 0) {
+		PUSH(-1);
+		return;
+	}
+
+	if (slen >= sizeof(svc))
+		slen = sizeof(svc) - 1;
+	if (slen > 0 && saddr != 0)
+		memcpy(svc, (const char *)cell2pointer(saddr), slen);
+	svc[slen] = '\0';
+
+	pb.service = (prom_uarg_t)(uintptr_t)svc;
+	pb.nargs = nargs;
+	pb.nret = 0;
+
+	ret = arch_client_callback(fn, &pb);
+	if (ret != 0) {
+		PUSH(-1);
+		return;
+	}
+
+	nret = pb.nret;
+	if (nret < 0)
+		nret = 0;
+	if (nargs + nret > PROM_MAX_ARGS)
+		nret = PROM_MAX_ARGS - nargs;
+
+	for (i = nret - 1; i >= 1; i--)
+		PUSH((ucell)pb.args[nargs + i]);
+	PUSH((ucell)(nret - 1));
+}

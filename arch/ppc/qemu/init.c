@@ -695,6 +695,19 @@ id_cpu(void)
 
 static void arch_go(void);
 
+extern struct context * volatile __context;
+
+static void
+forth_chain_args(void)
+{
+    ucell len = POP();
+    ucell args = POP();
+    volatile struct context *ctx = __context;
+
+    ctx->regs[REG_R6] = args;
+    ctx->regs[REG_R7] = len;
+}
+
 static void
 arch_go(void)
 {
@@ -1237,6 +1250,7 @@ arch_of_init(void)
     
     bind_func("platform-boot", boot);
     bind_func("(arch-go)", arch_go);
+    bind_func("(chain-args)", forth_chain_args);
 
     /* Allocate 8MB memory at load-base */
     fword("load-base");

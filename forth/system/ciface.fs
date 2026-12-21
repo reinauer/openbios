@@ -1,4 +1,15 @@
 
+\ tag: client interface
+\
+\ this code implements IEEE 1275-1994 ch. 6.3.2
+\
+\ Copyright (C) 2003, 2004 Samuel Rydh
+\ Copyright (C) 2026 Stefan Reinauer
+\
+\ See the file "COPYING" for further information about
+\ the copyright and warranty status of this work.
+\
+
 0 value ciface-ph
 
 dev /openprom/
@@ -14,6 +25,8 @@ active-package to ciface-ph
 private
 
 variable callback-function
+variable sym-to-value-cb
+variable value-to-sym-cb
 
 : ?phandle ( phandle -- phandle )
   dup 0= if ." NULL phandle" -1 throw then
@@ -23,10 +36,13 @@ variable callback-function
 ;
 
 \ copy and null terminate return string
-: ci-strcpy ( buf buflen str len -- len )
-  >r -rot dup
-  ( str buf buflen buflen R: len )
-  r@ min swap
+: ci-strcpy ( buf buflen str len -- len|-1 )
+  2 pick 0< if 2drop 2drop -1 exit then
+  2 pick 0> 4 pick 0= and if 2drop 2drop -1 exit then
+  >r -rot dup 0= if
+    2drop drop r> exit
+  then
+  dup r@ min swap
   ( str buf n buflen R: len )
   over > if
     ( str buf n )
@@ -91,22 +107,28 @@ external
 : parent parent ;
 
 : getproplen ( name phandle -- len|-1 )
+  dup 0= over phandle-exists? 0= or if 2drop -1 exit then
+  over 0= if 2drop -1 exit then
   over cstrlen swap
-  ?phandle get-package-property
+  get-package-property
   if -1 else nip then
 ;
 
 : getprop ( buflen buf name phandle -- size|-1 )
-  \ detect phandle == -1 
+  \ detect phandle == -1
   dup -1 = if
     2drop 2drop -1 exit
   then
 
-  \ return -1 if phandle is 0 (MacOS actually does this)
-  ?dup 0= if drop 2drop -1 exit then
- 
+  \ return -1 if phandle is 0 (MacOS actually does this) or invalid
+  dup 0= if 2drop 2drop -1 exit then
+  dup phandle-exists? 0= if 2drop 2drop -1 exit then
+  over 0= if 2drop 2drop -1 exit then
+  3 pick 0< if 2drop 2drop -1 exit then
+  3 pick 0> 3 pick 0= and if 2drop 2drop -1 exit then
+
   over cstrlen swap
-  ?phandle get-package-property if 2drop -1 exit then
+  get-package-property if 2drop -1 exit then
   ( buflen buf prop proplen )
   >r swap rot r>
   ( prop buf buflen proplen )
@@ -144,14 +166,18 @@ external
 ;
 
 : setprop ( len buf name phandle -- size )
+  dup 0= over phandle-exists? 0= or if 2drop 2drop -1 exit then
+  over 0= if 2drop 2drop -1 exit then
+  3 pick 0< if 2drop 2drop -1 exit then
   3 pick >r
-  >r >r swap encode-bytes  \ ( prop-addr prop-len  R: phandle name ) 
+  >r >r swap encode-bytes  \ ( prop-addr prop-len  R: phandle name )
   r> dup cstrlen r>
   (property)
   r>
 ;
 
 : finddevice ( dev_spec -- phandle|-1 )
+  dup 0= if drop -1 exit then
   dup cstrlen
   \ ." FIND-DEVICE " 2dup type
   find-dev 0= if -1 then
@@ -163,8 +189,8 @@ external
 ;
 
 : package-to-path ( buflen buf phandle -- length )
-  \ XXX improve error checking
   dup 0= if 3drop -1 exit then
+  dup phandle-exists? 0= if 3drop -1 exit then
   >r swap r>
   get-package-path
   ( buf buflen str len )
@@ -172,6 +198,7 @@ external
 ;
 
 : canon ( buflen buf dev_specifier -- len )
+  dup 0= if 3drop -1 exit then
   dup cstrlen find-dev if
     ( buflen buf phandle )
     package-to-path
@@ -181,8 +208,8 @@ external
 ;
 
 : instance-to-path ( buflen buf ihandle -- length )
-  \ XXX improve error checking
   dup 0= if 3drop -1 exit then
+  dup ihandle>phandle phandle-exists? 0= if 3drop -1 exit then
   >r swap r>
   get-instance-path
   \ ." INSTANCE: " 2dup type cr dup .
@@ -191,8 +218,8 @@ external
 ;
 
 : instance-to-interposed-path ( buflen buf ihandle -- length )
-  \ XXX improve error checking
   dup 0= if 3drop -1 exit then
+  dup ihandle>phandle phandle-exists? 0= if 3drop -1 exit then
   >r swap r>
   get-instance-interposed-path
   ( buf buflen str len )
@@ -217,6 +244,7 @@ external
 \ -------------------------------------------------------------
 
 : open ( dev_spec -- ihandle|0 )
+  dup 0= if exit then
   dup cstrlen open-dev
 ;
 
@@ -253,6 +281,7 @@ external
 ;
 
 : release ( size virt -- )
+  over 0<= if 2drop exit then
   swap
   ciface-ph " cif-release" rot find-method
   if execute else 2drop then
@@ -263,6 +292,7 @@ external
 \ -------------------------------------------------------------
 
 : boot ( bootspec -- )
+  dup 0= if drop exit then
   dup cstrlen (find-bootdevice) $load go
 ;
 
@@ -272,8 +302,53 @@ external
 
 \ exit ( -- ) is defined later (clashes with builtin exit)
 
-: chain ( virt size entry args len -- )
-  ." CHAIN"
+: chain ( len args entry size virt -- )
+  over 0<> if
+    release
+  else
+    2drop
+  then
+
+  ( len args entry )
+  load-state >ls.entry !
+  -1 state-valid !
+
+  \ Record bootargs in /chosen when args/len are provided
+  2dup 0<> swap 0> and if
+    2dup swap " /chosen" find-dev if
+      >r encode-string " bootargs" r> (property)
+    else
+      2drop
+    then
+  then
+
+  ( len args )
+  s" (arch-init-program)" $find if
+    execute
+  else
+    2drop
+  then
+
+  \ Pass args/len to architecture context (e.g. r6/r7 on PPC)
+  s" (chain-args)" $find if
+    >r swap r> execute
+  else
+    2drop 2drop
+  then
+
+  s" (arch-go)" $find if
+    execute
+  else
+    2drop
+  then
+
+  s" (go)" $find if
+    execute
+  else
+    2drop
+  then
+
+  outer-interpreter
 ;
 
 \ -------------------------------------------------------------
@@ -281,6 +356,7 @@ external
 \ -------------------------------------------------------------
 
 : interpret ( xxx cmdstring -- ??? catch-reult )
+  dup 0= if drop -1 exit then
   dup cstrlen
   \ ." INTERPRETE: --- " 2dup type
   ['] evaluate catch dup if
@@ -300,7 +376,22 @@ external
   callback-function !
 ;
 
-\ : set-symbol-lookup ( sym-to-value -- value-to-sym ) ;
+: (callback@) ( -- func )
+  callback-function @
+;
+
+: set-symbol-lookup ( value-to-sym sym-to-value -- )
+  sym-to-value-cb !
+  value-to-sym-cb !
+;
+
+: (sym-to-value@) ( -- func )
+  sym-to-value-cb @
+;
+
+: (value-to-sym@) ( -- func )
+  value-to-sym-cb @
+;
 
 
 \ -------------------------------------------------------------
