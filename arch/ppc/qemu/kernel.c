@@ -26,8 +26,8 @@
 #include "kernel.h"
 
 #define MEMORY_SIZE	(256*1024)	/* 256K ram for hosted system */
-/* 384K for the dictionary  */
-#define DICTIONARY_SIZE (384 * 1024 / sizeof(ucell))
+/* 448K for the dictionary  */
+#define DICTIONARY_SIZE (448 * 1024 / sizeof(ucell))
 #ifdef __powerpc64__
 #define DICTIONARY_BASE 0xfff08000 /* this must match the value in ldscript! */
 #define DICTIONARY_SECTION __attribute__((section(".data.dict")))

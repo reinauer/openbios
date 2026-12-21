@@ -10,6 +10,11 @@
 
  <dictionary name="openbios" target="forth">
   <object source="client.fs"/>
+  <object source="dis-ppc.fs" condition="PPC"/>
+  <object source="dis-sparc.fs" condition="SPARC32"/>
+  <object source="dis-sparc.fs" condition="SPARC64"/>
+  <object source="dis-x86.fs" condition="X86"/>
+  <object source="dis-x86.fs" condition="AMD64"/>
   <object source="fcode.fs"/>
   <object source="firmware.fs"/>
   <object source="see.fs"/>

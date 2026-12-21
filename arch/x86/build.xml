@@ -1,6 +1,7 @@
 <build condition="X86">
 
  <dictionary name="openbios-x86" init="openbios">
+  <object source="cpu.fs" target="forth"/>
   <object source="init.fs" target="forth"/>
  </dictionary>
 

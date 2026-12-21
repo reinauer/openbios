@@ -1,3 +1,13 @@
+\ tag: Client program debugging
+\
+\ this code implements IEEE 1275-1994 ch. 7.6
+\
+\ Copyright (C) 2003-2026 Stefan Reinauer
+\
+\ See the file "COPYING" for further information about
+\ the copyright and warranty status of this work.
+\
+
 \ 7.6 Client Program Debugging command group
 
 \ Saved program state context
@@ -7,15 +17,83 @@ variable __context
 : saved-context __context @ @ ;
 
 
+\ Architecture hooks (wired by arch/<arch>/cpu.fs or ppc.fs)
+defer (arch-pc@)
+:noname 0 ; to (arch-pc@)
+
+defer (arch-pc!)
+:noname drop ; to (arch-pc!)
+
+defer (arch-ra@)
+:noname 0 ; to (arch-ra@)
+
+defer (arch-.registers)
+:noname
+  saved-context 0= if
+    ." No saved context" cr
+  then
+  ; to (arch-.registers)
+
+defer (arch-.fregisters)
+:noname
+  ." No floating-point registers available" cr
+  ; to (arch-.fregisters)
+
+defer (arch-ctrace)
+:noname
+  saved-context 0= if
+    ." No saved context" cr
+  then
+  ; to (arch-ctrace)
+
+defer (bp-patch) ( addr -- saved ok? )
+:noname
+  dup cpeek if
+    h# cc 2 pick cpoke if
+      nip true exit
+    then
+    drop
+  then
+  drop 0 false
+  ; to (bp-patch)
+
+defer (bp-unpatch) ( saved addr -- )
+:noname
+  tuck cpoke drop drop
+  ; to (bp-unpatch)
+
+defer (dis1) ( addr -- next-addr )
+:noname
+  base @ >r hex
+  dup 8 u.r ." : "
+  dup lpeek if
+    8 u.r
+  else
+    ." ????????"
+  then
+  cr
+  4 +
+  r> base !
+  ; to (dis1)
+
+defer (dis-step-target) ( addr -- next-pc call? )
+:noname
+  4 + false
+  ; to (dis-step-target)
+
+
 \ 7.6.1    Registers display
 
 : ctrace    ( -- )
+  (arch-ctrace)
   ;
-  
+
 : .registers    ( -- )
+  (arch-.registers)
   ;
 
 : .fregisters    ( -- )
+  (arch-.fregisters)
   ;
 
 \ to    ( param [old-name< >] -- )
@@ -295,75 +373,308 @@ variable loader-list
 \ : go    ( -- )
 \   ;
 
-  
-\ 7.6.4    Disassembler
-
-: dis    ( addr -- )
-  ;
-  
-: +dis    ( -- )
-  ;
-
-\ 7.6.5    Breakpoints
-: .bp    ( -- )
-  ;
-
-: +bp    ( addr -- )
-  ;
-
-: -bp    ( addr -- )
-  ;
-
-: --bp    ( -- )
-  ;
-
-: bpoff    ( -- )
-  ;
-
-: step    ( -- )
-  ;
-
-: steps    ( n -- )
-  ;
-
-: hop    ( -- )
-  ;
-
-: hops    ( n -- )
-  ;
-
-\ already defined
-\ : go    ( -- )
-\   ;
-
-: gos    ( n -- )
-  ;
-
-: till    ( addr -- )
-  ;
-
-: return    ( -- )
-  ;
-
-: .breakpoint    ( -- )
-  ;
-
-: .step    ( -- )
-  ;
-
-: .instruction    ( -- )
-  ;
-
 
 \ 7.6.6    Symbolic debugging
-: .adr    ( addr -- )
+
+0 value (v2s-best-xt)
+0 value (v2s-best-lfa)
+
+: (v2s-scan-wordlist) ( target wid -- )
+  begin @ ?dup while
+    dup cell+ ( target lfa xt )
+    dup 3 pick u<= if
+      dup (v2s-best-xt) u> if
+        over lfa2name nip 0> if
+          dup to (v2s-best-xt)
+          over to (v2s-best-lfa)
+        then
+      then
+    then
+    drop
+  repeat
+  drop
   ;
 
-: sym    ( "name< >" -- n )
+: (cif-sym-to-value) ( -- cb|0 )
+  s" (sym-to-value@)" $find if execute else 2drop 0 then
+  ;
+
+: (cif-value-to-sym) ( -- cb|0 )
+  s" (value-to-sym@)" $find if execute else 2drop 0 then
   ;
 
 : sym>value    ( addr len -- addr len false | n true )
+  (cif-sym-to-value) ?dup if
+    >r 2dup pocket tmpstrcpy drop
+    1 s" sym-to-value" r>
+    s" ($callback)" $find if
+      execute
+      dup 1 >= if
+        1- 0 ?do nip loop
+        ?dup if
+          >r 2drop r> true exit
+        then
+      else
+        0 max 0 ?do drop loop
+      then
+    else
+      2drop 2drop 2drop drop
+    then
+  then
+  2dup $find if
+    -rot 2drop true
+  else
+    false
+  then
   ;
 
 : value>sym    ( n1 -- n1 false | n2 addr len true )
+  (cif-value-to-sym) ?dup if
+    >r dup 1 s" value-to-sym" r>
+    s" ($callback)" $find if
+      execute
+      dup 2 >= if
+        2 - 0 ?do nip loop
+        \ stack: n1 cstr offset
+        over 0<> if
+          rot drop swap dup cstrlen true exit
+        then
+        2drop
+      else
+        0 max 0 ?do drop loop
+      then
+    else
+      2drop 2drop drop
+    then
+  then
+  dup here u< if
+    0 to (v2s-best-xt)
+    0 to (v2s-best-lfa)
+    dup last (v2s-scan-wordlist)
+    last @ forth-last @ <> if
+      dup forth-last (v2s-scan-wordlist)
+    then
+    (v2s-best-lfa) 0<> if
+      dup (v2s-best-xt) - h# 4000 u< if
+        (v2s-best-xt) -
+        (v2s-best-lfa) lfa2name
+        true exit
+      then
+    then
+  then
+  false
+  ;
+
+: sym    ( "name< >" -- n )
+  parse-word dup 0= if 2drop 0 exit then
+  sym>value 0= if
+    type ."  not found" cr -13 throw
+  then
+  ;
+
+: .adr    ( addr -- )
+  base @ >r hex
+  value>sym if
+    rot >r type r> ?dup if
+      ." +" (u.) type
+    then
+  else
+    (u.) type
+  then
+  r> base !
+  ;
+
+
+\ 7.6.4    Disassembler
+
+variable (dis-addr)
+0 (dis-addr) !
+
+: dis    ( addr -- )
+  (dis1) (dis-addr) !
+  ;
+
+: +dis    ( -- )
+  (dis-addr) @ (dis1) (dis-addr) !
+  ;
+
+: .instruction    ( -- )
+  (arch-pc@) (dis1) drop
+  ;
+
+
+\ 7.6.5    Breakpoints
+
+8 constant #breakpoints
+\ Each entry: 3 cells [ addr, saved, active? ]
+create bp-table #breakpoints 3 * cells allot
+bp-table #breakpoints 3 * cells erase
+variable (bp-last)
+-1 (bp-last) !
+
+: (bp-slot) ( idx -- ptr )
+  3 * cells bp-table +
+  ;
+
+: (bp-find) ( addr -- idx | -1 )
+  #breakpoints 0 ?do
+    i (bp-slot)
+    dup 2 cells + @ if
+      @ over = if
+        drop i unloop exit
+      then
+    else
+      drop
+    then
+  loop
+  drop -1
+  ;
+
+: (bp-remove-slot) ( idx -- )
+  (bp-slot)
+  dup 2 cells + @ if
+    dup cell+ @ over @ (bp-unpatch)
+    0 over !
+    0 over cell+ !
+    0 over 2 cells + !
+  then
+  drop
+  ;
+
+: .bp    ( -- )
+  base @ >r hex
+  0
+  #breakpoints 0 ?do
+    i (bp-slot) dup 2 cells + @ if
+      swap 1+ swap
+      i . ." : "
+      dup @ .adr
+      ."  (saved " cell+ @ u. ." )" cr
+    else
+      drop
+    then
+  loop
+  0= if
+    ." No breakpoints set" cr
+  then
+  r> base !
+  ;
+
+: +bp    ( addr -- )
+  ?dup 0= if exit then
+  dup (bp-find) -1 <> if drop exit then
+  #breakpoints 0 ?do
+    i (bp-slot) 2 cells + @ 0= if
+      dup (bp-patch) if
+        i (bp-slot)
+        tuck cell+ !
+        tuck !
+        -1 swap 2 cells + !
+        i (bp-last) !
+      else
+        drop ." Unable to set breakpoint at " u. cr
+      then
+      unloop exit
+    then
+  loop
+  drop ." Breakpoint table full" cr
+  ;
+
+: -bp    ( addr -- )
+  (bp-find) dup -1 = if drop exit then
+  (bp-remove-slot)
+  ;
+
+: --bp    ( -- )
+  (bp-last) @ dup 0 #breakpoints within if
+    dup (bp-slot) 2 cells + @ if
+      (bp-remove-slot)
+      -1 (bp-last) !
+      exit
+    then
+  then
+  drop
+  #breakpoints 0 ?do
+    #breakpoints 1- i -
+    dup (bp-slot) 2 cells + @ if
+      (bp-remove-slot)
+      unloop exit
+    then
+    drop
+  loop
+  ;
+
+: bpoff    ( -- )
+  #breakpoints 0 ?do
+    i (bp-remove-slot)
+  loop
+  -1 (bp-last) !
+  ;
+
+: .breakpoint    ( -- )
+  (arch-pc@) dup (bp-find) -1 <> if
+    ." Breakpoint at " .adr cr
+  else
+    ." PC: " .adr cr
+  then
+  .instruction
+  ;
+
+: .step    ( -- )
+  state-valid @ 0= if
+    ." No valid client program state" cr exit
+  then
+  .instruction .registers
+  ;
+
+: till    ( addr -- )
+  state-valid @ 0= if
+    drop ." No valid client program state" cr exit
+  then
+  dup (bp-find) -1 = >r
+  dup +bp
+  go
+  r> if -bp else drop then
+  ;
+
+: return    ( -- )
+  state-valid @ 0= if
+    ." No valid client program state" cr exit
+  then
+  (arch-ra@) ?dup if till then
+  ;
+
+: gos    ( n -- )
+  state-valid @ 0= if
+    drop ." No valid client program state" cr exit
+  then
+  0 max 0 ?do go loop
+  ;
+
+: step    ( -- )
+  state-valid @ 0= if
+    ." No valid client program state" cr exit
+  then
+  (arch-pc@) (dis-step-target) drop till
+  ;
+
+: steps    ( n -- )
+  state-valid @ 0= if
+    drop ." No valid client program state" cr exit
+  then
+  0 max 0 ?do step loop
+  ;
+
+: hop    ( -- )
+  state-valid @ 0= if
+    ." No valid client program state" cr exit
+  then
+  (arch-pc@) (dis-step-target) nip till
+  ;
+
+: hops    ( n -- )
+  state-valid @ 0= if
+    drop ." No valid client program state" cr exit
+  then
+  0 max 0 ?do hop loop
   ;

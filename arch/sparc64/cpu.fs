@@ -2,17 +2,22 @@ include config.fs
 
 \ SPARC64 trap registers
 
-: %tl-c saved-context h# c8 + @ ;
-: %tba saved-context h# 4e0 + @ ;
+: (sparc64-ctx@) ( offset -- val )
+  saved-context ?dup 0= if drop 0 exit then
+  + @
+  ;
+
+: %tl-c h# c8 (sparc64-ctx@) ;
+: %tba h# 4e0 (sparc64-ctx@) ;
 
 : tl-offset ( level -- offset )
-  h# 20 * h# 4f0 h# 60 +  swap - ;
+  h# 20 * h# 4f0 h# 60 + swap -
 ;
 
-: %tpc ( level -- n ) tl-offset saved-context + @ ;
-: %tnpc ( level -- n ) tl-offset saved-context + h# 8 + @ ;
-: %tstate ( level -- n ) tl-offset saved-context + h# 10 + @ ;
-: %tt ( level -- n ) tl-offset saved-context + h# 18 + @ ;
+: %tpc ( level -- n ) tl-offset (sparc64-ctx@) ;
+: %tnpc ( level -- n ) tl-offset h# 8 + (sparc64-ctx@) ;
+: %tstate ( level -- n ) tl-offset h# 10 + (sparc64-ctx@) ;
+: %tt ( level -- n ) tl-offset h# 18 + (sparc64-ctx@) ;
 
 : .trap-registers
   cr
@@ -29,19 +34,19 @@ include config.fs
 \ SPARC64 cpu registers
 
 : %g0 0 ;
-: %g1 saved-context h# 30 + @ ;
-: %g2 saved-context h# 38 + @ ;
-: %g3 saved-context h# 40 + @ ;
-: %g4 saved-context h# 48 + @ ;
-: %g5 saved-context h# 50 + @ ;
-: %g6 saved-context h# 58 + @ ;
-: %g7 saved-context h# 60 + @ ;
+: %g1 h# 30 (sparc64-ctx@) ;
+: %g2 h# 38 (sparc64-ctx@) ;
+: %g3 h# 40 (sparc64-ctx@) ;
+: %g4 h# 48 (sparc64-ctx@) ;
+: %g5 h# 50 (sparc64-ctx@) ;
+: %g6 h# 58 (sparc64-ctx@) ;
+: %g7 h# 60 (sparc64-ctx@) ;
 
 : %pc
   trap? if
     %tl-c %tpc
   else
-    saved-context h# 4d0 + @
+    h# 4d0 (sparc64-ctx@)
   then
 ;
 
@@ -49,24 +54,38 @@ include config.fs
   trap? if
     %tl-c %tnpc
   else
-    saved-context h# 4d8 + @
+    h# 4d8 (sparc64-ctx@)
   then
 ;
 
-: set-pc ( addr )
-  saved-context h# 4d0 +
-  !
+: set-pc ( addr -- )
+  saved-context ?dup 0= if drop exit then
+  h# 4d0 + !
 ;
 
-: %pstate saved-context h# b0 + @ ;
-: %y saved-context h# b8 + @ ;
+: set-npc ( addr -- )
+  saved-context ?dup 0= if drop exit then
+  h# 4d8 + !
+;
 
-: %cwp saved-context @ ;
-: %cansave saved-context h# 8 + @ ;
-: %canrestore saved-context h# 10 + @ ;
-: %otherwin saved-context h# 18 + @ ;
-: %wstate saved-context h# 20 + @ ;
-: %cleanwin saved-context h# 28 + @ ;
+: %pstate h# b0 (sparc64-ctx@) ;
+: %y h# b8 (sparc64-ctx@) ;
+
+: %cwp h# 0 (sparc64-ctx@) ;
+: %cansave h# 8 (sparc64-ctx@) ;
+: %canrestore h# 10 (sparc64-ctx@) ;
+: %otherwin h# 18 (sparc64-ctx@) ;
+: %wstate h# 20 (sparc64-ctx@) ;
+: %cleanwin h# 28 (sparc64-ctx@) ;
+
+: (.sparc64-rgrp) ( base-off ch start count -- )
+  0 ?do
+    dup i + >r
+    ." %" over emit r@ base @ >r decimal (.) type r> base ! ." : "
+    2 pick r> 8 * + (sparc64-ctx@) u. cr
+  loop
+  3drop
+  ;
 
 : .globals
   cr
@@ -81,78 +100,109 @@ include config.fs
   s" %wstate: " type %wstate u. cr
   s" %cleanwin: " type %cleanwin u. cr
   s" %g0: " type %g0 u. cr
-  s" %g1: " type %g1 u. cr
-  s" %g2: " type %g2 u. cr
-  s" %g3: " type %g3 u. cr
-  s" %g4: " type %g4 u. cr
-  s" %g5: " type %g5 u. cr
-  s" %g6: " type %g6 u. cr
-  s" %g7: " type %g7 u. cr
+  h# 28 67 1 7 (.sparc64-rgrp)
 ;
 
 \ Local registers
 \ WARNING: currently only window 0 (current window) supported
 
-: %o0 saved-context h# 70 + @ ;
-: %o1 saved-context h# 78 + @ ;
-: %o2 saved-context h# 80 + @ ;
-: %o3 saved-context h# 88 + @ ;
-: %o4 saved-context h# 90 + @ ;
-: %o5 saved-context h# 98 + @ ;
-: %o6 saved-context h# a0 + @ ;
-: %o7 saved-context h# a8 + @ ;
+: %o0 h# 70 (sparc64-ctx@) ;
+: %o1 h# 78 (sparc64-ctx@) ;
+: %o2 h# 80 (sparc64-ctx@) ;
+: %o3 h# 88 (sparc64-ctx@) ;
+: %o4 h# 90 (sparc64-ctx@) ;
+: %o5 h# 98 (sparc64-ctx@) ;
+: %o6 h# a0 (sparc64-ctx@) ;
+: %o7 h# a8 (sparc64-ctx@) ;
 
-: %l0 saved-context h# d0 + @ ;
-: %l1 saved-context h# d8 + @ ;
-: %l2 saved-context h# e0 + @ ;
-: %l3 saved-context h# e8 + @ ;
-: %l4 saved-context h# f0 + @ ;
-: %l5 saved-context h# f8 + @ ;
-: %l6 saved-context h# 100 + @ ;
-: %l7 saved-context h# 108 + @ ;
+: %l0 h# d0 (sparc64-ctx@) ;
+: %l1 h# d8 (sparc64-ctx@) ;
+: %l2 h# e0 (sparc64-ctx@) ;
+: %l3 h# e8 (sparc64-ctx@) ;
+: %l4 h# f0 (sparc64-ctx@) ;
+: %l5 h# f8 (sparc64-ctx@) ;
+: %l6 h# 100 (sparc64-ctx@) ;
+: %l7 h# 108 (sparc64-ctx@) ;
 
-: %i0 saved-context h# 110 + @ ;
-: %i1 saved-context h# 118 + @ ;
-: %i2 saved-context h# 120 + @ ;
-: %i3 saved-context h# 128 + @ ;
-: %i4 saved-context h# 130 + @ ;
-: %i5 saved-context h# 138 + @ ;
-: %i6 saved-context h# 140 + @ ;
-: %i7 saved-context h# 148 + @ ;
+: %i0 h# 110 (sparc64-ctx@) ;
+: %i1 h# 118 (sparc64-ctx@) ;
+: %i2 h# 120 (sparc64-ctx@) ;
+: %i3 h# 128 (sparc64-ctx@) ;
+: %i4 h# 130 (sparc64-ctx@) ;
+: %i5 h# 138 (sparc64-ctx@) ;
+: %i6 h# 140 (sparc64-ctx@) ;
+: %i7 h# 148 (sparc64-ctx@) ;
 
 : .locals
-  cr
-  s" %o0: " type %o0 u. cr
-  s" %o1: " type %o1 u. cr
-  s" %o2: " type %o2 u. cr
-  s" %o3: " type %o3 u. cr
-  s" %o4: " type %o4 u. cr
-  s" %o5: " type %o5 u. cr
-  s" %o6: " type %o6 u. cr
-  s" %o7: " type %o7 u. cr
-  cr
-  s" %l0: " type %l0 u. cr
-  s" %l1: " type %l1 u. cr
-  s" %l2: " type %l2 u. cr
-  s" %l3: " type %l3 u. cr
-  s" %l4: " type %l4 u. cr
-  s" %l5: " type %l5 u. cr
-  s" %l6: " type %l6 u. cr
-  s" %l7: " type %l7 u. cr
-  cr
-  s" %i0: " type %i0 u. cr
-  s" %i1: " type %i1 u. cr
-  s" %i2: " type %i2 u. cr
-  s" %i3: " type %i3 u. cr
-  s" %i4: " type %i4 u. cr
-  s" %i5: " type %i5 u. cr
-  s" %i6: " type %i6 u. cr
-  s" %i7: " type %i7 u. cr
+  cr h# 70 6f 0 8 (.sparc64-rgrp)
+  cr h# d0 6c 0 8 (.sparc64-rgrp)
+  cr h# 110 69 0 8 (.sparc64-rgrp)
 ;
 
-: .registers
+: (sparc64-.registers) ( -- )
+  saved-context 0= if
+    ." No saved context" cr exit
+  then
+  base @ >r hex
   .globals .locals
+  r> base !
 ;
+
+: (sparc64-.fregisters) ( -- )
+  ." FPU context not saved on SPARC64" cr
+;
+
+: (sparc64-ra@) ( -- addr )
+  %o7 ?dup if 8 + else %pc then
+;
+
+: (sparc64-ctrace) ( -- )
+  saved-context 0= if
+    ." No saved context" cr exit
+  then
+  base @ >r hex
+  ." PC: " %pc .adr cr
+  %o7 ?dup if ."   " 8 + .adr cr then
+  %i6 d# 16 0 do
+    dup 0= if leave then
+    dup 1 and if
+      h# 7ff +
+      dup 7 and 0<> if leave then
+      dup h# 78 + xpeek 0= if leave then
+      ?dup if ."   " 8 + .adr cr then
+      dup h# 70 + xpeek 0= if leave then
+    else
+      dup 7 and 0<> if leave then
+      dup h# 3c + lpeek 0= if leave then
+      ?dup if ."   " 8 + .adr cr then
+      dup h# 38 + lpeek 0= if leave then
+    then
+    dup 0= if drop leave then
+    dup 2 pick u<= if drop leave then
+    nip
+  loop
+  drop
+  r> base !
+;
+
+: (sparc64-bp-patch) ( addr -- saved ok? )
+  dup lpeek 0= if drop 0 false exit then
+  h# 91d0207e 2 pick lpoke 0= if 2drop 0 false exit then
+  nip true
+;
+
+: (sparc64-bp-unpatch) ( saved addr -- )
+  tuck lpoke drop drop
+;
+
+['] %pc to (arch-pc@)
+['] set-pc to (arch-pc!)
+['] (sparc64-ra@) to (arch-ra@)
+['] (sparc64-.registers) to (arch-.registers)
+['] (sparc64-.fregisters) to (arch-.fregisters)
+['] (sparc64-ctrace) to (arch-ctrace)
+['] (sparc64-bp-patch) to (bp-patch)
+['] (sparc64-bp-unpatch) to (bp-unpatch)
 
 \ Debugger support
 defer debugger-hook
