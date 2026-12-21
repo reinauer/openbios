@@ -39,6 +39,13 @@ config MAC_PARTS
 	help
 	  Support for Macintosh partition tables
 
+config GPT_PARTS
+	depends on PART_SUPPORT
+	bool "UEFI GPT partition support"
+	default y
+	help
+	  Support for UEFI GUID Partition Tables (GPT)
+
 config MBR_PARTS
 	depends on PART_SUPPORT
 	bool "MBR partition support"

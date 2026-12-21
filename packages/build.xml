@@ -18,6 +18,7 @@
 
  <fcode source="deblocker.fs" name="fcode/deblocker.fc" module="deblocker" condition="DEBLOCKER"/>
  <fcode source="disk-label.fs" name="fcode/disk-label.fc" module="disk-label" condition="DISK_LABEL"/>
+ <fcode source="gpt-parts.fs" name="fcode/gpt-parts.fc" module="gpt-parts" condition="GPT_PARTS"/>
  <fcode source="mbr-parts.fs" name="fcode/mbr-parts.fc" module="mbr-parts" condition="MBR_PARTS"/>
 
 </build>

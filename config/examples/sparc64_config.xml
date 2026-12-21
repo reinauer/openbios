@@ -35,6 +35,7 @@
   <!-- Filesystem Configuration -->
   <option name="CONFIG_DISK_LABEL" type="boolean" value="true"/>
   <option name="CONFIG_PART_SUPPORT" type="boolean" value="true"/>
+  <option name="CONFIG_GPT_PARTS" type="boolean" value="true"/>
   <option name="CONFIG_MBR_PARTS" type="boolean" value="false"/>
   <option name="CONFIG_SUN_PARTS" type="boolean" value="true"/>
   <option name="CONFIG_HFS" type="boolean" value="false"/>

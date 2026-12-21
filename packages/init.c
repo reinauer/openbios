@@ -57,6 +57,9 @@ modules_init( void )
 #ifdef CONFIG_MAC_PARTS
 	macparts_init();
 #endif
+#ifdef CONFIG_GPT_PARTS
+	init_fcode_package("gpt-parts");
+#endif
 #ifdef CONFIG_MBR_PARTS
 	init_fcode_package("mbr-parts");
 #endif
