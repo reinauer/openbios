@@ -37,7 +37,7 @@ modules_init( void )
 	init_fcode_package("deblocker");
 #endif
 #ifdef CONFIG_DISK_LABEL
-	disklabel_init();
+	init_fcode_package("disk-label");
 #endif
 #ifdef CONFIG_HFSP
 	hfsp_init();

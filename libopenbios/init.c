@@ -20,6 +20,7 @@
 #include "libopenbios/bindings.h"
 #include "libopenbios/fcode_modules.h"
 #include "libopenbios/initprogram.h"
+#include "libopenbios/load.h"
 #define NO_QEMU_PROTOS
 #include "arch/common/fw_cfg.h"
 
@@ -149,6 +150,14 @@ static void lelfetch(void)
 	PUSH(__le32_to_cpu(*aaddr));
 }
 
+/* ( addr ihandle -- size ) */
+static void
+forth_load_dev(void)
+{
+	ihandle_t ih = POP_ih();
+	load(ih);
+}
+
 void
 openbios_init( void )
 {
@@ -166,6 +175,9 @@ openbios_init( void )
 	
 	// Bind the C implementation of (go) into Forth
 	bind_func("(go)", go);
+
+	// Bind device load dispatcher for FCode packages (disk-label, *-parts)
+	bind_func("(load-dev)", forth_load_dev);
 	
 	// Bind IEEE 1275-1994 5.3.7.2 device-register access words
 	PUSH_xt(bind_noname_func(rbfetch));

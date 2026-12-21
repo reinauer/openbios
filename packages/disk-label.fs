@@ -1,141 +1,211 @@
-\ tag: Utility functions
-\ 
-\ deblocker / filesystem support
-\ 
-\ Copyright (C) 2003, 2004 Samuel Rydh
-\ 
+\ tag: disk-label support package (IEEE 1275-1994 3.8.3 + Interposition RP)
+\
+\ Partition-map and whole-disk filesystem dispatch package.
+\
+\ Copyright (C) 2003-2026 Stefan Reinauer
+\ Copyright (C) 2003, 2004 Samuel Rydh (samuel@ibrium.se)
+\
 \ See the file "COPYING" for further information about
 \ the copyright and warranty status of this work.
-\ 
 
-dev /packages
+fcode-version3
 
-\ -------------------------------------------------------------
-\ /packages/disk-label (partition handling)
-\ -------------------------------------------------------------
+" disk-label" device-name
 
-[IFDEF] CONFIG_DISK_LABEL
-  
-new-device
-  " disk-label" device-name
-  external
+\ Global handler lists (FIFO singly linked lists of 3-cell nodes:
+\   [+0] next, [+1 cell] probe-xt, [+2 cells] phandle)
+variable part-handlers
+variable fs-handlers
 
-  variable part-handlers      \ list with (probe-xt, phandle) elements
-  variable fs-handlers        \ list with (fs-probe-xt, phandle) elements
-  
-  : find-part-handler ( block0 -- phandle | 0 )
-    >r part-handlers
-    begin list-get while
-      ( nextlist dictptr )
-      r@ over @ execute if
-        ( nextlist dictptr )
-        na1+ @ r> rot 2drop exit
-      then
-      drop
-    repeat
-    r> drop 0
-  ;
+\ Per-instance state (isolated per open via IEEE 1275 instance data)
+0 instance value parent-seek-xt
+0 instance value parent-tell-xt
+0 instance value parent-read-xt
+0 instance value parent-write-xt
+0 instance value filesystem-ph
 
-  : find-filesystem ( offs.d ih -- ph | 0 )
-    >r fs-handlers	( offs.d listhead )
-    begin list-get while
-      2over	( offs.d nextlist dictptr offs.d )
-      r@ 	( offs.d nextlist dictptr offs.d ih )
-	3 pick	( offs.d nextlist dictptr offs.d ih dictptr )
- 	@	( offs.d nextlist dictptr offs.d ih probe-xt )
-	execute ( offs.d nextlist dictptr flag? )
-	if
-        	( offs.d nextlist dictptr )
-        	na1+	( offs.d nextlist dictptr+1 ) 
-		@ 	( offs.d nextlist phandle )
-		r>	( offs.d nextlist phandle ih )
-		rot	( offs.d phandle ih nextlist )
-		2drop	( offs.d phandle )
- 		-rot	( phandle offs.d )
-		2drop	( phandle )
-		exit
-      	then
-      drop	( offs.d nextlist )
-    repeat
-    2drop	( offs.d )
-    r> drop 0
-  ;
-
-
-  : register-part-handler ( handler-ph -- )
-    dup " probe" rot find-method
-    0= abort" Missing probe method!"
-    ( phandle probe-xt )
-    part-handlers list-add , ,
-  ;
-
-  : register-fs-handler ( handler-ph -- )
-    dup " probe" rot find-method
-    0= abort" Missing probe method!"
-    ( phandle probe-xt )
-    fs-handlers list-add , ,
-  ;
-
-  : dma-alloc
-    " dma-alloc" $call-parent
-  ;
-
-  : dma-free
-    " dma-free" $call-parent
-  ;
-
-  : dma-map-in
-    " dma-map-in" $call-parent
-  ;
-
-  : dma-map-out
-    " dma-map-out" $call-parent
-  ;
-
-  : dma-sync
-    " dma-sync" $call-parent
-  ;
-finish-device
-
-\ ---------------------------------------------------------------------------
-\ methods to register partion and filesystem packages used by disk-label
-\ ---------------------------------------------------------------------------
-
-device-end
-
-: initialise-partition-package ( -- )
-  " dma-alloc" is-call-parent
-  " dma-free" is-call-parent
-  " dma-map-in" is-call-parent
-  " dma-map-out" is-call-parent
-  " dma-sync" is-call-parent
-;
-
-: initialise-fs-package ( -- )
-  " dma-alloc" is-call-parent
-  " dma-free" is-call-parent
-  " dma-map-in" is-call-parent
-  " dma-map-out" is-call-parent
-  " dma-sync" is-call-parent
-;
-
-: register-partition-package ( -- )
-  " register-part-handler" " disk-label" $find-package-method ?dup if
-    active-package swap execute
-    initialise-partition-package
-  else
-    ." [disk-label] internal error" cr
+: parent-method ( str len -- xt | 0 )
+  my-parent ihandle>phandle find-method 0= if
+    0
   then
 ;
 
-: register-fs-package ( -- )
-  " register-fs-handler" " disk-label" $find-package-method ?dup if  
-    active-package swap execute
-    initialise-fs-package
+: $= ( a1 l1 a2 l2 -- equal? )
+  rot over <> if
+    2drop drop false exit
+  then
+  comp 0=
+;
+
+: add-handler ( handler-ph list-var -- )
+  over " probe" rot find-method 0= if
+    2drop ." disk-label: Missing probe method!" cr exit
+  then
+  \ ( handler-ph list-var probe-xt )
+  3 cells alloc-mem >r
+  0 r@ !
+  r@ cell+ !
+  begin dup @ while @ repeat
+  r@ swap !
+  r> 2 cells + !
+;
+
+external
+
+: register-part-handler ( handler-ph -- )
+  part-handlers add-handler
+;
+
+: register-fs-handler ( handler-ph -- )
+  fs-handlers add-handler
+;
+
+: find-part-handler ( block0 -- phandle | 0 )
+  >r 0 part-handlers @
+  begin ?dup while                     ( res node  R: block0 )
+    r@ over cell+ @ execute if
+      2 cells + @ nip 0
+    else
+      @
+    then
+  repeat
+  r> drop
+;
+
+: find-filesystem ( offs.lo offs.hi ih -- ph | 0 )
+  >r 0 fs-handlers @                   ( offs.lo offs.hi res node  R: ih )
+  begin ?dup while
+    3 pick 3 pick r@                   ( offs.lo offs.hi res node offs.lo offs.hi ih )
+    3 pick cell+ @ execute if          ( offs.lo offs.hi res node )
+      2 cells + @ nip 0
+    else
+      @
+    then
+  repeat
+  nip nip r> drop
+;
+
+: open ( -- flag )
+  0 to filesystem-ph
+  " seek" parent-method to parent-seek-xt
+  " tell" parent-method to parent-tell-xt
+  " read" parent-method to parent-read-xt
+  " write" parent-method to parent-write-xt
+
+  \ If no arguments were passed, access the raw parent device directly
+  my-args nip 0= if
+    true exit
+  then
+
+  parent-seek-xt 0= parent-read-xt 0= or if
+    false exit
+  then
+
+  \ Read block 0 from parent device
+  0 0 parent-seek-xt my-parent call-package drop
+
+  h# 200 alloc-mem dup 0= if
+    exit
+  then                                 ( block0 )
+  dup h# 200 parent-read-xt my-parent call-package
+  h# 200 <> if
+    h# 200 free-mem false exit
+  then
+
+  dup find-part-handler                ( block0 ph | 0 )
+  swap h# 200 free-mem                 ( ph | 0 )
+  ?dup if
+    \ Interpose matching partition handler with our arguments
+    my-args rot interpose
+    true exit
+  then
+
+  \ No partition table found: probe whole disk for a filesystem
+  0 0 my-self find-filesystem          ( ph | 0 )
+  ?dup if
+    dup to filesystem-ph
+    my-args rot interpose
+    true exit
+  then
+
+  \ Allow raw "%BOOT" bootcode payload on unpartitioned media
+  my-args " %BOOT" $=
+;
+
+: close ( -- )
+;
+
+: read ( addr len -- actual )
+  parent-read-xt ?dup if
+    my-parent call-package
   else
-    ." [misc-files] internal error" cr
+    2drop -1
   then
 ;
 
-[THEN]
-device-end
+: write ( addr len -- actual )
+  parent-write-xt ?dup if
+    my-parent call-package
+  else
+    2drop -1
+  then
+;
+
+: seek ( pos.lo pos.hi -- status )
+  parent-seek-xt ?dup if
+    my-parent call-package
+  else
+    2drop -1
+  then
+;
+
+: tell ( -- pos.lo pos.hi )
+  parent-tell-xt ?dup if
+    my-parent call-package
+  else
+    0 0
+  then
+;
+
+: offset ( d.rel -- d.abs )
+;
+
+: load ( addr -- size )
+  " (load-dev)" $find if
+    my-self swap execute
+  else
+    2drop drop 0
+  then
+;
+
+: dir ( path-str path-len -- )
+  filesystem-ph ?dup if
+    " dir" rot find-method if
+      my-self swap execute
+      exit
+    then
+  then
+  2drop ." disk-label: Unable to determine filesystem" cr
+;
+
+: dma-alloc
+  " dma-alloc" $call-parent
+;
+
+: dma-free
+  " dma-free" $call-parent
+;
+
+: dma-map-in
+  " dma-map-in" $call-parent
+;
+
+: dma-map-out
+  " dma-map-out" $call-parent
+;
+
+: dma-sync
+  " dma-sync" $call-parent
+;
+
+end0
