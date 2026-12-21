@@ -31,7 +31,6 @@
   <external-object source="libpackages.a"/>
   <external-object source="libdrivers.a"/>
   <external-object source="liblibc.a"/>
-  <external-object source="libfs.a"/>
   <external-object source="libgcc.a"/>
  </executable>
 
@@ -47,7 +46,6 @@
   <external-object source="libpackages.a"/>
   <external-object source="libdrivers.a"/>
   <external-object source="liblibc.a"/>
-  <external-object source="libfs.a"/>
   <external-object source="libgcc.a"/>
  </executable>
 
@@ -78,7 +76,6 @@
   <external-object source="libpackages.a"/>
   <external-object source="libdrivers.a"/>
   <external-object source="liblibc.a"/>
-  <external-object source="libfs.a"/>
   <external-object source="libgcc.a"/>
  </executable>
 

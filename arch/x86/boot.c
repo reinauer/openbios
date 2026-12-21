@@ -10,7 +10,6 @@
 #include "config.h"
 #include "libopenbios/bindings.h"
 #include "arch/common/nvram.h"
-#include "libc/diskio.h"
 #include "libopenbios/initprogram.h"
 #include "libopenbios/sys_info.h"
 #include "boot.h"

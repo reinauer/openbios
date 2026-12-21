@@ -14,7 +14,6 @@
 
 #include "config.h"
 #include "libopenbios/bindings.h"
-#include "libc/diskio.h"
 #include "libopenbios/ofmem.h"
 #include "pearpc/pearpc.h"
 

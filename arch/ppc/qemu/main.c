@@ -18,7 +18,6 @@
 #include "libopenbios/bindings.h"
 #include "arch/common/nvram.h"
 #include "packages/nvram.h"
-#include "libc/diskio.h"
 #include "libc/vsprintf.h"
 #include "kernel.h"
 #include "drivers/drivers.h"

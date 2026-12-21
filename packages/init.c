@@ -66,9 +66,6 @@ modules_init( void )
 #ifdef CONFIG_NTFS
 	init_fcode_package("ntfs-file-system");
 #endif
-#ifdef CONFIG_GRUBFS
-	grubfs_init();
-#endif
 #ifdef CONFIG_MAC_PARTS
 	init_fcode_package("mac-parts");
 #endif

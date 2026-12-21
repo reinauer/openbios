@@ -42,7 +42,6 @@
   <option name="CONFIG_UFS" type="boolean" value="true"/>
   <option name="CONFIG_AFFS" type="boolean" value="true"/>
   <option name="CONFIG_NTFS" type="boolean" value="true"/>
-  <option name="CONFIG_GRUBFS" type="boolean" value="true"/>
   <option name="CONFIG_DEBUG_FS" type="boolean" value="true"/>
 
   <!-- Miscellaneous -->

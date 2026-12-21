@@ -13,7 +13,6 @@
 #include "libopenbios/bindings.h"
 #include "libopenbios/sys_info.h"
 #include "context.h"
-#include "libc/diskio.h"
 #include "boot.h"
 
 #define printf printk
@@ -157,22 +156,80 @@ struct linux_params {
 };
 
 static uint64_t forced_memsize;
-static int fd;
+static ihandle_t file_ih;
+static xt_t read_xt, seek_xt, tell_xt;
+
+static int ll_open(const char *spec)
+{
+	ihandle_t ih = open_dev(spec);
+	if (!ih)
+		return -1;
+	read_xt = find_ih_method("read", ih);
+	seek_xt = find_ih_method("seek", ih);
+	tell_xt = find_ih_method("tell", ih);
+	if (!read_xt || !seek_xt) {
+		close_dev(ih);
+		read_xt = seek_xt = tell_xt = 0;
+		return -1;
+	}
+	file_ih = ih;
+	return 0;
+}
+
+static void ll_close(void)
+{
+	if (file_ih) {
+		close_dev(file_ih);
+		file_ih = 0;
+		read_xt = seek_xt = tell_xt = 0;
+	}
+}
+
+static int ll_read(void *buf, size_t cnt)
+{
+	ucell ret;
+	if (!file_ih)
+		return -1;
+	PUSH(pointer2cell(buf));
+	PUSH(cnt);
+	call_package(read_xt, file_ih);
+	ret = POP();
+	if (!ret && cnt)
+		return -1;
+	return ret;
+}
+
+static int ll_seek(long long offs)
+{
+	if (!file_ih)
+		return -1;
+	DPUSH(offs);
+	call_package(seek_xt, file_ih);
+	return (((cell)POP()) >= 0) ? 0 : -1;
+}
+
+static long long ll_tell(void)
+{
+	if (!file_ih || !tell_xt)
+		return -1;
+	call_package(tell_xt, file_ih);
+	return DPOP();
+}
 
 static unsigned long file_size(void)
 {
 	long long fpos, fsize;
 
 	/* Save current position */
-	fpos = tell(fd);
+	fpos = ll_tell();
 
 	/* Go to end of file and get position */
-	seek_io(fd, -1);
-	fsize = tell(fd);
+	ll_seek(-1);
+	fsize = ll_tell();
 
 	/* Go back to old position */
-	seek_io(fd, 0);
-	seek_io(fd, fpos);
+	ll_seek(0);
+	ll_seek(fpos);
 
 	return fsize;
 }
@@ -183,7 +240,7 @@ static uint32_t load_linux_header(struct linux_header *hdr)
     int load_high;
     uint32_t kern_addr;
 
-    if (read_io(fd, hdr, sizeof *hdr) != sizeof *hdr) {
+    if (ll_read(hdr, sizeof *hdr) != sizeof *hdr) {
 	debug("Can't read Linux header\n");
 	return 0;
     }
@@ -210,8 +267,8 @@ static uint32_t load_linux_header(struct linux_header *hdr)
 	printf("Found Linux");
     if (hdr->protocol_version >= 0x200 && hdr->kver_addr) {
 	char kver[256];
-	seek_io(fd, hdr->kver_addr + 0x200);
-	if (read_io(fd, kver, sizeof kver) != 0) {
+	ll_seek(hdr->kver_addr + 0x200);
+	if (ll_read(kver, sizeof kver) != 0) {
 	    kver[255] = 0;
 	    printf(" version %s", kver);
 	}
@@ -431,7 +488,7 @@ static int load_linux_kernel(struct linux_header *hdr, uint32_t kern_addr)
     if (hdr->setup_sects == 0)
 	hdr->setup_sects = 4;
     kern_offset = (hdr->setup_sects + 1) * 512;
-    seek_io(fd, kern_offset);
+    ll_seek(kern_offset);
     kern_size = file_size() - kern_offset;
     debug("offset=%#x addr=%#x size=%#x\n", kern_offset, kern_addr, kern_size);
 
@@ -444,7 +501,7 @@ static int load_linux_kernel(struct linux_header *hdr, uint32_t kern_addr)
 #endif
 
     printf("Loading kernel... ");
-    if ((uint32_t)read_io(fd, phys_to_virt(kern_addr), kern_size) != kern_size) {
+    if ((uint32_t)ll_read(phys_to_virt(kern_addr), kern_size) != kern_size) {
 	printf("Can't read kernel\n");
 	return 0;
     }
@@ -460,8 +517,7 @@ static int load_initrd(struct linux_header *hdr, uint32_t kern_end,
     uint32_t start, end, size;
     uint64_t forced;
 
-    fd = open_io(initrd_file);
-    if (fd == -1) {
+    if (ll_open(initrd_file) != 0) {
 	printf("Can't open initrd: %s\n", initrd_file);
 	return -1;
     }
@@ -514,12 +570,14 @@ static int load_initrd(struct linux_header *hdr, uint32_t kern_end,
 
     if (start < kern_end) {
 	printf("Initrd is too big to fit in memory\n");
+	ll_close();
 	return -1;
     }
 
     printf("Loading initrd... ");
-    if ((uint32_t)read_io(fd, phys_to_virt(start), size) != size) {
+    if ((uint32_t)ll_read(phys_to_virt(start), size) != size) {
 	printf("Can't read initrd\n");
+	ll_close();
 	return -1;
     }
     printf("ok\n");
@@ -527,7 +585,7 @@ static int load_initrd(struct linux_header *hdr, uint32_t kern_end,
     params->initrd_start = start;
     params->initrd_size = size;
 
-    close_io(fd);
+    ll_close();
 
     return 0;
 }
@@ -608,13 +666,12 @@ int linux_load(struct sys_info *info, const char *file, const char *cmdline)
     uint32_t kern_addr, kern_size;
     char *initrd_file = NULL;
 
-    fd = open_io(file);
-    if (fd == -1)
+    if (ll_open(file) != 0)
 	return -1;
 
     kern_addr = load_linux_header(&hdr);
     if (kern_addr == 0) {
-	close_io(fd);
+	ll_close();
 	return LOADER_NOT_SUPPORT;
     }
 
@@ -631,6 +688,7 @@ int linux_load(struct sys_info *info, const char *file, const char *cmdline)
     set_command_line_loc(params, &hdr);
 
     kern_size = load_linux_kernel(&hdr, kern_addr);
+    ll_close();
     if (kern_size == 0) {
 	if (initrd_file)
 	    free(initrd_file);

@@ -1,5 +1,0 @@
-<build>
- <library name="fs" type="static" target="target">
-  <object source="grubfs_fs.c"/>
- </library>
-</build>

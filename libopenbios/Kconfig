@@ -74,15 +74,6 @@ config HFSP
 	help
 	  Include HFS+ support
 
-config GRUBFS
-	depends on FS
-	bool "Additional Filesystems (from GRUB)"
-	default y
-	help
-	  Grub provides a lot of filesystem drivers. 
-
-source "fs/grubfs/Kconfig"
-
 config DEBUG_FS
 	depends on FS
 	bool "Debugging output for Filesystem code"

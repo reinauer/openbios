@@ -17,7 +17,6 @@
 
 #include "config.h"
 #include "libopenbios/bindings.h"
-#include "libc/diskio.h"
 #include "osi_calls.h"
 #include "libopenbios/ofmem.h"
 #include "mol/mol.h"

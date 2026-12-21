@@ -17,7 +17,4 @@
 #ifndef _H_MODULES
 #define _H_MODULES
 
-extern void	files_init( void );
-extern void 	grubfs_init( void );
-
 #endif   /* _H_MODULES */

@@ -8,7 +8,6 @@
   <include href="libopenbios/build.xml"/>
   <include href="packages/build.xml"/>
   <include href="drivers/build.xml"/>
-  <include href="fs/build.xml"/>
   <include href="arch/build.xml"/>
  </project>
 </xmlmake>

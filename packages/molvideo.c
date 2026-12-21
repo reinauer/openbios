@@ -16,7 +16,6 @@
 
 #include "config.h"
 #include "libopenbios/bindings.h"
-#include "libc/diskio.h"
 #include "libopenbios/ofmem.h"
 #include "drivers/drivers.h"
 #include "packages/video.h"
@@ -51,7 +50,8 @@ molvideo_color_bang( void )
 static void
 molvideo_startup_splash( void )
 {
-	int fd, s, i, y, x, dx, dy;
+	int i, y, x, dx, dy;
+	ucell s;
 	int width, height;
 	char *pp, *p;
 	char buf[64];
@@ -69,31 +69,43 @@ molvideo_startup_splash( void )
 	if( (s=width * height * 3) > 0x20000 )
 		return;
 
-	if( (fd=open_io("pseudo:,bootlogo")) >= 0 ) {
-		p = malloc( s );
-		if( read_io(fd, p, s) != s )
-			printk("bootlogo size error\n");
-		close_io( fd );
+	{
+		ihandle_t ih = open_dev("pseudo:,bootlogo");
+		if (ih) {
+			xt_t read_xt = find_ih_method("read", ih);
+			p = malloc( s );
+			if (p && read_xt) {
+				PUSH(pointer2cell(p));
+				PUSH(s);
+				call_package(read_xt, ih);
+				if ((int)POP() != s)
+					printk("bootlogo size error\n");
+			}
+			close_dev(ih);
 
-		dx = (VIDEO_DICT_VALUE(video.w) - width)/2;
-		dy = (VIDEO_DICT_VALUE(video.h) - height)/3;
+			if (p) {
+				char *orig_p = p;
+				dx = (VIDEO_DICT_VALUE(video.w) - width)/2;
+				dy = (VIDEO_DICT_VALUE(video.h) - height)/3;
 
-		pp = (char*)VIDEO_DICT_VALUE(video.mvirt) + dy * VIDEO_DICT_VALUE(video.rb) + dx * (VIDEO_DICT_VALUE(video.depth) >= 24 ? 4 : 2);
+				pp = (char*)VIDEO_DICT_VALUE(video.mvirt) + dy * VIDEO_DICT_VALUE(video.rb) + dx * (VIDEO_DICT_VALUE(video.depth) >= 24 ? 4 : 2);
 
-		for( y=0 ; y<height; y++, pp += VIDEO_DICT_VALUE(video.rb) ) {
-			if( VIDEO_DICT_VALUE(video.depth) >= 24 ) {
-				unsigned long *d = (unsigned long*)pp;
-				for( x=0; x<width; x++, p+=3, d++ )
-					*d = ((int)p[0] << 16) | ((int)p[1] << 8) | p[2];
-			} else if( VIDEO_DICT_VALUE(video.depth) == 15 ) {
-				unsigned short *d = (unsigned short*)pp;
-				for( x=0; x<width; x++, p+=3, d++ ) {
-					int col = ((int)p[0] << 16) | ((int)p[1] << 8) | p[2];
-					*d = ((col>>9) & 0x7c00) | ((col>>6) & 0x03e0) | ((col>>3) & 0x1f);
+				for( y=0 ; y<height; y++, pp += VIDEO_DICT_VALUE(video.rb) ) {
+					if( VIDEO_DICT_VALUE(video.depth) >= 24 ) {
+						unsigned long *d = (unsigned long*)pp;
+						for( x=0; x<width; x++, p+=3, d++ )
+							*d = ((int)p[0] << 16) | ((int)p[1] << 8) | p[2];
+					} else if( VIDEO_DICT_VALUE(video.depth) == 15 ) {
+						unsigned short *d = (unsigned short*)pp;
+						for( x=0; x<width; x++, p+=3, d++ ) {
+							int col = ((int)p[0] << 16) | ((int)p[1] << 8) | p[2];
+							*d = ((col>>9) & 0x7c00) | ((col>>6) & 0x03e0) | ((col>>3) & 0x1f);
+						}
+					}
 				}
+				free( orig_p );
 			}
 		}
-		free( p );
 	}
 
 	/* No bootlogo support yet on other platforms */

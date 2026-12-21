@@ -16,7 +16,6 @@
   <external-object source="libpackages.a"/>
   <external-object source="libopenbios.a"/>
   <external-object source="libdrivers.a"/>
-  <external-object source="libfs.a"/>
   <external-object source="liblibc.a"/>
  </executable>
 
