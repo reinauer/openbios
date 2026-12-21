@@ -43,6 +43,8 @@ hex
 
 0 value foreground-color
 0 value background-color
+ff value default-fg-color
+0 value default-bg-color
 create color-palette 100 cells allot
 
 2 value font-spacing

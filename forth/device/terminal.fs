@@ -11,194 +11,197 @@
 0 value (escseq)
 10 buffer: (sequence)
 
-: (match-number) ( x y [1|2] [1|2] -- x [z] )
-  2dup = if \ 1 1 | 2 2
-    drop exit
-  then
-  2dup > if
-    2drop drop 1 exit
-  then
-  2drop 0
+\ Convert ANSI/ISO 6429 color index (0..7: K,R,G,Y,B,M,C,W) to
+\ IEEE 1275 16-Color Text Extension index (0..7: K,B,G,C,R,M,Y,W).
+: (ansi>iso) ( ansi-c -- iso-c )
+  dup 1 and 2 lshift
+  over 2 and or
+  swap 4 and 2 rshift or
   ;
 
-: (esc-number) ( maxchar -- ?? ?? num )
-  >r depth >r  ( R: depth maxchar )
-  0 (sequence) 2+ (escseq) 2- ( 0 seq+2 seqlen-2 )
-  \ if numerical, scan until non-numerical
-  0 ?do
-    ( 0 seq+2 )
-    dup i + c@ a
-    digit if
-      ( 0 ptr  n )
-      rot a * + ( ptr val )
-      swap 
-    else
-      ( 0 ptr asc )
-      ascii ; = if
-        0 swap
+0 value (esc-cnt)
+
+\ Parse optional semicolon-separated decimal CSI parameters.
+\ Leaves ( [p1 [p2 ...]] count ) and resets (escseq) to 0.
+: (esc-params) ( -- ... count )
+  0 to (esc-cnt)
+  (escseq) 3 - dup 0> if
+    (sequence) 2+ swap
+    0 -rot
+    1 to (esc-cnt)
+    bounds ?do
+      i c@ dup ascii ; = if
+        drop 0
+        (esc-cnt) 1+ to (esc-cnt)
       else
-        drop leave
+        d# 10 digit if
+          swap d# 10 * +
+        else
+          drop
+        then
+      then
+    loop
+  else
+    drop
+  then
+  0 to (escseq)
+  (esc-cnt)
+  ;
+
+\ Parse single CSI parameter defaulting to 1 (and clamped >= 1).
+: (esc-num1) ( -- n )
+  (esc-params) dup 0= if
+    drop 1 exit
+  then
+  begin dup 1 > while
+    nip 1-
+  repeat
+  drop 1 max
+  ;
+
+: (sgr-apply) ( attr -- )
+  case
+    0 of
+      false to inverse?
+      default-fg-color to foreground-color
+      default-bg-color to background-color
+    endof
+    7 of
+      true to inverse?
+    endof
+    d# 27 of
+      false to inverse?
+    endof
+    dup d# 30 d# 37 between if
+      dup d# 30 - (ansi>iso) to foreground-color
+    else
+      dup d# 40 d# 47 between if
+        dup d# 40 - (ansi>iso) to background-color
       then
     then
-    
-  loop
-  depth r> - r>
-  0 to (escseq)
-  (match-number) 
+  endcase
   ;
-  
+
 : (match-seq)
   (escseq) 1- (sequence) + c@  \ get last character in sequence
-  \ dup draw-character
+  \ Ignore intermediate/parameter bytes (0x20..0x3f) until final byte arrives
+  dup 40 7e between 0= if drop exit then
   case
     ascii A of \ CUU - cursor up
-      1 (esc-number) 
-      0> if 
-        1 max
-      else 
-        1
-      then
-      negate line# + 
-      0 max to line#
+      (esc-num1) negate line# + 0 max to line#
     endof
     ascii B of \ CUD - cursor down
-      1 (esc-number) 
-      0> if 
-        1 max
-	line# + 
-        #lines 1- min to line#
-      then
+      (esc-num1) line# + #lines 1- min to line#
     endof
     ascii C of \ CUF - cursor forward
-      1 (esc-number) 
-      0> if 
-        1 max
-	column# + 
-        #columns 1- min to column#
-      then
+      (esc-num1) column# + #columns 1- min to column#
     endof
     ascii D of \ CUB - cursor backward
-      1 (esc-number) 
-      0> if 
-        1 max
-	negate column# + 
-	0 max to column#
-      then
+      (esc-num1) negate column# + 0 max to column#
     endof
-    ascii E of \ Cursor next line (CNL) 
-      \ FIXME - check agains ANSI3.64
-      1 (esc-number) 
-      0> if 
-        1 max
-	line# + 
-        #lines 1- min to line#
-      then
+    ascii E of \ CNL - cursor next line
+      (esc-num1) line# + #lines 1- min to line#
       0 to column#
     endof
-    ascii f of
-      2 (esc-number) 
+    ascii f of \ HVP - horizontal and vertical position
+      (esc-params)
       case
-        2 of
-          1- #columns 1- min to column#
-          1- #lines 1- min to line#
+        0 of
+          0 to line#
+          0 to column#
         endof
         1 of
+          1- 0 max #lines 1- min to line#
           0 to column#
-          1- #lines 1- min to line#
         endof
-        0 of
-          0 to column#
-          0 to line#
-          drop
+        2 of
+          1- 0 max #columns 1- min to column#
+          1- 0 max #lines 1- min to line#
         endof
+        dup 0 ?do nip loop
       endcase
     endof
-    ascii H of
-      2 (esc-number)
+    ascii H of \ CUP - cursor position
+      (esc-params)
       case
-        2 of
-          1- #columns 1- min to column#
-          1- #lines 1- min to line#
+        0 of
+          0 to line#
+          0 to column#
         endof
         1 of
+          1- 0 max #lines 1- min to line#
           0 to column#
-          1- #lines 1- min to line#
         endof
-        0 of
-          0 to column#
-          0 to line#
-          drop
+        2 of
+          1- 0 max #columns 1- min to column#
+          1- 0 max #lines 1- min to line#
         endof
+        dup 0 ?do nip loop
       endcase
     endof
-    ascii J of
-      0 to (escseq)
-      #columns column# - delete-characters
-      #lines line# - delete-lines
-    endof
-    ascii K of
-      0 to (escseq)
-      #columns column# - delete-characters
-    endof
-    ascii L of
-      1 (esc-number) 
-      0> if
-        1 max
-        insert-lines
+    ascii J of \ ED - erase in display
+      (esc-params)
+      dup 0= if
+        drop 0
+      else
+        begin dup 1 > while nip 1- repeat drop
       then
-    endof
-    ascii M of
-      1 (esc-number) 
-      1 = if
-        1 max
-        delete-lines
-      then
-    endof
-    ascii @ of
-      1 (esc-number) 
-      1 = if
-        1 max
-        insert-characters 
-      then
-    endof
-    ascii P of
-      1 (esc-number) 
-      1 = if
-	1 max
-        delete-characters
-      then
-    endof
-    ascii m of
-      1 (esc-number)
-      1 = if
-        7 = if 
-          true to inverse?
-        else
-          false to inverse?
+      2 = if
+        erase-screen
+      else
+        #columns column# - delete-characters
+        line# 1+ #lines < if
+          line# dup 1+ to line#
+          #lines line# - delete-lines
+          to line#
         then
+      then
+    endof
+    ascii K of \ EL - erase in line
+      (esc-params) 0 ?do drop loop
+      #columns column# - delete-characters
+    endof
+    ascii L of \ IL - insert lines
+      (esc-num1) insert-lines
+    endof
+    ascii M of \ DL - delete lines
+      (esc-num1) delete-lines
+    endof
+    ascii @ of \ ICH - insert characters
+      (esc-num1) insert-characters
+    endof
+    ascii P of \ DCH - delete characters
+      (esc-num1) delete-characters
+    endof
+    ascii m of \ SGR - select graphic rendition (apply left-to-right)
+      (esc-params) dup 0= if
+        drop 0 (sgr-apply)
+      else
+        dup 0 ?do dup i - roll (sgr-apply) loop drop
       then
     endof
     ascii p of \ normal text colors
       0 to (escseq)
       inverse-screen? if
         false to inverse-screen?
-	inverse? 0= to inverse?
-	invert-screen
+        inverse? 0= to inverse?
+        invert-screen
       then
     endof
     ascii q of \ inverse text colors
       0 to (escseq)
       inverse-screen? not if
         true to inverse-screen?
-	inverse? 0= to inverse?
-	invert-screen
+        inverse? 0= to inverse?
+        invert-screen
       then
     endof
-    ascii s of
-      \ Resets the display device associated with the terminal emulator.
+    ascii s of \ reset display
       0 to (escseq)
       reset-screen
     endof
+    \ Unrecognized final byte: reset sequence parser
+    0 to (escseq)
   endcase
   ;
 
