@@ -21,6 +21,7 @@
 #include "openbios.h"
 #include "relocate.h"
 #include "boot.h"
+#include "../../drivers/timer.h"
 
 void collect_sys_info(struct sys_info *info);
 
@@ -52,6 +53,14 @@ static void init_memory(void)
 
 extern void x86_arch_peek(void);
 extern void x86_arch_poke(void);
+
+#ifdef CONFIG_DRIVER_IDE
+static void
+x86_get_msecs(void)
+{
+	PUSH((ucell)currticks());
+}
+#endif
 
 static void
 arch_init( void )
@@ -92,6 +101,11 @@ arch_init( void )
 	bind_func("(x86-poke)", x86_arch_poke);
 	feval("['] (x86-peek) to (arch-peek) ['] (x86-poke) to (arch-poke)");
 	feval("['] (arch-peek-dispatch) to (peek) ['] (arch-poke-dispatch) to (poke)");
+
+#ifdef CONFIG_DRIVER_IDE
+	bind_func("(x86-get-msecs)", x86_get_msecs);
+	feval("['] (x86-get-msecs) to (get-msecs)");
+#endif
 }
 
 extern struct _console_ops arch_console_ops;

@@ -19,6 +19,8 @@
 #include <sys/stat.h>
 #include <stdarg.h>
 #include <setjmp.h>
+#include <time.h>
+#include <sys/time.h>
 
 #ifdef __GLIBC__
 #define _GNU_SOURCE
@@ -478,6 +480,34 @@ unix_arch_poke(void)
 }
 
 static void
+unix_get_msecs(void)
+{
+	static unsigned long long start_ms = 0;
+	static int initialized = 0;
+	unsigned long long now_ms;
+#ifdef CLOCK_MONOTONIC
+	struct timespec ts;
+
+	if (clock_gettime(CLOCK_MONOTONIC, &ts) == 0) {
+		now_ms = (unsigned long long)ts.tv_sec * 1000ULL +
+			(unsigned long long)(ts.tv_nsec / 1000000L);
+	} else
+#endif
+	{
+		struct timeval tv;
+		gettimeofday(&tv, NULL);
+		now_ms = (unsigned long long)tv.tv_sec * 1000ULL +
+			(unsigned long long)(tv.tv_usec / 1000);
+	}
+
+	if (!initialized) {
+		start_ms = now_ms;
+		initialized = 1;
+	}
+	PUSH((ucell)(now_ms - start_ms));
+}
+
+static void
 arch_init( void )
 {
 	openbios_init();
@@ -490,6 +520,8 @@ arch_init( void )
 	bind_func("(unix-poke)", unix_arch_poke);
 	feval("['] (unix-peek) to (arch-peek) ['] (unix-poke) to (arch-poke)");
 	feval("['] (arch-peek-dispatch) to (peek) ['] (arch-poke-dispatch) to (poke)");
+	bind_func("(unix-get-msecs)", unix_get_msecs);
+	feval("['] (unix-get-msecs) to (get-msecs)");
         bind_func("platform-boot", boot);
 }
 

@@ -26,6 +26,7 @@ extern char		of_rtas_start[], of_rtas_end[];
 
 /* methods.c */
 extern void		node_methods_init( const char *cpuname );
+extern unsigned long long ppc_get_msecs( void );
 
 /* main.c */
 extern void 		boot( void );

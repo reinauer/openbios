@@ -141,30 +141,104 @@ defer rl!    ( quad qaddr -- )
 \ Pointer to OBP tick value updated by timer interrupt
 variable obp-ticks
 
-\ Dummy implementation for platforms without a timer interrupt
-0 value dummy-msecs
+defer (get-msecs)
+:noname
+  obp-ticks @
+; to (get-msecs)
 
 : get-msecs    ( -- n )
-  \ If obp-ticks pointer is set, use it. Otherwise fall back to
-  \ dummy implementation
-  obp-ticks @ 0<> if
-    obp-ticks @
-  else
-    dummy-msecs dup 1+ to dummy-msecs
-  then
+  (get-msecs)
+  ;
+
+8 constant #alarm-slots
+\ Each slot: 3 cells [ xt, interval-ms, next-fire-ms ]
+create alarm-table #alarm-slots 3 * cells allot
+alarm-table #alarm-slots 3 * cells erase
+0 value (in-poll-alarms?)
+0 value (poll-now)
+
+: (poll-alarms)    ( -- )
+  (in-poll-alarms?) if exit then
+  true to (in-poll-alarms?)
+  get-msecs to (poll-now)
+  #alarm-slots 0 do
+    alarm-table i 3 * cells +
+    dup @ ?dup if
+      ( slot xt )
+      over cell+ @ ( slot xt interval )
+      2 pick 2 cells + @ ( slot xt interval next-fire )
+      (poll-now) swap - 0>= if
+        ( slot xt interval )
+        (poll-now) + ( slot xt new-next )
+        rot 2 cells + ! ( xt )
+        catch ?dup if
+          false to (in-poll-alarms?)
+          throw
+        then
+      else
+        3drop
+      then
+    else
+      drop
+    then
+  loop
+  false to (in-poll-alarms?)
   ;
 
 : ms    ( n -- )
-  get-msecs +
-  begin dup get-msecs < until
-  drop
-  ;
-  
-: alarm    ( xt n -- )
+  dup 0<= if drop exit then
+  get-msecs
+  begin
+    (poll-alarms)
+    get-msecs over - 2 pick u<
+  while
+  repeat
   2drop
   ;
-  
+
+: alarm    ( xt n -- )
+  over 0= if 2drop exit then
+  dup 0< if 2drop exit then
+  dup 0= if
+    drop
+    #alarm-slots 0 do
+      alarm-table i 3 * cells +
+      dup @ 2 pick = if
+        0 over !
+        0 over cell+ !
+        0 swap 2 cells + !
+        drop unloop exit
+      then
+      drop
+    loop
+    drop exit
+  then
+  \ n > 0: update existing slot if xt is already registered
+  #alarm-slots 0 do
+    alarm-table i 3 * cells +
+    dup @ 3 pick = if
+      over over cell+ !
+      get-msecs rot + swap 2 cells + !
+      drop unloop exit
+    then
+    drop
+  loop
+  \ Otherwise allocate first free slot
+  #alarm-slots 0 do
+    alarm-table i 3 * cells +
+    dup @ 0= if
+      2 pick over !
+      over over cell+ !
+      get-msecs rot + swap 2 cells + !
+      drop unloop exit
+    then
+    drop
+  loop
+  2drop
+  ;
+
 : user-abort    ( ... -- )  ( R: ... -- )
+  (poll-alarms)
   ;
 
 

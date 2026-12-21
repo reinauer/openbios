@@ -129,11 +129,14 @@ ciface_quiesce( unsigned long args[], unsigned long ret[] )
 /* From drivers/timer.c */
 extern unsigned long timer_freq;
 
-static void
-ciface_milliseconds( unsigned long args[], unsigned long ret[] )
+unsigned long long
+ppc_get_msecs( void )
 {
 	unsigned long tbu, tbl, temp;
-	unsigned long long ticks, msecs;
+	unsigned long long ticks;
+
+	if (!timer_freq)
+		return 0;
 
 	asm volatile(
 		"1:\n"
@@ -146,9 +149,15 @@ ciface_milliseconds( unsigned long args[], unsigned long ret[] )
 		:
 		: "cc");
 
-	ticks = (((unsigned long long)tbu) << 32) | (unsigned long long)tbl;
-	msecs = (1000 * ticks) / timer_freq;
-	PUSH( msecs );
+	ticks = (((unsigned long long)(uint32_t)tbu) << 32) |
+		(unsigned long long)(uint32_t)tbl;
+	return (1000ULL * ticks) / timer_freq;
+}
+
+static void
+ciface_milliseconds( unsigned long args[], unsigned long ret[] )
+{
+	PUSH( (ucell)ppc_get_msecs() );
 }
 
 

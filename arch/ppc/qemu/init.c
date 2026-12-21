@@ -854,6 +854,12 @@ static void adler32(void)
 
 /* ( size -- virt ) */
 static void
+ppc_forth_get_msecs(void)
+{
+    PUSH((ucell)ppc_get_msecs());
+}
+
+static void
 dma_alloc(void)
 {
     ucell size = POP();
@@ -928,6 +934,9 @@ arch_of_init(void)
     bind_func("(ppc-poke)", ppc_arch_poke);
     feval("['] (ppc-peek) to (arch-peek) ['] (ppc-poke) to (arch-poke)");
     feval("['] (arch-peek-dispatch) to (peek) ['] (arch-poke-dispatch) to (poke)");
+
+    bind_func("(ppc-get-msecs)", ppc_forth_get_msecs);
+    feval("['] (ppc-get-msecs) to (get-msecs)");
 
 #ifdef CONFIG_DRIVER_PCI
     push_str("/");

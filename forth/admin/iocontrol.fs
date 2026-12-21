@@ -91,18 +91,27 @@ variable stdin
 
 \ key?, key and emit implementation
 variable io-char
+-1 io-char !
 variable io-out-char
 
 : io-key? ( -- available? )
+  (poll-alarms)
   io-char @ -1 <> if true exit then
+  stdin @ 0= if false exit then
+  0 io-char !
   io-char 1 " read" stdin @ $call-method
-  1 =
+  1 = if
+    true
+  else
+    -1 io-char !
+    false
+  then
 ;
 
 : io-key ( -- key )
   \ poll for key
   begin io-key? until
-  io-char c@ -1 to io-char
+  io-char c@ -1 io-char !
 ;
 
 : io-emit ( char -- )
@@ -157,7 +166,7 @@ variable CONSOLE-OUT-list
   then
 
   stdin @ if
-    -1 to io-char
+    -1 io-char !
     ['] io-key? to key?
     ['] io-key to key  
   then

@@ -26,6 +26,7 @@
 #include "arch/common/fw_cfg.h"
 #include "arch/sparc64/ofmem_sparc64.h"
 #include "spitfire.h"
+#include "pstate.h"
 #include "libc/vsprintf.h"
 
 #define UUID_FMT "%02x%02x%02x%02x-%02x%02x-%02x%02x-%02x%02x-%02x%02x%02x%02x%02x%02x"
@@ -810,6 +811,27 @@ extern void sparc64_arch_peek(void);
 extern void sparc64_arch_poke(void);
 
 static void
+sparc64_get_msecs(void)
+{
+    uint64_t pstate, pil, tick, ticks_ms, obp_ms = 0;
+
+    asm volatile("rdpr %%pstate, %0" : "=r"(pstate));
+    asm volatile("rdpr %%pil, %0" : "=r"(pil));
+    asm volatile("rd %%tick, %0" : "=r"(tick));
+    tick &= 0x7fffffffffffffffULL;
+    ticks_ms = (tick * 1000ULL) / 100000000ULL;
+
+    if (obp_ticks_pointer)
+        obp_ms = *obp_ticks_pointer;
+
+    if (obp_ms != 0 && (pstate & PSTATE_IE) && pil < 14) {
+        PUSH((ucell)(obp_ms > ticks_ms ? obp_ms : ticks_ms));
+    } else {
+        PUSH((ucell)ticks_ms);
+    }
+}
+
+static void
 arch_init( void )
 {
 	openbios_init();
@@ -839,6 +861,8 @@ arch_init( void )
         /* Point to the Forth obp-ticks variable */
         fword("obp-ticks");
         obp_ticks_pointer = cell2pointer(POP());
+        bind_func("(sparc64-get-msecs)", sparc64_get_msecs);
+        feval("['] (sparc64-get-msecs) to (get-msecs)");
 
         /* Bind to space?@ functions */
         bind_func("spacec@", spacec_read);

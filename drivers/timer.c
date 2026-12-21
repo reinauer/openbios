@@ -18,7 +18,12 @@
 
 void setup_timers(void)
 {
-	/* nothing to do */
+	/* Initialize PIT timer 2 in mode 0 with max count */
+	outb((inb(PPC_PORTB) & ~PPCB_SPKR) | PPCB_T2GATE, PPC_PORTB);
+	outb(TIMER2_SEL | WORD_ACCESS | MODE0 | BINARY_COUNT,
+	     TIMER_MODE_PORT);
+	outb(0, TIMER2_PORT);
+	outb(0, TIMER2_PORT);
 }
 
 static void load_timer2(unsigned int ticks)
@@ -39,7 +44,7 @@ void udelay(unsigned int usecs)
 
 unsigned long currticks(void)
 {
-	static unsigned long totticks = 0UL;	/* High resolution */
+	static unsigned long long totticks = 0ULL;	/* High resolution */
 	unsigned long ticks = 0;
 	unsigned char portb = inb(PPC_PORTB);
 
@@ -65,7 +70,7 @@ unsigned long currticks(void)
 		/* Set up the timer gate, turn off the speaker */
 		outb((portb & ~PPCB_SPKR) | PPCB_T2GATE, PPC_PORTB);
 	}
-	return totticks / TICKS_PER_MS;
+	return (unsigned long)(totticks / TICKS_PER_MS);
 }
 #endif
 
@@ -73,7 +78,12 @@ unsigned long currticks(void)
 
 void setup_timers(void)
 {
-	/* nothing to do */
+	/* Initialize PIT timer 2 in mode 0 with max count */
+	outb((inb(PPC_PORTB) & ~PPCB_SPKR) | PPCB_T2GATE, PPC_PORTB);
+	outb(TIMER2_SEL | WORD_ACCESS | MODE0 | BINARY_COUNT,
+	     TIMER_MODE_PORT);
+	outb(0, TIMER2_PORT);
+	outb(0, TIMER2_PORT);
 }
 
 /*
