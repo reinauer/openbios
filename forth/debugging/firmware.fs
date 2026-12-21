@@ -30,10 +30,47 @@
 : .calls    ( xt -- )
   ;
   
+: (substr-at?) ( addr1 addr2 len -- match? )
+  0 ?do
+    over i + c@ upc
+    over i + c@ upc <> if
+      2drop false unloop exit
+    then
+  loop
+  2drop true
+  ;
+
+: substr? ( str1 len1 sub len2 -- flag )
+  dup 0= if 2drop 2drop true exit then
+  2 pick over < if 2drop 2drop false exit then
+  2swap
+  2 pick - 1+ 0 ?do
+    dup i + 3 pick 3 pick (substr-at?) if
+      3drop true unloop exit
+    then
+  loop
+  3drop false
+  ;
+
 : $sift    ( text-addr text-len -- )
+  cr
+  last
+  begin @ ?dup while
+    dup lfa2name dup if
+      2dup 6 pick 6 pick substr? if
+        type space
+      else
+        2drop
+      then
+    else
+      2drop
+    then
+  repeat
+  2drop cr
   ;
   
 : sifting    ( "text< >" -- )
+  parse-word $sift
   ;
 
 \ : words    ( -- )

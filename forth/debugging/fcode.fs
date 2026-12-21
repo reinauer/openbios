@@ -5,10 +5,16 @@
 \ corresponding to FCode functions.
 
 : headerless    ( -- )
+  private
   ;
 
 : headers    ( -- )
+  private
   ;
 
 : apply    ( ... "method-name< >device-specifier< >" -- ??? )
+  parse-word
+  parse-word
+  2swap
+  execute-device-method 0= abort" apply failed"
   ;

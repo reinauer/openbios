@@ -255,7 +255,7 @@ external
 : release ( size virt -- )
   swap
   ciface-ph " cif-release" rot find-method
-  if execute else 2drop -1 then
+  if execute else 2drop then
 ;
 
 \ -------------------------------------------------------------
@@ -263,11 +263,11 @@ external
 \ -------------------------------------------------------------
 
 : boot ( bootspec -- )
-  ." BOOT"
+  dup cstrlen (find-bootdevice) $load go
 ;
 
 : enter ( -- )
-  ." ENTER"
+  outer-interpreter
 ;
 
 \ exit ( -- ) is defined later (clashes with builtin exit)

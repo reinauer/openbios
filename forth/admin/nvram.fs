@@ -195,8 +195,20 @@ constant config-info.size
 ;
   
 : printenv    ( "{param-name}<eol>" -- )
-  \ XXX temporary implementation
-  linefeed parse 2drop
+  parse-word dup if
+    " /options" find-dev if
+      2 pick 2 pick rot get-package-property 0= if
+        2swap type ."  = "
+        dup if 1- then type cr
+      else
+        type ." : no such parameter." cr
+      then
+    else
+      2drop
+    then
+    exit
+  then
+  2drop
 
   active-package
   s" /options" find-device

@@ -12,20 +12,89 @@
 
 \ 7.4.11.1 Device alias
 
+: (.alias) ( name-str name-len data len -- )
+  2over s" name" strcmp 0= if
+    2drop 2drop exit
+  then
+  2swap dup >r type
+  d# 20 r> - 1 max spaces
+  dup if 1- then type cr
+;
+
+: (.aliases) ( -- )
+  " /aliases" find-dev 0= if exit then
+  >r 0 0
+  begin r@ next-property while
+    2dup 2dup r@ get-package-property 0= if
+      (.alias)
+    else
+      2drop
+    then
+  repeat
+  r> drop
+;
+
+: $devalias ( name-str name-len dev-str dev-len -- )
+  " /aliases" find-dev 0= if
+    2drop 2drop exit
+  then
+  >r
+  encode-string 2swap r> (property)
+;
+
 : devalias    ( "{alias-name}< >{device-specifier}<cr>" -- )
-  ;
-  
-: nvalias    ( "alias-name< >device-specifier<cr>" -- )
-  ;
-  
+  parse-word dup 0= if
+    2drop cr (.aliases) exit
+  then
+  linefeed parse
+  begin dup 0> if over c@ bl = else false then while
+    1 /string
+  repeat
+  dup 0= if
+    2drop
+    " /aliases" find-dev if
+      2 pick 2 pick rot get-package-property 0= if
+        (.alias)
+      else
+        type ." : no such alias" cr
+      then
+    else
+      2drop
+    then
+  else
+    $devalias
+  then
+;
+
 : $nvalias    ( name-str name-len dev-str dev-len -- )
-  ;
+  $devalias
+;
+
+: nvalias    ( "alias-name< >device-specifier<cr>" -- )
+  parse-word dup 0= abort" Missing alias name."
+  linefeed parse
+  begin dup 0> if over c@ bl = else false then while
+    1 /string
+  repeat
+  dup 0= abort" Missing device specifier."
+  $nvalias
+;
+
+: $nvunalias    ( name-str name-len -- )
+  " /aliases" find-dev if
+    (delete-property)
+  else
+    2drop
+  then
+;
 
 : nvunalias    ( "alias-name< >" -- )
-  ;
-  
-: $nvunalias    ( name-str name-len -- )
-  ;
+  parse-word dup if
+    $nvunalias
+  else
+    2drop
+  then
+;
 
 
 \ 7.4.11.2 Device tree browsing
