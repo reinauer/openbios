@@ -16,7 +16,16 @@
 
 #include "config.h"
 #include "kernel/kernel.h"
+#include "libopenbios/bindings.h"
 #include "packages.h"
+
+static void
+init_fcode_package(const char *name)
+{
+	feval("active-package \" /packages\" find-device new-device");
+	push_str(name);
+	feval("eval-fcode-module finish-device active-package!");
+}
 
 void
 modules_init( void )
@@ -25,7 +34,7 @@ modules_init( void )
 	cmdline_init();
 #endif
 #ifdef CONFIG_DEBLOCKER
-	deblocker_init();
+	init_fcode_package("deblocker");
 #endif
 #ifdef CONFIG_DISK_LABEL
 	disklabel_init();

@@ -1,8 +1,4 @@
 
-config PKG_DEBLOCKER
-	bool "Deblocker"
-	default y
-
 config PKG_DISKLABEL
 	bool "Disk Label"
 	default y
