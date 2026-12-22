@@ -1,0 +1,721 @@
+\ tag: USB 2.0 Hub Class (0x09) driver
+\
+\ Shared FCode driver for external and compound USB hubs (class 0x09).
+\ Reads parent-supplied USB properties, forwards control / bulk / interrupt
+\ transfers and address allocation to the upstream USB host or hub,
+\ powers and resets downstream ports, enumerates attached devices, and
+\ spawns child nodes for nested hubs (usbhub), mass storage (usbmsc),
+\ and boot-protocol HID keyboards (usbhid).
+\
+\ Copyright (C) 2026 Stefan Reinauer
+\
+\ See the file "COPYING" for further information about
+\ the copyright and warranty status of this work.
+
+fcode-version3
+
+headers
+
+\ -------------------------------------------------------------------------
+\ USB 2.0 Standard & Hub Class (0x09) constants
+\ -------------------------------------------------------------------------
+
+\ Standard device requests
+h# 01 constant usb-req-clear-feature
+h# 03 constant usb-req-set-feature
+h# 05 constant usb-req-set-address
+h# 06 constant usb-req-get-descriptor
+h# 09 constant usb-req-set-configuration
+
+\ Descriptor types
+h# 01 constant usb-desc-device
+h# 02 constant usb-desc-config
+h# 29 constant usb-desc-hub
+
+\ USB speeds
+0 constant usb-speed-full
+1 constant usb-speed-low
+2 constant usb-speed-high
+
+\ USB device / interface classes
+h# 03 constant usb-class-hid
+1     constant usb-hid-sub-boot
+1     constant usb-hid-proto-kbd
+h# 08 constant usb-class-msc
+h# 06 constant usb-msc-sub-scsi
+h# 50 constant usb-msc-proto-bot
+h# 09 constant usb-class-hub
+
+\ Hub port status bits (USB 2.0 Table 11-21)
+h# 0001 constant hub-port-conn
+h# 0002 constant hub-port-enable
+h# 0010 constant hub-port-reset
+h# 0100 constant hub-port-power
+h# 0200 constant hub-port-low-spd
+h# 0400 constant hub-port-high-spd
+
+\ Hub port feature selectors (USB 2.0 Table 11-17)
+d# 4  constant hub-feat-port-reset
+d# 8  constant hub-feat-port-power
+d# 16 constant hub-feat-c-port-conn
+d# 20 constant hub-feat-c-port-reset
+
+d# 15 constant hub-max-ports
+
+headerless
+
+\ -------------------------------------------------------------------------
+\ Dictionary lookups & endianness helpers
+\ -------------------------------------------------------------------------
+
+: (find-xt) ( str len -- xt | 0 )
+  $find if exit then 2drop 0
+;
+
+" active-package"     (find-xt) value active-pkg-xt
+" $eval-fcode-module" (find-xt) value eval-mod-xt
+" parent"             (find-xt) value parent-xt
+
+: buf-le-w@ ( addr -- u16 )
+  dup c@ swap 1+ c@ bwjoin
+;
+
+: buf-le-w! ( u16 addr -- )
+  swap wbsplit
+  2 pick 1+ c!
+  swap c!
+;
+
+: run-fcode-module ( str len -- found? )
+  eval-mod-xt ?dup if execute else 2drop false then
+;
+
+\ -------------------------------------------------------------------------
+\ Property & parent-call helpers
+\ -------------------------------------------------------------------------
+
+: cur-phandle ( -- ph | 0 )
+  my-self ?dup if
+    ihandle>phandle exit
+  then
+  active-pkg-xt ?dup if execute else 0 then
+;
+
+: has-prop? ( str len -- flag )
+  cur-phandle ?dup 0= if 2drop false exit then
+  get-package-property if false else 2drop true then
+;
+
+: prop-int? ( str len -- val true | false )
+  cur-phandle ?dup 0= if 2drop false exit then
+  get-package-property if false exit then
+  dup 4 >= if
+    decode-int nip nip true
+  else
+    2drop false
+  then
+;
+
+0 value hub-parent-ph
+
+: up-method? ( str len -- xt true | false )
+  my-self 0<> my-parent 0<> and if
+    my-parent ihandle>phandle find-method exit
+  then
+  hub-parent-ph ?dup if
+    find-method exit
+  then
+  2drop false
+;
+
+: call-up ( ... xt -- ... )
+  my-self 0<> my-parent 0<> and if
+    my-parent call-package
+  else
+    execute
+  then
+;
+
+\ -------------------------------------------------------------------------
+\ Per-instance hub state
+\ -------------------------------------------------------------------------
+
+0 instance value hub-addr
+0 instance value hub-speed
+8 instance value hub-mps
+0 instance value hub-up-addr             \ upstream HS hub address (if any)
+0 instance value hub-up-port             \ upstream HS hub port
+0 instance value hub-nports
+d# 50 instance value hub-pwron-ms
+d# 64 value hub-fallback-addr            \ used only if parent lacks alloc-usb-addr
+
+\ Scratch state for requests and enumeration
+0 instance value hd-buf
+0 instance value hc-req
+0 instance value hc-dbuf
+0 instance value hc-dlen
+0 instance value hc-dir
+0 instance value hc-adr
+0 instance value hc-spd
+0 instance value hc-mps
+
+0 instance value gd-adr
+0 instance value gd-spd
+0 instance value gd-mps
+0 instance value gd-wval
+0 instance value gd-len
+0 instance value gd-buf
+
+0 instance value en-adr
+0 instance value en-spd
+0 instance value en-mps
+0 instance value en-cfgv
+0 instance value en-dev-class
+0 instance value en-dev-sub
+0 instance value en-dev-proto
+0 instance value en-class
+0 instance value en-sub
+0 instance value en-proto
+0 instance value en-intf
+0 instance value en-intr-ep
+8 instance value en-intr-mps
+d# 10 instance value en-intr-iv
+0 instance value en-bulkin-ep
+d# 64 instance value en-bulkin-mps
+0 instance value en-bulkout-ep
+d# 64 instance value en-bulkout-mps
+
+0 instance value pc-ptr
+0 instance value pc-end
+0 instance value en-buf
+0 instance value en-clen
+0 instance value en-port
+0 instance value en-eff-hub
+0 instance value en-eff-port
+
+\ -------------------------------------------------------------------------
+\ Parent USB transport & control request helpers
+\ -------------------------------------------------------------------------
+
+: up-control-xfer ( addr speed mps dir reqbuf reqlen databuf datalen -- fail? )
+  " control-transfer" up-method? if
+    call-up
+  else
+    3drop 3drop 2drop 1
+  then
+;
+
+: hub-ctrl-req ( addr speed mps dir bmreq breq wval widx databuf datalen -- ok? )
+  to hc-dlen to hc-dbuf
+  8 alloc-mem to hc-req
+  hc-req 8 0 fill
+  hc-req 4 + buf-le-w!                 \ wIndex
+  hc-req 2+ buf-le-w!                  \ wValue
+  hc-req 1+ c!                         \ bRequest
+  hc-req c!                            \ bmRequestType
+  to hc-dir to hc-mps to hc-spd to hc-adr
+  hc-adr hc-spd hc-mps hc-dir hc-req 8 hc-dbuf hc-dlen
+  up-control-xfer 0=
+  hc-req 8 free-mem
+;
+
+0 instance value ps-port
+0 instance value ps-buf
+
+: hub-get-port-status ( port -- wPortStatus wPortChange ok? )
+  to ps-port
+  4 alloc-mem to ps-buf
+  ps-buf 4 0 fill
+  hub-addr hub-speed hub-mps 1
+  h# a3 0 0 ps-port ps-buf 4 hub-ctrl-req
+  ps-buf buf-le-w@
+  ps-buf 2+ buf-le-w@
+  rot
+  ps-buf 4 free-mem
+;
+
+: hub-set-port-feature ( feat port -- ok? )
+  >r >r
+  hub-addr hub-speed hub-mps 0
+  h# 23 usb-req-set-feature r> r> 0 0 hub-ctrl-req
+;
+
+: hub-clear-port-feature ( feat port -- ok? )
+  >r >r
+  hub-addr hub-speed hub-mps 0
+  h# 23 usb-req-clear-feature r> r> 0 0 hub-ctrl-req
+;
+
+\ -------------------------------------------------------------------------
+\ Device enumeration & descriptor parsing
+\ -------------------------------------------------------------------------
+
+: hub-alloc-addr ( -- adr | -1 )
+  " alloc-usb-addr" up-method? if
+    call-up
+  else
+    hub-fallback-addr dup d# 127 > if
+      drop -1
+    else
+      dup 1+ to hub-fallback-addr
+    then
+  then
+;
+
+: usb-set-address ( adr speed -- ok? )
+  to gd-spd to gd-adr
+  d# 50 ms
+  0 gd-spd
+  gd-spd usb-speed-high = if d# 64 else 8 then
+  0 h# 00 usb-req-set-address gd-adr 0 0 0
+  hub-ctrl-req
+  d# 50 ms
+;
+
+: usb-get-descriptor ( adr speed mps dtype dlen buf -- ok? )
+  to gd-buf to gd-len 8 lshift to gd-wval
+  to gd-mps to gd-spd to gd-adr
+  gd-adr gd-spd gd-mps 1
+  h# 80 usb-req-get-descriptor gd-wval 0 gd-buf gd-len
+  hub-ctrl-req
+;
+
+: usb-set-configuration ( adr speed mps cfgval -- ok? )
+  to gd-wval to gd-mps to gd-spd to gd-adr
+  gd-adr gd-spd gd-mps 0
+  h# 00 usb-req-set-configuration gd-wval 0 0 0
+  hub-ctrl-req
+;
+
+: parse-usb-config ( cfg-buf cfg-len -- )
+  over + to pc-end
+  dup c@ + to pc-ptr
+  0 to en-class
+  0 to en-sub
+  0 to en-proto
+  0 to en-intf
+  0 to en-intr-ep
+  8 to en-intr-mps
+  d# 10 to en-intr-iv
+  0 to en-bulkin-ep
+  d# 64 to en-bulkin-mps
+  0 to en-bulkout-ep
+  d# 64 to en-bulkout-mps
+
+  begin pc-ptr pc-end u< while
+    pc-ptr c@ dup 2 < if drop exit then
+    pc-ptr 1+ c@ case
+      4 of                             \ Interface descriptor
+        \ Record first usable interface (or MSC/HID/Hub match)
+        en-class 0= if
+          pc-ptr 2+ c@ to en-intf
+          pc-ptr 5 + c@ to en-class
+          pc-ptr 6 + c@ to en-sub
+          pc-ptr 7 + c@ to en-proto
+        then
+      endof
+      5 of                             \ Endpoint descriptor
+        pc-ptr 3 + c@ h# 03 and
+        case
+          2 of                         \ Bulk endpoint
+            pc-ptr 2+ c@ dup h# 80 and if
+              h# 0f and to en-bulkin-ep
+              pc-ptr 4 + buf-le-w@ h# 07ff and to en-bulkin-mps
+            else
+              h# 0f and to en-bulkout-ep
+              pc-ptr 4 + buf-le-w@ h# 07ff and to en-bulkout-mps
+            then
+          endof
+          3 of                         \ Interrupt endpoint
+            pc-ptr 2+ c@ dup h# 80 and if
+              h# 0f and to en-intr-ep
+              pc-ptr 4 + buf-le-w@ h# 07ff and to en-intr-mps
+              pc-ptr 6 + c@ dup 0= if drop d# 10 then to en-intr-iv
+            else
+              drop
+            then
+          endof
+        endcase
+      endof
+    endcase
+    pc-ptr + to pc-ptr
+  repeat
+;
+
+: set-common-child-props ( -- )
+  en-port     encode-int " reg"             property
+  en-adr      encode-int " assigned-address" property
+  en-adr      encode-int " usb-addr"        property
+  en-spd      encode-int " usb-speed"       property
+  en-mps      encode-int " max-packet-size" property
+  en-eff-hub  encode-int " hub-address"     property
+  en-eff-port encode-int " hub-port"        property
+;
+
+: up-register-hub-port ( adr hub-addr hub-port -- )
+  " register-hub-port" up-method? if
+    call-up
+  else
+    3drop
+  then
+;
+
+: hub-spawn-child ( -- )
+  en-dev-class usb-class-hub = en-class usb-class-hub = or if
+    new-device
+    " hub" device-name
+    " hub" device-type
+    1 encode-int " #address-cells" property
+    0 encode-int " #size-cells"    property
+    set-common-child-props
+    " usbhub" run-fcode-module drop
+    finish-device
+    exit
+  then
+
+  en-class usb-class-msc =
+  en-sub   usb-msc-sub-scsi = and
+  en-proto usb-msc-proto-bot = and
+  en-bulkin-ep 0<> and
+  en-bulkout-ep 0<> and if
+    new-device
+    " disk" device-name
+    " block" device-type
+    set-common-child-props
+    en-bulkin-ep  encode-int " bulk-in-ep"   property
+    en-bulkin-mps encode-int " bulk-in-mps"  property
+    en-bulkout-ep encode-int " bulk-out-ep"  property
+    en-bulkout-mps encode-int " bulk-out-mps" property
+    en-intf       encode-int " usb-intf"     property
+    " usbmsc" run-fcode-module drop
+    finish-device
+    exit
+  then
+
+  en-class usb-class-hid =
+  en-sub   usb-hid-sub-boot = and
+  en-proto usb-hid-proto-kbd = and
+  en-intr-ep 0<> and if
+    new-device
+    " keyboard" device-name
+    " keyboard" device-type
+    set-common-child-props
+    en-intr-ep  encode-int " intr-in-ep"   property
+    en-intr-mps encode-int " intr-in-mps"  property
+    en-intr-ep  encode-int " usb-ep"       property
+    en-intr-mps encode-int " usb-mps"      property
+    en-intf     encode-int " usb-intf"     property
+    en-intr-iv  encode-int " usb-interval" property
+    " usbhid" run-fcode-module drop
+    finish-device
+  then
+;
+
+: hub-reset-port ( port -- speed true | false )
+  to en-port
+  hub-get-port-status 0= if 2drop false exit then
+  drop hub-port-conn and 0= if false exit then
+
+  hub-feat-c-port-conn en-port hub-clear-port-feature drop
+  d# 100 ms
+
+  hub-feat-port-reset en-port hub-set-port-feature 0= if false exit then
+  d# 20 ms
+
+  \ Poll until PORT_RESET clears (up to 200 ms)
+  d# 20 0 do
+    hub-get-port-status if
+      drop dup hub-port-reset and 0= if
+        drop leave
+      then
+      drop
+    else
+      2drop
+    then
+    d# 10 ms
+  loop
+
+  hub-feat-c-port-reset en-port hub-clear-port-feature drop
+  d# 10 ms
+
+  hub-get-port-status 0= if 2drop false exit then
+  drop                                 ( status )
+  dup hub-port-enable and 0= if drop false exit then
+  dup hub-port-low-spd and if
+    drop usb-speed-low true exit
+  then
+  hub-port-high-spd and if
+    usb-speed-high true exit
+  then
+  usb-speed-full true
+;
+
+: hub-enumerate-port ( port -- )
+  dup hub-reset-port 0= if drop exit then
+  to en-spd to en-port
+
+  \ Compute effective split-transaction TT hub/port before SET_ADDRESS
+  hub-speed usb-speed-high = en-spd usb-speed-high <> and if
+    hub-addr to en-eff-hub
+    en-port  to en-eff-port
+  else
+    hub-up-addr 0<> hub-speed usb-speed-high <> and if
+      hub-up-addr to en-eff-hub
+      hub-up-port to en-eff-port
+    else
+      hub-addr to en-eff-hub
+      en-port  to en-eff-port
+    then
+  then
+
+  hub-alloc-addr dup 0< if drop exit then
+  to en-adr
+
+  0 en-eff-hub en-eff-port up-register-hub-port
+  en-adr en-spd usb-set-address 0= if exit then
+  en-adr en-eff-hub en-eff-port up-register-hub-port
+
+  d# 64 alloc-mem to en-buf
+  en-buf d# 64 0 fill
+  en-adr en-spd
+  en-spd usb-speed-high = if d# 64 else 8 then
+  usb-desc-device 8 en-buf usb-get-descriptor 0= if
+    en-buf d# 64 free-mem exit
+  then
+  en-buf 7 + c@ ?dup 0= if 8 then to en-mps
+
+  en-adr en-spd en-mps usb-desc-device d# 18 en-buf usb-get-descriptor 0= if
+    en-buf d# 64 free-mem exit
+  then
+  en-buf 4 + c@ to en-dev-class
+  en-buf 5 + c@ to en-dev-sub
+  en-buf 6 + c@ to en-dev-proto
+  en-buf d# 17 + c@ 0= if
+    en-buf d# 64 free-mem exit
+  then
+
+  en-buf d# 64 0 fill
+  en-adr en-spd en-mps usb-desc-config 9 en-buf usb-get-descriptor 0= if
+    en-buf d# 64 free-mem exit
+  then
+  en-buf 2+ buf-le-w@ d# 512 min to en-clen
+  en-buf d# 64 free-mem
+
+  en-clen alloc-mem to en-buf
+  en-buf en-clen 0 fill
+  en-adr en-spd en-mps usb-desc-config en-clen en-buf usb-get-descriptor 0= if
+    en-buf en-clen free-mem exit
+  then
+
+  en-buf 5 + c@ to en-cfgv
+  en-buf en-clen parse-usb-config
+  en-buf en-clen free-mem
+
+  en-adr en-spd en-mps en-cfgv usb-set-configuration drop
+  hub-spawn-child
+;
+
+: hub-configure ( -- )
+  " assigned-address" prop-int? if
+    to hub-addr
+  else
+    " usb-addr" prop-int? if to hub-addr else 0 to hub-addr then
+  then
+  " usb-speed" prop-int? if to hub-speed else 0 to hub-speed then
+  " max-packet-size" prop-int? if
+    to hub-mps
+  else
+    " usb-mps" prop-int? if
+      to hub-mps
+    else
+      hub-speed usb-speed-high = if d# 64 else 8 then to hub-mps
+    then
+  then
+  " hub-address" prop-int? if to hub-up-addr else 0 to hub-up-addr then
+  " hub-port"    prop-int? if to hub-up-port else 0 to hub-up-port then
+;
+
+: hub-probe-ports ( -- )
+  hub-addr 0= if exit then
+  my-parent 0= hub-parent-ph 0= and if exit then
+
+  d# 16 alloc-mem to hd-buf
+  hd-buf d# 16 0 fill
+  hub-addr hub-speed hub-mps 1
+  h# a0 usb-req-get-descriptor usb-desc-hub 8 lshift 0 hd-buf 9
+  hub-ctrl-req 0= if
+    hd-buf d# 16 free-mem exit
+  then
+
+  hd-buf 2+ c@ hub-max-ports min to hub-nports
+  hd-buf 5 + c@ 2* d# 50 max to hub-pwron-ms
+  hd-buf d# 16 free-mem
+
+  hub-nports 0 ?do
+    hub-feat-port-power i 1+ hub-set-port-feature drop
+  loop
+  hub-pwron-ms ms
+
+  hub-nports 0 ?do
+    i 1+ hub-enumerate-port
+  loop
+;
+
+\ -------------------------------------------------------------------------
+\ Public IEEE 1275 & forwarded USB host methods
+\ -------------------------------------------------------------------------
+
+external
+
+: open ( -- flag )
+  hub-configure
+  true
+;
+
+: close ( -- )
+;
+
+: control-transfer ( addr speed mps dir reqbuf reqlen databuf datalen -- fail? )
+  " control-transfer" up-method? if
+    call-up
+  else
+    3drop 3drop 2drop 1
+  then
+;
+
+: bulk-transfer ( addr ep speed mps dir toggle-addr databuf datalen finalize? -- fail? )
+  " bulk-transfer" up-method? if
+    call-up
+  else
+    3drop 3drop 3drop 1
+  then
+;
+
+: create-intr-queue ( addr ep speed mps reqsize reqcount reqtiming -- queue | 0 )
+  " create-intr-queue" up-method? if
+    call-up
+  else
+    3drop 3drop drop 0
+  then
+;
+
+: poll-intr-queue ( queue -- buf len | 0 )
+  " poll-intr-queue" up-method? if
+    call-up
+  else
+    drop 0
+  then
+;
+
+: destroy-intr-queue ( queue -- )
+  " destroy-intr-queue" up-method? if
+    call-up
+  else
+    drop
+  then
+;
+
+: alloc-usb-addr ( -- adr | -1 )
+  hub-alloc-addr
+;
+
+: register-hub-port ( adr hub-addr hub-port -- )
+  up-register-hub-port
+;
+
+: usb-enumerate-port ( speed hub-addr hub-port -- adr | -1 )
+  " usb-enumerate-port" up-method? if
+    call-up
+  else
+    3drop -1
+  then
+;
+
+overload
+: dma-alloc ( size -- virt )
+  " dma-alloc" up-method? if
+    call-up
+  else
+    alloc-mem
+  then
+;
+
+: dma-free ( virt size -- )
+  " dma-free" up-method? if
+    call-up
+  else
+    free-mem
+  then
+;
+
+: dma-map-in ( virt size cacheable? -- devaddr )
+  " dma-map-in" up-method? if
+    call-up
+  else
+    2drop
+  then
+;
+
+: dma-map-out ( virt devaddr size -- )
+  " dma-map-out" up-method? if
+    call-up
+  else
+    3drop
+  then
+;
+
+: dma-sync ( virt devaddr size -- )
+  " dma-sync" up-method? if
+    call-up
+  else
+    3drop
+  then
+;
+
+: decode-unit ( str len -- port )
+  0 -rot bounds ?do
+    i c@
+    dup h# 30 >= over h# 39 <= and if
+      h# 30 -
+    else
+      dup h# 41 >= over h# 46 <= and if
+        h# 37 -
+      else
+        dup h# 61 >= over h# 66 <= and if
+          h# 57 -
+        else
+          drop leave
+        then
+      then
+    then
+    swap d# 16 * +
+  loop
+;
+
+: encode-unit ( port -- str len )
+  base @ >r hex
+  <# u#s u#>
+  r> base !
+;
+
+headerless
+
+\ -------------------------------------------------------------------------
+\ Device node initialization
+\ -------------------------------------------------------------------------
+
+: usbhub-init ( -- )
+  cur-phandle ?dup if
+    parent-xt ?dup if execute to hub-parent-ph else drop then
+  then
+  " name" has-prop? 0= if " hub" device-name then
+  " device_type" has-prop? 0= if " hub" device-type then
+  1 encode-int " #address-cells" property
+  0 encode-int " #size-cells"    property
+  hub-configure
+  hub-probe-ports
+;
+
+usbhub-init
+
+end0

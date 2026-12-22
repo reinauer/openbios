@@ -30,5 +30,6 @@
  <fcode source="pmu.fs" name="pmu.bin" module="pmu" condition="DRIVER_MACIO" />
  <fcode source="macio.fs" name="macio.bin" module="macio" condition="DRIVER_MACIO" />
  <fcode source="usbhid.fs" name="usbhid.bin" module="usbhid" condition="DRIVER_PCI" />
+ <fcode source="usbhub.fs" name="usbhub.bin" module="usbhub" condition="DRIVER_PCI" />
 
 </build>
