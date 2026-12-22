@@ -1,8 +1,6 @@
 <build>
 
  <library name="drivers" type="static" target="target">
-  <object source="pci.c"   condition="DRIVER_PCI"/>
-  <object source="pci_database.c" condition="DRIVER_PCI"/>
   <object source="usb.c" condition="DRIVER_USB"/>
   <object source="usbhid.c" condition="USB_HID"/>
   <object source="usbohci.c" condition="DRIVER_USB"/>
@@ -11,9 +9,7 @@
   <object source="virtio.c" condition="DRIVER_VIRTIO_BLK"/>
  </library>
 
- <dictionary name="openbios" target="forth">
-  <object source="pci.fs" condition="DRIVER_PCI"/>
- </dictionary>
+ <fcode source="pci.fs" name="pci.bin" module="pci" condition="DRIVER_PCI" />
 
  <fcode source="obio.fs" name="obio.bin" module="obio" condition="DRIVER_OBIO" />
  <fcode source="sbus.fs" name="sbus.bin" module="sbus" condition="DRIVER_SBUS" />

@@ -30,6 +30,22 @@
 extern void unexpected_excep( int vector );
 extern void setup_timers( void );
 
+#ifdef CONFIG_DRIVER_PCI
+static void
+ob_pci_init( void )
+{
+	push_str("/");
+	fword("find-device");
+	fword("new-device");
+	push_str("pci");
+	fword("device-name");
+	push_str("pci");
+	fword("device-type");
+	feval("\" pci\" eval-fcode-module");
+	fword("finish-device");
+}
+#endif
+
 #if 0
 int
 get_bool_res( const char *res )

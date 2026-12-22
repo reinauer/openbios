@@ -45,6 +45,7 @@
 #define NVRAM_OB_SIZE    ((NVRAM_IDPROM - NVRAM_OB_START) & ~15)
 
 static uint8_t idprom[NVRAM_IDPROM_SIZE];
+const pci_arch_t *arch;
 
 struct hwdef {
     pci_arch_t pci;
@@ -158,7 +159,7 @@ sparc64_set_tas_register(unsigned long val)
         : : "r" (val), "r" (addr) : "memory");
 }
 
-/* space?@ and and space?! words */
+/* space?@ and space?! words */
 static uint8_t
 sparc64_asi_loadb(uint8_t asi, unsigned long address)
 {
@@ -168,7 +169,7 @@ sparc64_asi_loadb(uint8_t asi, unsigned long address)
     __asm__ __volatile__("rd %%asi, %0" : "=r" (asi_save));
     __asm__ __volatile__("wr %0, 0, %%asi" : : "r" (asi));
     
-    __asm__ __volatile__("ldub [%1], %0"
+    __asm__ __volatile__("lduba [%1] %%asi, %0"
         : "=r" (ret)
         : "r" (address));
     
@@ -200,7 +201,7 @@ sparc64_asi_loadw(uint8_t asi, unsigned long address)
     __asm__ __volatile__("rd %%asi, %0" : "=r" (asi_save));
     __asm__ __volatile__("wr %0, 0, %%asi" : : "r" (asi));
     
-    __asm__ __volatile__("lduw [%1], %0"
+    __asm__ __volatile__("lduha [%1] %%asi, %0"
         : "=r" (ret)
         : "r" (address));
     
@@ -232,7 +233,7 @@ sparc64_asi_loadl(uint8_t asi, unsigned long address)
     __asm__ __volatile__("rd %%asi, %0" : "=r" (asi_save));
     __asm__ __volatile__("wr %0, 0, %%asi" : : "r" (asi));
 
-    __asm__ __volatile__("ld [%1], %0"
+    __asm__ __volatile__("lduwa [%1] %%asi, %0"
         : "=r" (ret)
         : "r" (address));
     
@@ -264,7 +265,7 @@ sparc64_asi_loadx(uint8_t asi, unsigned long address)
     __asm__ __volatile__("rd %%asi, %0" : "=r" (asi_save));
     __asm__ __volatile__("wr %0, 0, %%asi" : : "r" (asi));
     
-    __asm__ __volatile__("ldx [%1], %0"
+    __asm__ __volatile__("ldxa [%1] %%asi, %0"
         : "=r" (ret)
         : "r" (address));
     
@@ -285,6 +286,51 @@ spacex_read(void)
     ret = sparc64_asi_loadx(asi, address);
     
     PUSH(ret);
+}
+
+/* spacec! ( byte addr asi -- ) */
+static void
+spacec_write(void)
+{
+    uint8_t asi = POP();
+    ucell address = POP();
+    uint8_t val = (uint8_t)POP();
+    uint8_t asi_save;
+
+    __asm__ __volatile__("rd %%asi, %0" : "=r" (asi_save));
+    __asm__ __volatile__("wr %0, 0, %%asi" : : "r" (asi));
+    __asm__ __volatile__("stba %0, [%1] %%asi" : : "r" (val), "r" (address));
+    __asm__ __volatile__("wr %0, 0, %%asi" : : "r" (asi_save));
+}
+
+/* spacew! ( word addr asi -- ) */
+static void
+spacew_write(void)
+{
+    uint8_t asi = POP();
+    ucell address = POP();
+    uint16_t val = (uint16_t)POP();
+    uint8_t asi_save;
+
+    __asm__ __volatile__("rd %%asi, %0" : "=r" (asi_save));
+    __asm__ __volatile__("wr %0, 0, %%asi" : : "r" (asi));
+    __asm__ __volatile__("stha %0, [%1] %%asi" : : "r" (val), "r" (address));
+    __asm__ __volatile__("wr %0, 0, %%asi" : : "r" (asi_save));
+}
+
+/* spacel! ( quad addr asi -- ) */
+static void
+spacel_write(void)
+{
+    uint8_t asi = POP();
+    ucell address = POP();
+    uint32_t val = (uint32_t)POP();
+    uint8_t asi_save;
+
+    __asm__ __volatile__("rd %%asi, %0" : "=r" (asi_save));
+    __asm__ __volatile__("wr %0, 0, %%asi" : : "r" (asi));
+    __asm__ __volatile__("stwa %0, [%1] %%asi" : : "r" (val), "r" (address));
+    __asm__ __volatile__("wr %0, 0, %%asi" : : "r" (asi_save));
 }
 
 static void cpu_generic_init(const struct cpudef *cpu, uint32_t clock_frequency)
@@ -861,6 +907,75 @@ sparc64_get_msecs(void)
 }
 
 static void
+sparc64_pci_map_io(void)
+{
+    ucell size = POP();
+    ucell hi = POP();
+    ucell lo = POP();
+    phys_addr_t phys = (phys_addr_t)lo;
+    phys_addr_t off = phys & (PAGE_SIZE - 1);
+    ucell aligned = PAGE_ALIGN(off + size);
+    ucell virt;
+
+    (void)hi;
+    phys &= ~(PAGE_SIZE - 1);
+    ofmem_claim_phys(phys, aligned, 0);
+    virt = ofmem_claim_virt(-1, aligned, aligned);
+    ofmem_map(phys, virt, aligned, ofmem_arch_io_translation_mode(phys));
+    PUSH(virt + off);
+}
+
+static void
+sparc64_ofmem_map_io(void)
+{
+    ucell size = POP();
+    ucell hi = POP();
+    ucell lo = POP();
+    phys_addr_t phys = (phys_addr_t)lo;
+
+    (void)hi;
+    PUSH(ofmem_map_io(phys, size));
+}
+
+#ifdef CONFIG_DRIVER_VIRTIO_BLK
+static void
+sparc64_ob_virtio_init(void)
+{
+    int idx = (int)POP();
+    uint32_t notify_mult = (uint32_t)POP();
+    uint64_t notify_base = (uint64_t)POP();
+    uint64_t device_cfg = (uint64_t)POP();
+    uint64_t common_cfg = (uint64_t)POP();
+    char *path = get_path_from_ph(get_cur_dev());
+
+    ob_virtio_init(path ? path : "/pci/scsi", "virtio-blk",
+                   common_cfg, device_cfg, notify_base, notify_mult, idx);
+    free(path);
+}
+#endif
+
+static void
+sparc64_pci_init(void)
+{
+    device_end();
+    bind_func("(pci-map-io)", sparc64_pci_map_io);
+    bind_func("(ofmem-map-io)", sparc64_ofmem_map_io);
+#ifdef CONFIG_DRIVER_VIRTIO_BLK
+    bind_func("(ob-virtio-init)", sparc64_ob_virtio_init);
+#endif
+
+    push_str("/");
+    fword("find-device");
+    fword("new-device");
+    push_str("pci");
+    fword("device-name");
+    push_str("pci");
+    fword("device-type");
+    feval("\" pci\" eval-fcode-module");
+    fword("finish-device");
+}
+
+static void
 arch_init( void )
 {
 	openbios_init();
@@ -881,6 +996,15 @@ arch_init( void )
     bind_func("sparc64-dma-sync", dma_sync);
     feval("['] sparc64-dma-sync to (dma-sync)");
 
+        /* Bind to space?@ / space?! functions before PCI probe */
+        bind_func("spacec@", spacec_read);
+        bind_func("spacew@", spacew_read);
+        bind_func("spacel@", spacel_read);
+        bind_func("spacex@", spacex_read);
+        bind_func("spacec!", spacec_write);
+        bind_func("spacew!", spacew_write);
+        bind_func("spacel!", spacel_write);
+
         /* Point to the Forth obp-ticks variable before PCI probe so ms works */
         fword("obp-ticks");
         obp_ticks_pointer = cell2pointer(POP());
@@ -892,7 +1016,7 @@ arch_init( void )
         fword("find-device");
         feval("\" /\" open-dev to my-self");
 
-        ob_pci_init();
+        sparc64_pci_init();
 
         /* Set TAS register to match the virtual-dma properties
            set during sabre configure */
@@ -902,12 +1026,6 @@ arch_init( void )
 #endif
         nvconf_init();
         device_end();
-
-        /* Bind to space?@ functions */
-        bind_func("spacec@", spacec_read);
-        bind_func("spacew@", spacew_read);
-        bind_func("spacel@", spacel_read);
-        bind_func("spacex@", spacex_read);
 
         /* Bind power functions */
         bind_func("sparc64-power-off", sparc64_power_off);

@@ -27,6 +27,9 @@
 #include "drivers/pci.h"
 #include "arch/common/nvram.h"
 #include "drivers/drivers.h"
+#ifdef CONFIG_DRIVER_USB
+#include "drivers/usb.h"
+#endif
 #include "qemu/qemu.h"
 #include "libopenbios/ofmem.h"
 #include "openbios-version.h"
@@ -195,6 +198,7 @@ static const pci_arch_t known_arch[] = {
         .irqs = { 21, 22, 23, 24 }
     },
 };
+const pci_arch_t *arch;
 unsigned long isa_io_base;
 
 extern struct _console_ops mac_console_ops, prep_console_ops;
@@ -897,6 +901,111 @@ ppc_forth_get_msecs(void)
     PUSH((ucell)ppc_get_msecs());
 }
 
+#ifdef CONFIG_DRIVER_PCI
+static void
+ppc_pci_map_io(void)
+{
+    ucell size = POP();
+    ucell hi = POP();
+    ucell lo = POP();
+    phys_addr_t phys = (phys_addr_t)lo;
+    ucell virt;
+
+    (void)hi;
+    ofmem_claim_phys(phys, size, 0);
+    virt = ofmem_claim_virt(phys, size, 0);
+    if (virt == (ucell)-1) {
+        virt = (ucell)phys;
+    } else {
+        ofmem_map(phys, virt, size, ofmem_arch_io_translation_mode(phys));
+    }
+    PUSH(virt);
+}
+
+#ifdef CONFIG_DRIVER_VIRTIO_BLK
+static void
+ppc_ob_virtio_init(void)
+{
+    int idx = (int)POP();
+    uint32_t notify_mult = (uint32_t)POP();
+    uint64_t notify_base = (uint64_t)POP();
+    uint64_t device_cfg = (uint64_t)POP();
+    uint64_t common_cfg = (uint64_t)POP();
+    char *path = get_path_from_ph(get_cur_dev());
+
+    ob_virtio_init(path ? path : "/pci/scsi", "virtio-blk",
+                   common_cfg, device_cfg, notify_base, notify_mult, idx);
+    free(path);
+}
+#endif
+
+#ifdef CONFIG_DRIVER_LSI_53C810
+static void
+ppc_ob_lsi_init(void)
+{
+    uint64_t ram = (uint64_t)POP();
+    uint64_t mmio = (uint64_t)POP();
+    char *path = get_path_from_ph(get_cur_dev());
+
+    ob_lsi_init(path ? path : "/pci/lsi53c810", mmio, ram);
+    free(path);
+}
+#endif
+
+#ifdef CONFIG_DRIVER_USB
+static void
+ppc_ob_ohci_init(void)
+{
+    uint32_t addr = (uint32_t)POP();
+    char *path = get_path_from_ph(get_cur_dev());
+
+    ob_usb_ohci_init(path ? path : "/pci/usb", addr | 0x80000000u);
+    free(path);
+}
+#endif
+
+static void
+ppc_pci_init(void)
+{
+    device_end();
+    bind_func("(pci-map-io)", ppc_pci_map_io);
+#ifdef CONFIG_DRIVER_VIRTIO_BLK
+    bind_func("(ob-virtio-init)", ppc_ob_virtio_init);
+#endif
+#ifdef CONFIG_DRIVER_LSI_53C810
+    bind_func("(ob-lsi-init)", ppc_ob_lsi_init);
+#endif
+#ifdef CONFIG_DRIVER_USB
+    bind_func("(ob-ohci-init)", ppc_ob_ohci_init);
+#endif
+
+    push_str("/");
+    fword("find-device");
+    fword("new-device");
+    push_str("pci");
+    fword("device-name");
+    push_str("pci");
+    fword("device-type");
+    feval("\" pci\" eval-fcode-module");
+    fword("finish-device");
+
+#if defined(CONFIG_DEBUG_CONSOLE_SERIAL)
+    {
+        phandle_t ph = find_dev(CONFIG_SERIAL_PORT ?
+                                "/pci/mac-io/escc/ch-b" :
+                                "/pci/mac-io/escc/ch-a");
+        if (ph) {
+            int len = 0;
+            ucell addr = get_int_property(ph, "address", &len);
+            if (len && addr) {
+                escc_set_early_base((uintptr_t)addr);
+            }
+        }
+    }
+#endif
+}
+#endif
+
 static void
 dma_alloc(void)
 {
@@ -992,7 +1101,7 @@ arch_of_init(void)
     fword("find-device");
     feval("\" /\" open-dev to my-self");
 
-    ob_pci_init();
+    ppc_pci_init();
 
     feval("0 to my-self");
 #endif

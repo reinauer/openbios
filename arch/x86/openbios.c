@@ -26,6 +26,7 @@
 void collect_sys_info(struct sys_info *info);
 
 #ifdef CONFIG_DRIVER_PCI
+const pci_arch_t *arch;
 static const pci_arch_t default_pci_host = {
     .name = "Intel,i440FX",
     .vendor_id = PCI_VENDOR_ID_INTEL,
@@ -36,6 +37,20 @@ static const pci_arch_t default_pci_host = {
         { .type = 0, .parentaddr = 0, .childaddr = 0, .len = 0 }
      }
 };
+
+static void
+x86_pci_init(void)
+{
+    push_str("/");
+    fword("find-device");
+    fword("new-device");
+    push_str("pci");
+    fword("device-name");
+    push_str("pci");
+    fword("device-type");
+    feval("\" pci\" eval-fcode-module");
+    fword("finish-device");
+}
 #endif
 
 static void init_memory(void)
@@ -98,7 +113,7 @@ arch_init( void )
 	fword("find-device");
 	feval("\" /\" open-dev to my-self");
 
-	ob_pci_init();
+	x86_pci_init();
 
 	feval("0 to my-self");
 #endif
