@@ -14,9 +14,22 @@ defer builtin-banner
   (romlogo-64x64) h# 200
 ; to builtin-logo
 
+create (builtin-banner-buf) d# 128 allot
+
+: (bn-append) ( src slen dst -- dst+slen )
+  2dup + >r
+  swap move
+  r>
+;
+
 :noname
-  builddate s"  built on " version s" OpenBIOS v" pocket
-  tmpstrcat tmpstrcat tmpstrcat drop
+  (builtin-banner-buf)
+  s" OpenBIOS v" rot (bn-append)
+  version rot (bn-append)
+  s"  (" rot (bn-append)
+  builddate rot (bn-append)
+  s" )" rot (bn-append)
+  (builtin-banner-buf) tuck -
 ; to builtin-banner
 
 : suppress-banner ( -- )
@@ -54,15 +67,26 @@ defer builtin-banner
 ;
 
 : (banner-machine) ( -- str len )
-  " /" find-dev if
-    dup " banner-name" rot get-package-property 0= if
-      rot drop decode-string 2swap 2drop
-      dup 0> if exit then 2drop
+  " /" find-dev 0= if 0 0 exit then
+  >r
+  " banner-name" r@ get-package-property 0= if
+    decode-string 2swap 2drop
+    dup 0> if r> drop exit then 2drop
+  then
+  " model" r@ get-package-property 0= if
+    decode-string 2swap 2drop
+    dup 0> if r> drop exit then 2drop
+  then
+  " name" r@ get-package-property 0= if
+    decode-string 2swap 2drop
+    dup 0> if
+      2dup " /" strcmp 0<> if r> drop exit then
     then
-    " model" rot get-package-property 0= if
-      decode-string 2swap 2drop
-      dup 0> if exit then 2drop
-    then
+    2drop
+  then
+  " compatible" r> get-package-property 0= if
+    decode-string 2swap 2drop
+    dup 0> if exit then 2drop
   then
   0 0
 ;
@@ -283,7 +307,7 @@ defer builtin-banner
     ." No Keyboard"
   then
 
-  \ Line 2: <oem-banner | OpenBIOS v<ver> built on <date>>, <N> MB memory installed[, Serial #<n>]
+  \ Line 2: <oem-banner | OpenBIOS v<ver> (<date>)>, <N> MB memory installed[, Serial #<n>]
   (bn-cr) dup spaces
   oem-banner? if oem-banner else builtin-banner then
   type

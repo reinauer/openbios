@@ -54,18 +54,60 @@ all: versions fcodes dictionaries host-libraries target-libraries host-executabl
 
 versions: $(ODIR)/target/include/openbios-version.h $(ODIR)/forth/version.fs
 
+BUILD_DATE = $(shell LC_ALL=C TZ=UTC date +'%Y-%m-%d %H:%M')
+
+define compute-build-version
+VER="$(VERSION)"; \
+if [ -e "$(SRCDIR)/.git" ]; then \
+	if command -v git >/dev/null 2>&1; then \
+		if ! git -c safe.directory='*' -C "$(SRCDIR)" describe --exact-match --tags HEAD >/dev/null 2>&1; then \
+			HASH=$$(git -c safe.directory='*' -C "$(SRCDIR)" rev-parse --short HEAD 2>/dev/null); \
+			if [ -n "$$HASH" ]; then VER="$(VERSION)-$$HASH"; fi; \
+		fi; \
+	elif [ -f "$(SRCDIR)/.git/HEAD" ]; then \
+		HEADVAL=$$(tr -d '\r\n' < "$(SRCDIR)/.git/HEAD"); \
+		SHA=""; \
+		case "$$HEADVAL" in \
+			"ref: "*) \
+				REF=$$(printf '%s' "$$HEADVAL" | sed 's/^ref: //'); \
+				if [ -f "$(SRCDIR)/.git/$$REF" ]; then \
+					SHA=$$(tr -d '\r\n' < "$(SRCDIR)/.git/$$REF"); \
+				elif [ -f "$(SRCDIR)/.git/packed-refs" ]; then \
+					SHA=$$(awk -v r="$$REF" '$$2 == r { print $$1; exit }' "$(SRCDIR)/.git/packed-refs"); \
+				fi ;; \
+			*) SHA="$$HEADVAL" ;; \
+		esac; \
+		if [ -n "$$SHA" ]; then \
+			TAGGED=0; \
+			for tf in "$(SRCDIR)/.git/refs/tags"/*; do \
+				if [ -f "$$tf" ] && [ "$$(tr -d '\r\n' < "$$tf")" = "$$SHA" ]; then TAGGED=1; fi; \
+			done; \
+			if [ "$$TAGGED" = 0 ] && [ -f "$(SRCDIR)/.git/packed-refs" ]; then \
+				if awk -v s="$$SHA" 'BEGIN { found=0 } /^#/ { next } { if ($$1 == "^" s && prev ~ /^refs\/tags\//) found=1; if ($$1 == s && $$2 ~ /^refs\/tags\//) found=1; prev=$$2 } END { exit !found }' "$(SRCDIR)/.git/packed-refs"; then \
+					TAGGED=1; \
+				fi; \
+			fi; \
+			if [ "$$TAGGED" = 0 ]; then \
+				HASH=$$(printf '%.7s' "$$SHA"); \
+				if [ -n "$$HASH" ]; then VER="$(VERSION)-$$HASH"; fi; \
+			fi; \
+		fi; \
+	fi; \
+fi
+endef
+
 $(ODIR)/forth/version.fs:
 	$(call quiet-command,true, "  GEN   $(TARGET_DIR)$@")
-	@DATE="$(shell echo `LC_ALL=C TZ=UTC date +'%b %e %Y %H:%M'`)" ;  \
+	@DATE="$(BUILD_DATE)" ; $(compute-build-version) ; \
 		( echo ": builddate \" $$DATE\" ; " ;     \
-		  echo ": version \" $(VERSION)\" ; " ; ) \
+		  echo ": version \" $$VER\" ; " ; ) \
 		  > $(dir $@)/version.fs
 
 $(ODIR)/target/include/openbios-version.h:
 	$(call quiet-command,true, "  GEN   $(TARGET_DIR)$@")
-	@DATE="$(shell echo `LC_ALL=C TZ=UTC date +'%b %e %Y %H:%M'`)" ; \
+	@DATE="$(BUILD_DATE)" ; $(compute-build-version) ; \
           ( echo "#define OPENBIOS_BUILD_DATE \"$$DATE\"" ; \
-           echo "#define OPENBIOS_VERSION_STR \"$(VERSION)\"" ; ) \
+           echo "#define OPENBIOS_VERSION_STR \"$$VER\"" ; ) \
          > $(dir $@)/openbios-version.h
 
 info:

@@ -43,6 +43,16 @@ include config.fs
   2 encode-int " #address-cells" property
   2 encode-int " #size-cells" property
   " sun4u" encode-string " compatible" property
+  " banner-name" active-package get-package-property if
+    " Sun Ultra 5/10 UPA/PCI" encode-string " banner-name" property
+  else
+    2drop
+  then
+  " model" active-package get-package-property if
+    " SUNW,Ultra-5_10" encode-string " model" property
+  else
+    2drop
+  then
 
   : encode-unit encode-unit-upa ;
   : decode-unit decode-unit-upa ;
