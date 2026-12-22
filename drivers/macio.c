@@ -17,7 +17,6 @@
 
 #include "drivers/drivers.h"
 #include "macio.h"
-#include "cuda.h"
 #include "pmu.h"
 #include "escc.h"
 #include "drivers/pci.h"
@@ -585,6 +584,38 @@ macio_probe_ide_channels(phys_addr_t addr, int nb_channels)
 #endif
 }
 
+static void
+macio_cuda_init(phys_addr_t addr)
+{
+    phandle_t ph;
+    u32 props[2];
+
+    fword("new-device");
+    ph = get_cur_dev();
+
+    push_str("via-cuda");
+    fword("device-name");
+    push_str("via-cuda");
+    fword("device-type");
+    set_property(ph, "compatible", "cuda", 5);
+    set_int_property(ph, "#address-cells", 1);
+    set_int_property(ph, "#size-cells", 0);
+
+    props[0] = __cpu_to_be32(0x00016000);
+    props[1] = __cpu_to_be32(0x00002000);
+    set_property(ph, "reg", (char *)props, sizeof(props));
+    set_int_property(ph, "address", addr + 0x00016000);
+
+    props[0] = __cpu_to_be32(0x19);
+    props[1] = __cpu_to_be32(0);
+    NEWWORLD(set_property(ph, "interrupts", (char *)props, sizeof(props)));
+    NEWWORLD(set_int_property(ph, "#interrupt-cells", 2));
+    OLDWORLD(set_int_property(ph, "AAPL,interrupts", 0x12));
+
+    feval("\" cuda\" eval-fcode-module");
+    fword("finish-device");
+}
+
 void
 ob_macio_heathrow_init(const char *path, phys_addr_t addr)
 {
@@ -592,7 +623,7 @@ ob_macio_heathrow_init(const char *path, phys_addr_t addr)
 
     BIND_NODE_METHODS(get_cur_dev(), ob_macio);
 
-    cuda_init(path, addr);
+    macio_cuda_init(addr);
     macio_nvram_init(path, addr);
     macio_escc_init(path, addr);
     macio_probe_ide_channels(addr, 2);
@@ -612,7 +643,7 @@ ob_macio_keylargo_init(const char *path, phys_addr_t addr)
         macio_gpio_init(path);
         pmu_init(path, addr);
     } else {
-        cuda_init(path, addr);
+        macio_cuda_init(addr);
     }
 
     macio_escc_init(path, addr);
