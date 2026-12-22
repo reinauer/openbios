@@ -27,9 +27,6 @@
 #include "drivers/pci.h"
 #include "arch/common/nvram.h"
 #include "drivers/drivers.h"
-#ifdef CONFIG_DRIVER_USB
-#include "drivers/usb.h"
-#endif
 #include "qemu/qemu.h"
 #include "libopenbios/ofmem.h"
 #include "openbios-version.h"
@@ -922,26 +919,11 @@ ppc_pci_map_io(void)
     PUSH(virt);
 }
 
-#ifdef CONFIG_DRIVER_USB
-static void
-ppc_ob_ohci_init(void)
-{
-    uint32_t addr = (uint32_t)POP();
-    char *path = get_path_from_ph(get_cur_dev());
-
-    ob_usb_ohci_init(path ? path : "/pci/usb", addr | 0x80000000u);
-    free(path);
-}
-#endif
-
 static void
 ppc_pci_init(void)
 {
     device_end();
     bind_func("(pci-map-io)", ppc_pci_map_io);
-#ifdef CONFIG_DRIVER_USB
-    bind_func("(ob-ohci-init)", ppc_ob_ohci_init);
-#endif
 
     push_str("/");
     fword("find-device");

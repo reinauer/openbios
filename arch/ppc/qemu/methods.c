@@ -25,7 +25,6 @@
 #include "qemu/qemu.h"
 #include "libopenbios/ofmem.h"
 #include "arch/ppc/processor.h"
-#include "drivers/usb.h"
 
 /************************************************************************/
 /*	RTAS (run-time abstraction services)				*/
@@ -71,8 +70,6 @@ DECLARE_NODE( ciface, 0, 0, "+/openprom/client-services" );
 static void
 ciface_quiesce( unsigned long args[], unsigned long ret[] )
 {
-	usb_exit();
-
 	fword("quiesce");
 #if 0
 	unsigned long msr;

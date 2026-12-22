@@ -146,7 +146,6 @@ headerless
 " spacec!"            (find-xt) value spacec!-xt
 " spacew!"            (find-xt) value spacew!-xt
 " spacel!"            (find-xt) value spacel!-xt
-" (ob-ohci-init)"     (find-xt) value ob-ohci-xt
 " (ide-probe-bus)"    (find-xt) value ide-probe-bus-xt
 
 : host-bigendian? ( -- flag )
@@ -2012,13 +2011,40 @@ create gem-mac 6 allot
   \ 7. USB host controllers (UHCI / OHCI / EHCI)
   cur-cls pci-cls-serial = cur-sub 3 = and if
     cur-if case
-      h# 00 of " usbuhci" run-fcode-module drop endof
-      h# 10 of
-        " usbohci" run-fcode-module 0= if
-          ob-ohci-xt ?dup if dp-bdf swap execute then
+      h# 00 of
+        dp-bdf pci-reg-command + cfg-w@ pci-cmd-io or pci-cmd-bus-master or
+        dp-bdf pci-reg-command + cfg-w!
+        pci-reg-bar0 h# 10 + pci-bar>pci-addr if
+          pci-phys>virt ?dup if
+            dup h# 10000 u>= if
+              encode-int " address" property
+            else
+              encode-int " io-base" property
+            then
+          then
         then
+        " usbuhci" run-fcode-module drop
       endof
-      h# 20 of " usbehci" run-fcode-module drop endof
+      h# 10 of
+        dp-bdf pci-reg-command + cfg-w@ pci-cmd-mem or pci-cmd-bus-master or
+        dp-bdf pci-reg-command + cfg-w!
+        pci-reg-bar0 pci-bar>pci-addr if
+          pci-phys>virt ?dup if
+            encode-int " address" property
+          then
+        then
+        " usbohci" run-fcode-module drop
+      endof
+      h# 20 of
+        dp-bdf pci-reg-command + cfg-w@ pci-cmd-mem or pci-cmd-bus-master or
+        dp-bdf pci-reg-command + cfg-w!
+        pci-reg-bar0 pci-bar>pci-addr if
+          pci-phys>virt ?dup if
+            encode-int " address" property
+          then
+        then
+        " usbehci" run-fcode-module drop
+      endof
     endcase
     exit
   then

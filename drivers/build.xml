@@ -1,10 +1,6 @@
 <build>
 
- <library name="drivers" type="static" target="target">
-  <object source="usb.c" condition="DRIVER_USB"/>
-  <object source="usbohci.c" condition="DRIVER_USB"/>
-  <object source="usbohci_rh.c" condition="DRIVER_USB"/>
- </library>
+ <library name="drivers" type="static" target="target"/>
 
  <fcode source="pci.fs" name="pci.bin" module="pci" condition="DRIVER_PCI" />
 
@@ -32,5 +28,6 @@
  <fcode source="usbhid.fs" name="usbhid.bin" module="usbhid" condition="DRIVER_PCI" />
  <fcode source="usbhub.fs" name="usbhub.bin" module="usbhub" condition="DRIVER_PCI" />
  <fcode source="usbmsc.fs" name="usbmsc.bin" module="usbmsc" condition="DRIVER_PCI" />
+ <fcode source="usbohci.fs" name="usbohci.bin" module="usbohci" condition="DRIVER_PCI" />
 
 </build>

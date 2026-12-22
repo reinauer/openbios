@@ -63,11 +63,12 @@ headerless
   swap c!
 ;
 
+0 value node-phandle
+
 : cur-phandle ( -- ph | 0 )
-  my-self ?dup if
-    ihandle>phandle exit
-  then
-  active-pkg-xt ?dup if execute else 0 then
+  node-phandle ?dup if exit then
+  active-pkg-xt ?dup if execute ?dup if exit then then
+  my-self ?dup if ihandle>phandle else 0 then
 ;
 
 : has-prop? ( str len -- flag )
@@ -477,6 +478,9 @@ headerless
 ;
 
 : usbhid-init ( -- )
+  active-pkg-xt ?dup if execute else 0 then
+  dup 0= if drop my-self ?dup if ihandle>phandle else 0 then then
+  to node-phandle
   " name" has-prop? 0= if
     " keyboard" device-name
   then

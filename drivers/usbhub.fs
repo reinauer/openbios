@@ -94,11 +94,12 @@ headerless
 \ Property & parent-call helpers
 \ -------------------------------------------------------------------------
 
+0 value node-phandle
+
 : cur-phandle ( -- ph | 0 )
-  my-self ?dup if
-    ihandle>phandle exit
-  then
-  active-pkg-xt ?dup if execute else 0 then
+  node-phandle ?dup if exit then
+  active-pkg-xt ?dup if execute ?dup if exit then then
+  my-self ?dup if ihandle>phandle else 0 then
 ;
 
 : has-prop? ( str len -- flag )
@@ -118,8 +119,13 @@ headerless
 
 0 value hub-parent-ph
 
+: has-parent-ih? ( -- flag )
+  my-self 0<> if my-parent 0<> exit then
+  false
+;
+
 : up-method? ( str len -- xt true | false )
-  my-self 0<> my-parent 0<> and if
+  has-parent-ih? if
     my-parent ihandle>phandle find-method exit
   then
   hub-parent-ph ?dup if
@@ -129,7 +135,7 @@ headerless
 ;
 
 : call-up ( ... xt -- ... )
-  my-self 0<> my-parent 0<> and if
+  has-parent-ih? if
     my-parent call-package
   else
     execute
@@ -209,6 +215,7 @@ d# 64 instance value en-bulkout-mps
   to hc-dlen to hc-dbuf
   8 alloc-mem to hc-req
   hc-req 8 0 fill
+  hc-dlen hc-req 6 + buf-le-w!         \ wLength
   hc-req 4 + buf-le-w!                 \ wIndex
   hc-req 2+ buf-le-w!                  \ wValue
   hc-req 1+ c!                         \ bRequest
@@ -413,7 +420,7 @@ d# 64 instance value en-bulkout-mps
 
 : hub-reset-port ( port -- speed true | false )
   to en-port
-  hub-get-port-status 0= if 2drop false exit then
+  en-port hub-get-port-status 0= if 2drop false exit then
   drop hub-port-conn and 0= if false exit then
 
   hub-feat-c-port-conn en-port hub-clear-port-feature drop
@@ -424,7 +431,7 @@ d# 64 instance value en-bulkout-mps
 
   \ Poll until PORT_RESET clears (up to 200 ms)
   d# 20 0 do
-    hub-get-port-status if
+    en-port hub-get-port-status if
       drop dup hub-port-reset and 0= if
         drop leave
       then
@@ -438,7 +445,7 @@ d# 64 instance value en-bulkout-mps
   hub-feat-c-port-reset en-port hub-clear-port-feature drop
   d# 10 ms
 
-  hub-get-port-status 0= if 2drop false exit then
+  en-port hub-get-port-status 0= if 2drop false exit then
   drop                                 ( status )
   dup hub-port-enable and 0= if drop false exit then
   dup hub-port-low-spd and if
@@ -537,7 +544,7 @@ d# 64 instance value en-bulkout-mps
 
 : hub-probe-ports ( -- )
   hub-addr 0= if exit then
-  my-parent 0= hub-parent-ph 0= and if exit then
+  has-parent-ih? 0= hub-parent-ph 0= and if exit then
 
   d# 16 alloc-mem to hd-buf
   hd-buf d# 16 0 fill
@@ -705,6 +712,9 @@ headerless
 \ -------------------------------------------------------------------------
 
 : usbhub-init ( -- )
+  active-pkg-xt ?dup if execute else 0 then
+  dup 0= if drop my-self ?dup if ihandle>phandle else 0 then then
+  to node-phandle
   cur-phandle ?dup if
     parent-xt ?dup if execute to hub-parent-ph else drop then
   then

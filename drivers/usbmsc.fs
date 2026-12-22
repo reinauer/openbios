@@ -99,11 +99,12 @@ headerless
 \ Property & parent-call helpers
 \ -------------------------------------------------------------------------
 
+0 value node-phandle
+
 : cur-phandle ( -- ph | 0 )
-  my-self ?dup if
-    ihandle>phandle exit
-  then
-  active-pkg-xt ?dup if execute else 0 then
+  node-phandle ?dup if exit then
+  active-pkg-xt ?dup if execute ?dup if exit then then
+  my-self ?dup if ihandle>phandle else 0 then
 ;
 
 : has-prop? ( str len -- flag )
@@ -239,7 +240,8 @@ d# 36 instance buffer: msc-scratch
 : msc-discover-endpoints ( -- )
   msc-in-ep 0<> msc-out-ep 0<> and if exit then
   msc-addr 0= if exit then
-  my-self 0= my-parent 0= or if exit then
+  my-self 0= if exit then
+  my-parent 0= if exit then
 
   9 alloc-mem to pd-buf
   pd-buf 9 0 fill
@@ -621,6 +623,9 @@ headerless
 ;
 
 : usbmsc-init ( -- )
+  active-pkg-xt ?dup if execute else 0 then
+  dup 0= if drop my-self ?dup if ihandle>phandle else 0 then then
+  to node-phandle
   " name" has-prop? 0= if " disk" device-name then
   " device_type" has-prop? 0= if " block" device-type then
   msc-configure
