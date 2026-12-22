@@ -30,9 +30,6 @@
 #include "timer.h"
 #include "pci.h"
 #include "pci_database.h"
-#ifdef CONFIG_DRIVER_MACIO
-#include "macio.h"
-#endif
 #ifdef CONFIG_DRIVER_USB
 #include "drivers/usb.h"
 #endif
@@ -1043,7 +1040,11 @@ int macio_heathrow_config_cb (const pci_config_t *config)
 	pci_set_ranges(config);
 
 #ifdef CONFIG_DRIVER_MACIO
-        ob_macio_heathrow_init(config->path, config->assigned[0] & ~0x0000000F);
+        feval("\" macio\" eval-fcode-module");
+#if defined(CONFIG_DEBUG_CONSOLE_SERIAL) && defined(CONFIG_PPC)
+        escc_set_early_base((uintptr_t)(config->assigned[0] & ~0x0000000F) +
+                            0x00013000 + (CONFIG_SERIAL_PORT ? 0 : 0x20));
+#endif
 #endif
 	return 0;
 }
@@ -1053,7 +1054,11 @@ int macio_keylargo_config_cb (const pci_config_t *config)
         pci_set_ranges(config);
 
 #ifdef CONFIG_DRIVER_MACIO
-        ob_macio_keylargo_init(config->path, config->assigned[0] & ~0x0000000F);
+        feval("\" macio\" eval-fcode-module");
+#if defined(CONFIG_DEBUG_CONSOLE_SERIAL) && defined(CONFIG_PPC)
+        escc_set_early_base((uintptr_t)(config->assigned[0] & ~0x0000000F) +
+                            0x00013000 + (CONFIG_SERIAL_PORT ? 0 : 0x20));
+#endif
 #endif
         return 0;
 }
