@@ -43,7 +43,7 @@
 #include "libopenbios/ofmem.h"
 
 #define MEMORY_SIZE	(4*1024*1024)	/* 4M ram for hosted system */
-#define DICTIONARY_SIZE	(768*1024)	/* 768k for the dictionary   */
+#define DICTIONARY_SIZE	(1024*1024)	/* 1M for the dictionary   */
 
 #if defined(_FILE_OFFSET_BITS) && (_FILE_OFFSET_BITS==64)
 #define lseek lseek64

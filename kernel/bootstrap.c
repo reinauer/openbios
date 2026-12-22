@@ -32,7 +32,7 @@
 #define MAX_PATH_LEN 256
 
 #define MEMORY_SIZE (1024*1024)	/* 1M ram for hosted system */
-#define DICTIONARY_SIZE (768*1024) /* 768k for the dictionary   */
+#define DICTIONARY_SIZE (1024*1024) /* 1M for the dictionary   */
 #define TRAMPOLINE_SIZE (4*sizeof(cell)) /* 4 cells for the trampoline */
 
 /* state variables */
