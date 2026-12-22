@@ -352,6 +352,23 @@ DECLARE_UNNAMED_NODE(ob_pmu, 0, sizeof(int));
 
 static pmu_t *main_pmu;
 
+#ifdef CONFIG_DRIVER_ADB
+/* ( snd-buf snd-len rcv-buf -- rcv-len ) */
+static void
+pmu_forth_adb_req(void)
+{
+    uint8_t *rcv_buf = (uint8_t *)cell2pointer(POP());
+    int len = (int)POP();
+    const uint8_t *snd_buf = (const uint8_t *)cell2pointer(POP());
+
+    if (!main_pmu || !snd_buf || !rcv_buf || len <= 0) {
+        PUSH(-1);
+        return;
+    }
+    PUSH(pmu_adb_req(main_pmu, snd_buf, len, rcv_buf));
+}
+#endif
+
 static void pmu_reset_all(void)
 {
     pmu_request(main_pmu, PMU_RESET, 0, NULL, NULL, NULL);
@@ -657,18 +674,17 @@ pmu_t *pmu_init(const char *path, phys_addr_t base)
     snprintf(buf, sizeof(buf), "%s/via-pmu", path);
     set_property(aliases, "via-pmu", buf, strlen(buf) + 1);
     pmu->base = base;
+    main_pmu = pmu;
 
 #ifdef CONFIG_DRIVER_ADB
     if (has_adb()) {
-       pmu->adb_bus = adb_bus_new(pmu, &pmu_adb_req);
-       adb_bus_init(buf, pmu->adb_bus);
+        bind_func("(adb-req)", pmu_forth_adb_req);
+        feval("\" adb\" eval-fcode-module");
     }
 #endif
 
     rtc_init(buf);
     powermgt_init(buf);
-
-    main_pmu = pmu;
 
     fword("finish-device");
 

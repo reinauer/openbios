@@ -164,7 +164,10 @@ static int cuda_adb_req (void *host, const uint8_t *snd_buf, int len,
         pos = buffer + 1;
         len -= 1;
     }
-    memcpy(rcv_buf, pos, len);
+    if (len > 0)
+        memcpy(rcv_buf, pos, len);
+    else
+        len = 0;
 
     return len;
 }
@@ -173,6 +176,23 @@ static int cuda_adb_req (void *host, const uint8_t *snd_buf, int len,
 DECLARE_UNNAMED_NODE(ob_cuda, 0, sizeof(int));
 
 static cuda_t *main_cuda;
+
+#ifdef CONFIG_DRIVER_ADB
+/* ( snd-buf snd-len rcv-buf -- rcv-len ) */
+static void
+cuda_forth_adb_req(void)
+{
+    uint8_t *rcv_buf = (uint8_t *)cell2pointer(POP());
+    int len = (int)POP();
+    const uint8_t *snd_buf = (const uint8_t *)cell2pointer(POP());
+
+    if (!main_cuda || !snd_buf || !rcv_buf || len <= 0) {
+        PUSH(-1);
+        return;
+    }
+    PUSH(cuda_adb_req(main_cuda, snd_buf, len, rcv_buf));
+}
+#endif
 
 static void
 ppc32_reset_all(void)
@@ -450,19 +470,14 @@ cuda_t *cuda_init (const char *path, phys_addr_t base)
 
 	cuda->base = base;
 	cuda_writeb(cuda, B, cuda_readb(cuda, B) | TREQ | TIP);
+	main_cuda = cuda;
 #ifdef CONFIG_DRIVER_ADB
-	cuda->adb_bus = adb_bus_new(cuda, &cuda_adb_req);
-	if (cuda->adb_bus == NULL) {
-	    free(cuda);
-	    return NULL;
-	}
-	adb_bus_init(buf, cuda->adb_bus);
+	bind_func("(adb-req)", cuda_forth_adb_req);
+	feval("\" adb\" eval-fcode-module");
 #endif
 
 	rtc_init(buf);
 	powermgt_init(buf);
-
-	main_cuda = cuda;
 
 	fword("finish-device");
 

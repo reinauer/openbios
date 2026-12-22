@@ -1,8 +1,5 @@
-#include "adb_bus.h"
-
 struct cuda_t {
 	phys_addr_t base;
-	adb_bus_t *adb_bus;
 };
 typedef struct cuda_t cuda_t;
 
