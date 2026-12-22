@@ -881,6 +881,12 @@ arch_init( void )
     bind_func("sparc64-dma-sync", dma_sync);
     feval("['] sparc64-dma-sync to (dma-sync)");
 
+        /* Point to the Forth obp-ticks variable before PCI probe so ms works */
+        fword("obp-ticks");
+        obp_ticks_pointer = cell2pointer(POP());
+        bind_func("(sparc64-get-msecs)", sparc64_get_msecs);
+        feval("['] (sparc64-get-msecs) to (get-msecs)");
+
 #ifdef CONFIG_DRIVER_PCI
         push_str("/");
         fword("find-device");
@@ -896,12 +902,6 @@ arch_init( void )
 #endif
         nvconf_init();
         device_end();
-
-        /* Point to the Forth obp-ticks variable */
-        fword("obp-ticks");
-        obp_ticks_pointer = cell2pointer(POP());
-        bind_func("(sparc64-get-msecs)", sparc64_get_msecs);
-        feval("['] (sparc64-get-msecs) to (get-msecs)");
 
         /* Bind to space?@ functions */
         bind_func("spacec@", spacec_read);

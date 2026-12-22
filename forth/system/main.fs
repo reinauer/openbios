@@ -13,6 +13,7 @@ variable PREPOST-list
 variable POST-list
 variable SYSTEM-list
 variable DIAG-list
+variable QUIESCE-list
 
 : PREPOST-initializer ( xt -- )
   PREPOST-list list-add ,
@@ -28,6 +29,26 @@ variable DIAG-list
 
 : DIAG-initializer ( xt -- )
   DIAG-list list-add ,
+;
+
+: QUIESCE-add ( phandle -- )
+  QUIESCE-list list-add ,
+;
+
+: quiesce ( -- )
+  QUIESCE-list begin list-get while
+    @ dup if
+      " quiesce" 2 pick find-method if
+        swap active-package >r active-package!
+        execute
+        r> active-package!
+      else
+        drop
+      then
+    else
+      drop
+    then
+  repeat
 ;
 
 

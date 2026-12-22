@@ -511,6 +511,80 @@ macio_escc_init(const char *path, phys_addr_t addr)
     fword("finish-device");
 }
 
+static void
+macio_probe_ide_channels(phys_addr_t addr, int nb_channels)
+{
+#ifdef CONFIG_DRIVER_IDE
+    int i;
+    u32 props[8];
+    phandle_t dnode;
+
+    for (i = 0; i < nb_channels; i++) {
+        fword("new-device");
+        dnode = get_cur_dev();
+
+        push_str("ata-3");
+        fword("device-name");
+        push_str("ide");
+        fword("device-type");
+
+        set_int_property(dnode, "#address-cells", 1);
+        set_int_property(dnode, "#size-cells", 0);
+        set_property(dnode, "compatible",
+                     (is_oldworld() ? "heathrow-ata" : "keylargo-ata"), 13);
+        set_property(dnode, "model", (i == 0 ? "ata-3" : "ata-4"), 6);
+        set_property(dnode, "AAPL,connector", "ata", 4);
+        set_int_property(dnode, "mmio?", 1);
+        set_int_property(dnode, "reg-shift", 4);
+        set_int_property(dnode, "AAPL,bus-id", i);
+
+        props[0] = 0x00000526;
+        props[1] = 0x00000085;
+        props[2] = 0x00000025;
+        props[3] = 0x00000025;
+        props[4] = 0x00000025;
+        props[5] = 0x00000000;
+        props[6] = 0x00000000;
+        props[7] = 0x00000000;
+        set_property(dnode, "AAPL,pio-timing",
+                     (char *)props, 8 * sizeof(props[0]));
+
+        if (i == 0) {
+            props[0] = 0x0000000d;
+            props[2] = 0x00000002;
+        } else {
+            props[0] = 0x0000000e;
+            props[2] = 0x00000003;
+        }
+        props[1] = 0x00000001;
+        props[3] = 0x00000000;
+        NEWWORLD(set_property(dnode, "interrupts",
+                              (char *)props, 4 * sizeof(props[0])));
+        NEWWORLD(set_int_property(dnode, "#interrupt-cells", 2));
+        props[1] = props[2];
+        OLDWORLD(set_property(dnode, "AAPL,interrupts",
+                              (char *)props, 2 * sizeof(props[0])));
+
+        props[0] = 0x00020000 + i * 0x00001000;
+        props[1] = 0x00001000;
+        props[2] = 0x00008b00 + i * 0x0200;
+        props[3] = 0x0200;
+        set_property(dnode, "reg", (char *)props, 4 * sizeof(props[0]));
+
+        set_int_property(dnode, "address",
+                         addr + 0x00020000 + i * 0x00001000);
+        props[0] = addr + 0x00020000 + i * 0x00001000;
+        props[1] = addr + 0x00008b00 + i * 0x0200;
+        OLDWORLD(set_property(dnode, "AAPL,address",
+                              (char *)props, 2 * sizeof(props[0])));
+
+        feval("\" (ide-probe-chan)\" $find if execute else 2drop "
+              "\" ide\" eval-fcode-module then");
+        fword("finish-device");
+    }
+#endif
+}
+
 void
 ob_macio_heathrow_init(const char *path, phys_addr_t addr)
 {
@@ -521,7 +595,7 @@ ob_macio_heathrow_init(const char *path, phys_addr_t addr)
     cuda_init(path, addr);
     macio_nvram_init(path, addr);
     macio_escc_init(path, addr);
-    macio_ide_init(path, addr, 2);
+    macio_probe_ide_channels(addr, 2);
 
     aliases = find_dev("/aliases");
     set_property(aliases, "mac-io", path, strlen(path) + 1);
@@ -542,7 +616,7 @@ ob_macio_keylargo_init(const char *path, phys_addr_t addr)
     }
 
     macio_escc_init(path, addr);
-    macio_ide_init(path, addr, 2);
+    macio_probe_ide_channels(addr, 2);
     openpic_init(path, addr);
 
     aliases = find_dev("/aliases");

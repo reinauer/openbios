@@ -687,13 +687,69 @@ int simba_config_cb(const pci_config_t *config)
     return 0;
 }
 
+#ifdef CONFIG_DRIVER_IDE
+static void
+pci_ide_probe(const char *path, uint32_t io0, uint32_t ctl0,
+              uint32_t io1, uint32_t ctl1)
+{
+    const char *dev_name =
+#ifdef CONFIG_IDE_DEV_NAME
+        CONFIG_IDE_DEV_NAME;
+#else
+        "ide";
+#endif
+    const char *dev_type =
+#ifdef CONFIG_IDE_DEV_TYPE
+        CONFIG_IDE_DEV_TYPE;
+#else
+        "ide";
+#endif
+    int first_unit =
+#ifdef CONFIG_IDE_FIRST_UNIT
+        CONFIG_IDE_FIRST_UNIT;
+#else
+        0;
+#endif
+    int has_irq =
+#if !defined(CONFIG_PPC) && !defined(CONFIG_SPARC64)
+        1;
+#else
+        0;
+#endif
+    phandle_t target = get_cur_dev();
+
+    if (path) {
+        phandle_t p = find_dev(path);
+        if (p)
+            target = p;
+    }
+
+    feval("\" (ide-probe-bus)\" $find if drop else 2drop "
+          "\" /packages\" find-device new-device "
+          "\" ide\" eval-fcode-module finish-device then");
+    PUSH(target);
+    fword("active-package!");
+    PUSH(io0);
+    PUSH(ctl0);
+    PUSH(io1);
+    PUSH(ctl1);
+    push_str(dev_name);
+    push_str(dev_type);
+    PUSH(first_unit);
+    PUSH(has_irq);
+    fword("(ide-probe-bus)");
+}
+#endif
+
 int ide_config_cb2 (const pci_config_t *config)
 {
-	ob_ide_init(config->path,
-		    config->assigned[0] & ~0x0000000F,
-		    (config->assigned[1] & ~0x0000000F) + 2,
-		    config->assigned[2] & ~0x0000000F,
-		    (config->assigned[3] & ~0x0000000F) + 2);
+#ifdef CONFIG_DRIVER_IDE
+	pci_ide_probe(config->path,
+		      config->assigned[0] & ~0x0000000F,
+		      (config->assigned[1] & ~0x0000000F) + 2,
+		      config->assigned[2] & ~0x0000000F,
+		      (config->assigned[3] & ~0x0000000F) + 2);
+#endif
 	return 0;
 }
 
@@ -1412,7 +1468,7 @@ int i82378_config_cb(const pci_config_t *config)
     pci_init_pc_kbd(config->path, "keyboard", arch->io_base, 0x60ULL, 0);
 #endif
 #ifdef CONFIG_DRIVER_IDE
-    ob_ide_init(config->path, 0x1f0, 0x3f6, 0x170, 0x376);
+    pci_ide_probe(config->path, 0x1f0, 0x3f6, 0x170, 0x376);
 #endif
 
     return 0;

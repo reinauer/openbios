@@ -55,13 +55,6 @@ static inline int has_adb(void)
 /* arch/sparc32/console.c */
 void kbd_init(uint64_t base);
 #endif
-#ifdef CONFIG_DRIVER_IDE
-/* drivers/ide.c */
-int ob_ide_init(const char *path, uint32_t io_port0, uint32_t ctl_port0,
-                uint32_t io_port1, uint32_t ctl_port1);
-void ob_ide_quiesce(void);
-int macio_ide_init(const char *path, uint32_t addr, int nb_channels);
-#endif
 #ifdef CONFIG_DRIVER_LSI_53C810
 /* drivers/lsi.c */
 int ob_lsi_init(const char *path, uint64_t mmio, uint64_t ram);
