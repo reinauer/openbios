@@ -5,7 +5,6 @@
 #include "config.h"
 #include "libopenbios/bindings.h"
 #include "libopenbios/initprogram.h"
-#include "arch/common/nvram.h"
 
 void boot(void);
 void *load_elf(char *spec);

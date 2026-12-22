@@ -314,7 +314,7 @@ newworld_startup( void )
 	if( entry ) {
 		OSI_ABlkBlessDisk( 0 /*channel*/, bootunit );
 
-		update_nvram();
+		fword("(update-nvram)");
 		transfer_control_to_elf( (unsigned long)entry );
 		/* won't come here */
 		return;
@@ -346,7 +346,7 @@ yaboot_startup( void )
 		close_io( fd );
 		encode_bootpath( paths[i], "" );
 
-		update_nvram();
+		fword("(update-nvram)");
 		transfer_control_to_elf( entry );
 		/* won't come here */
 	}

@@ -93,6 +93,24 @@ entry( void )
 }
 
 static void
+forth_arch_nvram_size(void)
+{
+	PUSH(arch_nvram_size());
+}
+
+static void
+forth_arch_nvram_get(void)
+{
+	arch_nvram_get((char *)cell2pointer(POP()));
+}
+
+static void
+forth_arch_nvram_put(void)
+{
+	arch_nvram_put((char *)cell2pointer(POP()));
+}
+
+static void
 setenv( char *env, char *value )
 {
 	push_str( value );
@@ -109,9 +127,13 @@ arch_of_init( void )
 	int autoboot;
 
 	devtree_init();
-	nvram_init("/pci/mac-io/nvram");
 	openbios_init();
 	modules_init();
+	bind_func("(arch-nvram-size)", forth_arch_nvram_size);
+	bind_func("(arch-nvram-get)", forth_arch_nvram_get);
+	bind_func("(arch-nvram-put)", forth_arch_nvram_put);
+	feval("\" /pci/mac-io/nvram\" find-device new-device "
+	      "\" nvram\" eval-fcode-module finish-device (nvconf-init)");
         setup_timers();
 #ifdef CONFIG_DRIVER_PCI
 	ob_pci_init();

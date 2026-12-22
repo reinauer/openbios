@@ -14,8 +14,6 @@
 #include "libopenbios/initprogram.h"
 #include "drivers/drivers.h"
 #include "dict.h"
-#include "arch/common/nvram.h"
-#include "packages/nvram.h"
 #include "libopenbios/sys_info.h"
 #include "openbios.h"
 #include "drivers/pci.h"
@@ -38,11 +36,8 @@
 
 // XXX
 #define NVRAM_BASE       0x2000
-#define NVRAM_SIZE       0x2000
 #define NVRAM_IDPROM     0x1fd8
 #define NVRAM_IDPROM_SIZE 32
-#define NVRAM_OB_START   (0)
-#define NVRAM_OB_SIZE    ((NVRAM_IDPROM - NVRAM_OB_START) & ~15)
 
 static uint8_t idprom[NVRAM_IDPROM_SIZE];
 const pci_arch_t *arch;
@@ -564,18 +559,9 @@ static void nvram_read(uint16_t offset, char *buf, unsigned int nbytes)
     }
 }
 
-static void nvram_write(uint16_t offset, const char *buf, unsigned int nbytes)
-{
-    unsigned int i;
-
-    for (i = 0; i < nbytes; i++) {
-        outb(buf[i], NVRAM_BASE + offset + i);
-    }
-}
-
 static uint8_t qemu_uuid[16];
 
-void arch_nvram_get(char *data)
+static void sparc64_boot_config_init(void)
 {
     char *obio_cmdline;
     uint32_t size = 0;
@@ -640,8 +626,6 @@ void arch_nvram_get(char *data)
         printk("initrd phys %llx virt %x size 0x%llx\n", initrd_image, INITRD_VIRT_ADDR, initrd_size);
     if (size)
         printk("kernel cmdline %s\n", obio_cmdline);
-
-    nvram_read(NVRAM_OB_START, data, NVRAM_OB_SIZE);
 
     temp = fw_cfg_read_i32(FW_CFG_NB_CPUS);
 
@@ -788,16 +772,6 @@ void arch_nvram_get(char *data)
     push_str(stdout_path);
     push_str("output-device");
     fword("$setenv");
-}
-
-void arch_nvram_put(char *data)
-{
-    nvram_write(0, data, NVRAM_OB_SIZE);
-}
-
-int arch_nvram_size(void)
-{
-    return NVRAM_OB_SIZE;
 }
 
 void setup_timers(void)
@@ -1016,7 +990,8 @@ arch_init( void )
 
         feval("0 to my-self");
 #endif
-        nvconf_init();
+        fword("(nvconf-init)");
+        sparc64_boot_config_init();
         device_end();
 
         /* Bind power functions */

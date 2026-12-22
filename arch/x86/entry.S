@@ -344,17 +344,6 @@ x86_peek_recovery:
         movl    $-1, %eax
         ret
 
-        .globl  arch_nvram_size, arch_nvram_get, arch_nvram_put
-arch_nvram_size:
-        xor     %eax, %eax
-        ret
-
-arch_nvram_get:
-        ret
-
-arch_nvram_put:
-        ret
-
         .globl  arch_client_callback
 arch_client_callback:
         movl    4(%esp), %eax

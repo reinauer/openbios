@@ -25,7 +25,6 @@
 #include "libopenbios/bindings.h"
 #include "libopenbios/console.h"
 #include "drivers/pci.h"
-#include "arch/common/nvram.h"
 #include "drivers/drivers.h"
 #include "qemu/qemu.h"
 #include "libopenbios/ofmem.h"

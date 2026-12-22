@@ -23,12 +23,21 @@ h# 7f  constant nv-sig-free
   $find if exit then 2drop 0
 ;
 
-" (arch-nvram-size)"   find-xt value arch-nv-size-xt
-" (arch-nvram-get)"    find-xt value arch-nv-get-xt
-" (arch-nvram-put)"    find-xt value arch-nv-put-xt
 " nvram-load-configs"  find-xt value nv-load-cfg-xt
 " nvram-store-configs" find-xt value nv-store-cfg-xt
 " set-defaults"        find-xt value set-defaults-xt
+
+: (call-arch-nv-size) ( -- size )
+  " (arch-nvram-size)" find-xt ?dup if execute else 0 then
+;
+
+: (call-arch-nv-get) ( buf -- )
+  " (arch-nvram-get)" find-xt ?dup if execute else drop then
+;
+
+: (call-arch-nv-put) ( buf -- )
+  " (arch-nvram-put)" find-xt ?dup if execute else drop then
+;
 
 \ Shared 4-cell NVRAM backing state across /packages/nvram and /.../nvram:
 \   [+0] data ptr, [+1 cell] total size,
@@ -172,21 +181,21 @@ h# 7f  constant nv-sig-free
   nv-cfg@ 0= if exit then
   nv-cfg@ h# 10 + nv-cfgsz@
   nv-store-cfg-xt ?dup if execute else 2drop then
-  nv-data@ arch-nv-put-xt ?dup if execute else drop then
+  nv-data@ (call-arch-nv-put)
 ;
 
 : (nvram-conf-init) ( -- )
   false to nv-once?
   0 nv-cfg!
   0 nv-cfgsz!
-  arch-nv-size-xt 0= if exit then
-  arch-nv-size-xt execute dup nv-size!
+  (call-arch-nv-size) dup 0<= if drop exit then
+  dup nv-size!
   nv-data@ 0= if
     dup alloc-mem nv-data!
   then
   drop
   nv-data@ 0= if exit then
-  nv-data@ arch-nv-get-xt ?dup if execute else drop then
+  nv-data@ (call-arch-nv-get)
 
   \ Scan partitions; on corruption or missing "common" partition, zap and retry
   2 0 do

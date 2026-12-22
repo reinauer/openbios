@@ -125,7 +125,7 @@ briq_startup( void )
 		close_io( fd );
 		encode_bootpath( paths[i], args[i] );
 
-		update_nvram();
+		fword("(update-nvram)");
 		transfer_control_to_elf( entry );
 		/* won't come here */
 	}

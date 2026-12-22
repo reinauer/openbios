@@ -18,7 +18,6 @@
 
 #include "config.h"
 #include "kernel/kernel.h"
-#include "arch/common/nvram.h"
 #include "libopenbios/bindings.h"
 #include "drivers/drivers.h"
 #include "libc/vsprintf.h"
@@ -77,69 +76,4 @@ printk( const char *fmt, ... )
 		putchar( *p );
 	}
 	return i;
-}
-
-static int macio_nvram_shift(void)
-{
-    if (is_oldworld()) {
-        return 4;
-    }
-    return fw_cfg_read_i32(FW_CFG_PPC_NVRAM_FLAT) ? 0 : 1;
-}
-
-static volatile char *macio_nvram_base(void)
-{
-    unsigned long r = fw_cfg_read_i32(FW_CFG_PPC_NVRAM_ADDR);
-    if (is_oldworld()) {
-        phys_addr_t macio = 0x80800000;
-        phandle_t ph = find_dev("mac-io");
-        if (ph) {
-            int len;
-            u32 *aa = (u32 *)get_property(ph, "assigned-addresses", &len);
-            if (aa && len >= 12) {
-                macio = aa[2] & ~0x0000000f;
-            }
-        }
-        return (volatile char *)(uintptr_t)(macio + (r ? r : 0x60000));
-    }
-    return (volatile char *)(uintptr_t)(r ? r : 0xfff04000);
-}
-
-int arch_nvram_size(void)
-{
-    if (is_apple()) {
-        int shift = macio_nvram_shift();
-        return (is_oldworld() ? 0x20000 : 0x4000) >> shift;
-    } else {
-        // not implemented
-    }
-    return 0;
-}
-
-void arch_nvram_put(char *buf)
-{
-    if (is_apple()) {
-        int i, size = arch_nvram_size();
-        unsigned int shift = macio_nvram_shift();
-        volatile char *nvram = macio_nvram_base();
-        for (i = 0; i < size; i++) {
-            nvram[i << shift] = buf[i];
-        }
-    } else {
-        // not implemented
-    }
-}
-
-void arch_nvram_get(char *buf)
-{
-    if (is_apple()) {
-        int i, size = arch_nvram_size();
-        unsigned int shift = macio_nvram_shift();
-        volatile char *nvram = macio_nvram_base();
-        for (i = 0; i < size; i++) {
-            buf[i] = nvram[i << shift];
-        }
-    } else {
-        // not implemented
-    }
 }

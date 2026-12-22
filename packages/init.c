@@ -30,6 +30,7 @@ init_fcode_package(const char *name)
 void
 modules_init( void )
 {
+	init_fcode_package("nvram");
 #ifdef CONFIG_CMDLINE
 	init_fcode_package("cmdline");
 #endif

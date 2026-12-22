@@ -2,7 +2,6 @@
 
  <library name="packages" type="static" target="target">
   <object source="init.c"/>
-  <object source="nvram.c"/>
   <object source="molvideo.c" condition="MOL"/>
  </library>
 

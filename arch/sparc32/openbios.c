@@ -15,8 +15,6 @@
 #include "dict.h"
 #include "kernel/kernel.h"
 #include "kernel/stack.h"
-#include "arch/common/nvram.h"
-#include "packages/nvram.h"
 #include "../../drivers/timer.h" // XXX
 #include "libopenbios/sys_info.h"
 #include "openbios.h"
@@ -858,27 +856,6 @@ volatile unsigned char *power_reg;
 volatile unsigned int *reset_reg;
 volatile struct sun4m_timer_regs *counter_regs;
 static volatile uintptr_t intregs_base;
-static unsigned char *obio_nvram;
-
-#define NVRAM_OB_START   (0)
-#define NVRAM_OB_SIZE    ((0x1fd8 - NVRAM_OB_START) & ~15)
-
-void arch_nvram_get(char *data)
-{
-    if (obio_nvram)
-        memcpy(data, &obio_nvram[NVRAM_OB_START], NVRAM_OB_SIZE);
-}
-
-void arch_nvram_put(char *data)
-{
-    if (obio_nvram)
-        memcpy(&obio_nvram[NVRAM_OB_START], data, NVRAM_OB_SIZE);
-}
-
-int arch_nvram_size(void)
-{
-    return NVRAM_OB_SIZE;
-}
 
 /* SMP CPU boot structure */
 struct smp_cfg {
@@ -954,11 +931,6 @@ static void forth_set_int_regs(void)
     intregs_base = (uintptr_t)POP();
 }
 
-static void forth_set_nvram_addr(void)
-{
-    obio_nvram = cell2pointer(POP());
-}
-
 static void
 arch_init( void )
 {
@@ -1019,7 +991,6 @@ arch_init( void )
         bind_func("(set-power-reg)", forth_set_power_reg);
         bind_func("(set-reset-reg)", forth_set_reset_reg);
         bind_func("(set-int-regs)", forth_set_int_regs);
-        bind_func("(set-nvram-addr)", forth_set_nvram_addr);
 
 #ifdef CONFIG_DRIVER_OBIO
         mem_size = fw_cfg_read_i32(FW_CFG_RAM_SIZE);
@@ -1031,7 +1002,7 @@ arch_init( void )
         feval("\" obio\" eval-fcode-module");
 
         ob_smp_init(mem_size);
-        nvconf_init();
+        fword("(nvconf-init)");
 #endif
 #ifdef CONFIG_DRIVER_SBUS
 #ifdef CONFIG_DEBUG_CONSOLE_VIDEO

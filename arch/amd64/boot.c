@@ -5,7 +5,6 @@
 #include "config.h"
 #include "libopenbios/bindings.h"
 #include "libopenbios/elfload.h"
-#include "arch/common/nvram.h"
 #include "libopenbios/sys_info.h"
 
 int elf_load(struct sys_info *, const char *filename, const char *cmdline);

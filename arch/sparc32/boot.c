@@ -4,7 +4,6 @@
 #undef BOOTSTRAP
 #include "config.h"
 #include "libopenbios/bindings.h"
-#include "arch/common/nvram.h"
 #include "drivers/drivers.h"
 #include "libc/vsprintf.h"
 #include "libopenbios/initprogram.h"
