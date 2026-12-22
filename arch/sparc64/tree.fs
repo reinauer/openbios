@@ -23,16 +23,11 @@ include config.fs
   2drop
 ;
 
-: sparc64-dma-map-in  ( virt size cacheable? -- devaddr )
-  2drop
-;
-
 : sparc64-dma-map-out  ( virt devaddr size -- )
   (dma-sync)
 ;
 
 ['] sparc64-dma-free to (dma-free)
-['] sparc64-dma-map-in to (dma-map-in)
 ['] sparc64-dma-map-out to (dma-map-out)
 
 \ -------------------------------------------------------------

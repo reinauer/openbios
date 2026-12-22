@@ -85,11 +85,6 @@ int escc_uart_init(phys_addr_t port, unsigned long speed);
 void escc_uart_putchar(int c);
 #endif
 #endif
-#ifdef CONFIG_DRIVER_VIRTIO_BLK
-void ob_virtio_init(const char *path, const char *dev_name, uint64_t common_cfg,
-                    uint64_t device_cfg, uint64_t notify_base, uint32_t notify_mult,
-                    int idx);
-#endif
 
 /* drivers/timer.c */
 void setup_timers(void);

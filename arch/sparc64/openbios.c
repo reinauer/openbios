@@ -866,19 +866,29 @@ dma_alloc(void)
     }
 }
 
+/* ( virt size cacheable? -- devaddr ) */
+static void
+dma_map_in(void)
+{
+    ucell mode;
+    phys_addr_t phys;
+
+    POP();
+    POP();
+    ucell virt = POP();
+
+    phys = ofmem_translate(virt, &mode);
+    PUSH((phys != (phys_addr_t)-1) ? (ucell)phys : virt);
+}
+
 /* ( virt devaddr size -- ) */
 static void
 dma_sync(void)
 {
-    ucell size = POP();
     POP();
-    ucell virt = POP();
-    ucell va;
-
-    for (va = virt; va < virt + size; va += PAGE_SIZE_8K) {
-        itlb_demap(va);
-        dtlb_demap(va);
-    }
+    POP();
+    POP();
+    __asm__ __volatile__("membar #Sync" ::: "memory");
 }
 
 extern volatile uint64_t *obp_ticks_pointer;
@@ -937,32 +947,12 @@ sparc64_ofmem_map_io(void)
     PUSH(ofmem_map_io(phys, size));
 }
 
-#ifdef CONFIG_DRIVER_VIRTIO_BLK
-static void
-sparc64_ob_virtio_init(void)
-{
-    int idx = (int)POP();
-    uint32_t notify_mult = (uint32_t)POP();
-    uint64_t notify_base = (uint64_t)POP();
-    uint64_t device_cfg = (uint64_t)POP();
-    uint64_t common_cfg = (uint64_t)POP();
-    char *path = get_path_from_ph(get_cur_dev());
-
-    ob_virtio_init(path ? path : "/pci/scsi", "virtio-blk",
-                   common_cfg, device_cfg, notify_base, notify_mult, idx);
-    free(path);
-}
-#endif
-
 static void
 sparc64_pci_init(void)
 {
     device_end();
     bind_func("(pci-map-io)", sparc64_pci_map_io);
     bind_func("(ofmem-map-io)", sparc64_ofmem_map_io);
-#ifdef CONFIG_DRIVER_VIRTIO_BLK
-    bind_func("(ob-virtio-init)", sparc64_ob_virtio_init);
-#endif
 
     push_str("/");
     fword("find-device");
@@ -993,6 +983,8 @@ arch_init( void )
 
     bind_func("sparc64-dma-alloc", dma_alloc);
     feval("['] sparc64-dma-alloc to (dma-alloc)");
+    bind_func("sparc64-dma-map-in", dma_map_in);
+    feval("['] sparc64-dma-map-in to (dma-map-in)");
     bind_func("sparc64-dma-sync", dma_sync);
     feval("['] sparc64-dma-sync to (dma-sync)");
 

@@ -922,23 +922,6 @@ ppc_pci_map_io(void)
     PUSH(virt);
 }
 
-#ifdef CONFIG_DRIVER_VIRTIO_BLK
-static void
-ppc_ob_virtio_init(void)
-{
-    int idx = (int)POP();
-    uint32_t notify_mult = (uint32_t)POP();
-    uint64_t notify_base = (uint64_t)POP();
-    uint64_t device_cfg = (uint64_t)POP();
-    uint64_t common_cfg = (uint64_t)POP();
-    char *path = get_path_from_ph(get_cur_dev());
-
-    ob_virtio_init(path ? path : "/pci/scsi", "virtio-blk",
-                   common_cfg, device_cfg, notify_base, notify_mult, idx);
-    free(path);
-}
-#endif
-
 #ifdef CONFIG_DRIVER_LSI_53C810
 static void
 ppc_ob_lsi_init(void)
@@ -969,9 +952,6 @@ ppc_pci_init(void)
 {
     device_end();
     bind_func("(pci-map-io)", ppc_pci_map_io);
-#ifdef CONFIG_DRIVER_VIRTIO_BLK
-    bind_func("(ob-virtio-init)", ppc_ob_virtio_init);
-#endif
 #ifdef CONFIG_DRIVER_LSI_53C810
     bind_func("(ob-lsi-init)", ppc_ob_lsi_init);
 #endif

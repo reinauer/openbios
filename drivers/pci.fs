@@ -146,7 +146,6 @@ headerless
 " spacec!"            (find-xt) value spacec!-xt
 " spacew!"            (find-xt) value spacew!-xt
 " spacel!"            (find-xt) value spacel!-xt
-" (ob-virtio-init)"   (find-xt) value ob-virtio-xt
 " (ob-lsi-init)"      (find-xt) value ob-lsi-xt
 " (ob-ohci-init)"     (find-xt) value ob-ohci-xt
 " (ide-probe-bus)"    (find-xt) value ide-probe-bus-xt
@@ -1262,8 +1261,8 @@ headerless
 
   cur-vid h# 1af4 = if
     cur-did h# 1001 = cur-did h# 1042 = or if
-      " scsi" device-name " scsi" device-type
       cur-did h# 1001 = if " pci1af4,1001" else " pci1af4,1042" then
+      2dup device-name " block" device-type
       encode-string " pciclass,01018f" encode-string encode+ " compatible" property
       exit
     then
@@ -1656,18 +1655,10 @@ headerless
 0 value vt-off
 0 value vt-virt
 0 value vt-found
-0 value vt-common
-0 value vt-device
-0 value vt-notify
-0 value vt-nmult
 
 : configure-virtio-blk ( cfg-bdf -- )
   dup pci-reg-status + cfg-w@ pci-sts-cap-list and 0= if drop exit then
   0 to vt-found
-  0 to vt-common
-  0 to vt-device
-  0 to vt-notify
-  0 to vt-nmult
   dup pci-reg-cap-list + cfg-b@ to vt-cap-idx
   begin vt-cap-idx 0<> while
     dup vt-cap-idx + cfg-b@ to vt-vndr
@@ -1676,40 +1667,20 @@ headerless
       dup vt-cap-idx + 4 + cfg-b@ to vt-bar
       dup vt-cap-idx + 8 + cfg-l@ to vt-off
       vt-bar 6 < if
-        " virtio-blk" has-fcode-module? if
-          vt-bar 4 * pci-reg-bar0 + pci-bar>pci-addr if
-            pci-phys>virt vt-off + to vt-virt
-            vt-cfg-type case
-              1 of
-                vt-virt encode-int " common-cfg" property
-                vt-found 1 or to vt-found
-              endof
-              2 of
-                vt-virt encode-int " notify-base" property
-                dup vt-cap-idx + d# 16 + cfg-l@ encode-int " notify-mult" property
-                vt-found 2 or to vt-found
-              endof
-              4 of
-                vt-virt encode-int " device-cfg" property
-                vt-found 4 or to vt-found
-              endof
-            endcase
-          then
-        else
-          dev-assigned vt-bar cells + @ h# 0f invert and
-          pci-host-mem-off + vt-off + to vt-virt
+        vt-bar 4 * pci-reg-bar0 + pci-bar>pci-addr if
+          pci-phys>virt vt-off + to vt-virt
           vt-cfg-type case
             1 of
-              vt-virt to vt-common
+              vt-virt encode-int " common-cfg" property
               vt-found 1 or to vt-found
             endof
             2 of
-              vt-virt to vt-notify
-              dup vt-cap-idx + d# 16 + cfg-l@ to vt-nmult
+              vt-virt encode-int " notify-base" property
+              dup vt-cap-idx + d# 16 + cfg-l@ encode-int " notify-mult" property
               vt-found 2 or to vt-found
             endof
             4 of
-              vt-virt to vt-device
+              vt-virt encode-int " device-cfg" property
               vt-found 4 or to vt-found
             endof
           endcase
@@ -1722,16 +1693,7 @@ headerless
   vt-found 7 = if
     dup pci-reg-command + cfg-w@ pci-cmd-bus-master or
     over pci-reg-command + cfg-w!
-    " virtio-blk" has-fcode-module? if
-      " virtio-blk" run-fcode-module drop
-    else
-      ob-virtio-xt ?dup if
-        >r
-        vt-common vt-device vt-notify vt-nmult
-        cur-did h# ff and 1-
-        r> execute
-      then
-    then
+    " virtio-blk" run-fcode-module drop
   then
   drop
 ;
