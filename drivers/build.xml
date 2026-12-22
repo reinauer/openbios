@@ -29,5 +29,6 @@
  <fcode source="usbhub.fs" name="usbhub.bin" module="usbhub" condition="DRIVER_PCI" />
  <fcode source="usbmsc.fs" name="usbmsc.bin" module="usbmsc" condition="DRIVER_PCI" />
  <fcode source="usbohci.fs" name="usbohci.bin" module="usbohci" condition="DRIVER_PCI" />
+ <fcode source="usbuhci.fs" name="usbuhci.bin" module="usbuhci" condition="DRIVER_PCI" />
 
 </build>
