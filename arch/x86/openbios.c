@@ -17,7 +17,6 @@
 #include "drivers/drivers.h"
 #include "drivers/pci.h"
 #include "libopenbios/sys_info.h"
-#include "libopenbios/video.h"
 #include "openbios.h"
 #include "relocate.h"
 #include "boot.h"
@@ -214,10 +213,8 @@ arch_init( void )
 	}
 #endif
 #ifdef CONFIG_XBOX
-	setup_video();
-
 	/* Force video to 32-bit depth */
-	VIDEO_DICT_VALUE(video.depth) = 32;
+	feval("setup-video d# 32 to depth-bits openbios-video-width 4 * to line-bytes");
 
 	init_video();
 	node_methods_init();

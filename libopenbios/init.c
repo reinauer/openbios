@@ -22,7 +22,6 @@
 #include "libopenbios/initprogram.h"
 #include "libopenbios/of.h"
 #include "libopenbios/sys_info.h"
-#include "libopenbios/video.h"
 #ifdef CONFIG_LOADER_ELF
 #include "arch/common/elf.h"
 #include "asm/elf.h"
@@ -290,7 +289,4 @@ openbios_init( void )
 
 	// Bind ROM FCode module registry (.rodata)
 	fcode_modules_init();
-
-	// Bind video setup helper for FCode display drivers
-	bind_func("setup-video", setup_video);
 }

@@ -11,7 +11,6 @@
   <object source="ipchecksum.c"/>
   <object source="linuxbios_info.c" condition="LINUXBIOS"/>
   <object source="ofmem_common.c" condition="OFMEM"/>
-  <object source="video_common.c"/>
  </library>
 
  <dictionary name="openbios" target="forth">

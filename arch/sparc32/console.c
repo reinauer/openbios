@@ -13,7 +13,6 @@
 #include "openbios.h"
 #include "libopenbios/console.h"
 #include "libopenbios/ofmem.h"
-#include "libopenbios/video.h"
 
 #ifdef CONFIG_DEBUG_CONSOLE
 

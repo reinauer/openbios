@@ -673,17 +673,21 @@ defer fb8-invertrect
   ;
   
 : fb8-insert-characters ( n -- )
-  \ numcopy = ( #columns - column# - n )
-  #columns over - column# -
-  char-width * depth-bytes * ( n numbytescopy )
+  #columns column# - min 0 max
+  dup 0= if drop exit then
+  #columns column# - over - dup 0> if
+    char-width * depth-bytes *         ( n numbytescopy )
+    over column# + line# fb8-curpos2addr
+    column# line# fb8-curpos2addr      ( n numbytescopy destaddr srcaddr )
+    char-height 0 do
+      3dup swap rot move
+      line-bytes + swap line-bytes + swap
+    loop
+    3drop
+  else
+    drop
+  then
 
-  over column# + line# fb8-curpos2addr
-  column# line# fb8-curpos2addr ( n numbytescopy destaddr srcaddr )
-  char-height 0 do
-    3dup swap rot move
-    line-bytes + swap line-bytes + swap
-  loop 3drop
-  
   background-color
   column# char-width * window-left + line# char-height * window-top +
   3 pick char-width * char-height
@@ -692,16 +696,20 @@ defer fb8-invertrect
   ;
 
 : fb8-delete-characters ( n -- )
-  \ numcopy = ( #columns - column# - n )
-  #columns over - column# -
-  char-width * depth-bytes * ( n numbytescopy )
-
-  over column# + line# fb8-curpos2addr
-  column# line# fb8-curpos2addr swap ( n numbytescopy destaddr srcaddr )
-  char-height 0 do
-    3dup swap rot move
-    line-bytes + swap line-bytes + swap
-  loop 3drop
+  #columns column# - min 0 max
+  dup 0= if drop exit then
+  #columns column# - over - dup 0> if
+    char-width * depth-bytes *         ( n numbytescopy )
+    over column# + line# fb8-curpos2addr
+    column# line# fb8-curpos2addr swap ( n numbytescopy destaddr srcaddr )
+    char-height 0 do
+      3dup swap rot move
+      line-bytes + swap line-bytes + swap
+    loop
+    3drop
+  else
+    drop
+  then
 
   background-color
   over #columns swap - char-width * window-left + line# char-height * window-top +
@@ -711,23 +719,33 @@ defer fb8-invertrect
   ;
 
 : fb8-insert-lines ( n -- )
-  \ numcopy = ( #lines - n )
-  #lines over - char-height *
-  over line# char-height *
-  swap char-height * over +
-  fb8-copy-lines
+  #lines line# - min 0 max
+  dup 0= if drop exit then
+  #lines line# - over - dup 0> if
+    char-height *                      ( n numlinescopy )
+    line# char-height *                ( n numlinescopy from )
+    2 pick char-height * over +        ( n numlinescopy from to )
+    fb8-copy-lines
+  else
+    drop
+  then
 
   char-height * line# char-height *
   fb8-clear-lines
   ;
-  
+
 : fb8-delete-lines ( n -- )
-  \ numcopy = ( #lines - ( line# + n )) * char-height
-  #lines over line# + - char-height *
-  over line# + char-height *
-  line# char-height *
-  fb8-copy-lines
-  
+  #lines line# - min 0 max
+  dup 0= if drop exit then
+  #lines line# - over - dup 0> if
+    char-height *                      ( n numlinescopy )
+    over line# + char-height *         ( n numlinescopy from )
+    line# char-height *                ( n numlinescopy from to )
+    fb8-copy-lines
+  else
+    drop
+  then
+
   #lines over - char-height *
   dup #lines char-height * swap - swap
   fb8-clear-lines
@@ -961,4 +979,59 @@ create iso6429-palette
   loop drop
 
   fb8-erase-screen
+;
+
+false value (fw-cfg-video?)
+h# 8000 value (fw-cfg-w-key)
+h# 8001 value (fw-cfg-h-key)
+h# 8002 value (fw-cfg-d-key)
+
+[IFDEF] CONFIG_QEMU
+true to (fw-cfg-video?)
+[THEN]
+
+[IFDEF] CONFIG_SPARC32
+h# 8001 to (fw-cfg-w-key)
+h# 8002 to (fw-cfg-h-key)
+h# 8000 to (fw-cfg-d-key)
+[THEN]
+
+: setup-video ( -- )
+  d# 800 to openbios-video-width
+  d# 600 to openbios-video-height
+  d# 8   to depth-bits
+  d# 800 to line-bytes
+
+  (fw-cfg-video?) if
+    s" fw-cfg-read-i16" $find if
+      >r
+      (fw-cfg-w-key) r@ execute       ( w )
+      (fw-cfg-h-key) r@ execute       ( w h )
+      (fw-cfg-d-key) r> execute       ( w h d )
+      2 pick 0<> 2 pick 0<> and over 0<> and if
+        dup to depth-bits
+        over to openbios-video-height
+        2 pick to openbios-video-width
+        nip d# 7 + d# 8 / * to line-bytes
+      else
+        3drop
+      then
+    else
+      2drop
+    then
+  then
+
+  (select-romfont)
+
+  my-self active-package 0 to my-self
+  s" /options" (find-dev) if
+    active-package!
+    base @ >r decimal
+    openbios-video-width (romfont-width) /
+    0 <# #s #> encode-string s" screen-#columns" property
+    openbios-video-height (romfont-height) /
+    0 <# #s #> encode-string s" screen-#rows" property
+    r> base !
+  then
+  active-package! to my-self
 ;
