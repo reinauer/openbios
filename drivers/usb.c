@@ -32,6 +32,7 @@
  */
 
 #include "config.h"
+#include "libopenbios/bindings.h"
 #include "drivers/usb.h"
 #include "usb.h"
 #include "timer.h"
@@ -351,6 +352,251 @@ usb_decode_interval(const int speed, const endpoint_type type, const unsigned ch
 #undef LOG2
 }
 
+#ifdef CONFIG_USB_HID
+#define MAX_USB_HC_BINDINGS 8
+
+struct usb_hc_binding {
+	phandle_t ph;
+	hci_t *hc;
+};
+
+struct usb_forth_intrq {
+	hci_t *hc;
+	endpoint_t *ep;
+	void *q;
+	int reqsize;
+};
+
+static struct usb_hc_binding usb_hc_bindings[MAX_USB_HC_BINDINGS];
+
+static hci_t *
+usb_hc_for_self(void)
+{
+	ihandle_t ih = my_self();
+	phandle_t ph = ih ? ih_to_phandle(ih) : get_cur_dev();
+	int i;
+
+	for (i = 0; i < MAX_USB_HC_BINDINGS; i++) {
+		if (usb_hc_bindings[i].ph == ph)
+			return usb_hc_bindings[i].hc;
+	}
+	return usb_hcs;
+}
+
+static void
+usb_hc_open(void)
+{
+	RET(-1);
+}
+
+static void
+usb_hc_close(void)
+{
+}
+
+static void
+usb_hc_control_transfer(void)
+{
+	int datalen = POP();
+	u8 *databuf = (u8 *)cell2pointer(POP());
+	int reqlen = POP();
+	void *reqbuf = (void *)cell2pointer(POP());
+	int dir = POP();
+	int mps = POP();
+	int speed = POP();
+	int addr = POP();
+	hci_t *hc = usb_hc_for_self();
+	usbdev_t *dev = (hc && addr >= 0 && addr < 128) ? hc->devices[addr] : NULL;
+
+	(void)mps;
+	(void)speed;
+	if (!hc || !dev || !hc->control) {
+		PUSH(1);
+		return;
+	}
+	PUSH(hc->control(dev, dir == 1 ? IN : OUT, reqlen, reqbuf, datalen, databuf));
+}
+
+static void
+usb_hc_create_intr_queue(void)
+{
+	int reqtiming = POP();
+	int reqcount = POP();
+	int reqsize = POP();
+	int mps = POP();
+	int speed = POP();
+	int ep_num = POP();
+	int addr = POP();
+	hci_t *hc = usb_hc_for_self();
+	usbdev_t *dev = (hc && addr >= 0 && addr < 128) ? hc->devices[addr] : NULL;
+	endpoint_t *ep = NULL;
+	struct usb_forth_intrq *fq;
+	void *q;
+	int i;
+
+	(void)mps;
+	(void)speed;
+	if (!hc || !dev || !hc->create_intr_queue) {
+		PUSH(0);
+		return;
+	}
+	for (i = 1; i < dev->num_endp; i++) {
+		if ((dev->endpoints[i].endpoint & 0x0f) == ep_num &&
+		    dev->endpoints[i].type == INTERRUPT &&
+		    dev->endpoints[i].direction == IN) {
+			ep = &dev->endpoints[i];
+			break;
+		}
+	}
+	if (!ep) {
+		PUSH(0);
+		return;
+	}
+	q = hc->create_intr_queue(ep, reqsize, reqcount, reqtiming);
+	if (!q) {
+		PUSH(0);
+		return;
+	}
+	fq = malloc(sizeof(*fq));
+	if (!fq) {
+		hc->destroy_intr_queue(ep, q);
+		PUSH(0);
+		return;
+	}
+	fq->hc = hc;
+	fq->ep = ep;
+	fq->q = q;
+	fq->reqsize = reqsize;
+	PUSH(pointer2cell(fq));
+}
+
+static void
+usb_hc_poll_intr_queue(void)
+{
+	struct usb_forth_intrq *fq = (struct usb_forth_intrq *)cell2pointer(POP());
+	u8 *buf;
+
+	if (!fq || !fq->hc || !fq->hc->poll_intr_queue) {
+		PUSH(0);
+		return;
+	}
+	buf = fq->hc->poll_intr_queue(fq->q);
+	if (buf) {
+		PUSH(pointer2cell(buf));
+		PUSH(fq->reqsize);
+	} else {
+		PUSH(0);
+	}
+}
+
+static void
+usb_hc_destroy_intr_queue(void)
+{
+	struct usb_forth_intrq *fq = (struct usb_forth_intrq *)cell2pointer(POP());
+
+	if (fq) {
+		if (fq->hc && fq->hc->destroy_intr_queue)
+			fq->hc->destroy_intr_queue(fq->ep, fq->q);
+		free(fq);
+	}
+}
+
+DECLARE_UNNAMED_NODE(usb_hc_bridge, 0, 0);
+
+NODE_METHODS(usb_hc_bridge) = {
+	{ "open",               usb_hc_open               },
+	{ "close",              usb_hc_close              },
+	{ "control-transfer",   usb_hc_control_transfer   },
+	{ "create-intr-queue",  usb_hc_create_intr_queue  },
+	{ "poll-intr-queue",    usb_hc_poll_intr_queue    },
+	{ "destroy-intr-queue", usb_hc_destroy_intr_queue },
+};
+
+static void
+usb_hc_bind_forth_methods(phandle_t ph, hci_t *hc)
+{
+	int i;
+
+	for (i = 0; i < MAX_USB_HC_BINDINGS; i++) {
+		if (usb_hc_bindings[i].ph == ph || usb_hc_bindings[i].ph == 0) {
+			usb_hc_bindings[i].ph = ph;
+			usb_hc_bindings[i].hc = hc;
+			break;
+		}
+	}
+	BIND_NODE_METHODS(ph, usb_hc_bridge);
+}
+
+static void
+usb_hid_fcode_init(usbdev_t *dev)
+{
+	configuration_descriptor_t *cd;
+	interface_descriptor_t *interface;
+	int i, ep_num = 1, ep_mps = 8, intf_num = 0, interval = 10;
+	phandle_t hc_ph, kbd_ph;
+
+	if (!dev || !dev->configuration)
+		return;
+
+	cd = (configuration_descriptor_t *)dev->configuration;
+	interface = (interface_descriptor_t *)(((char *)cd) + cd->bLength);
+	if (interface->bInterfaceSubClass != hid_subclass_boot ||
+	    interface->bInterfaceProtocol != hid_boot_proto_keyboard)
+		return;
+
+	intf_num = interface->bInterfaceNumber;
+	for (i = 1; i < dev->num_endp; i++) {
+		if (dev->endpoints[i].type == INTERRUPT &&
+		    dev->endpoints[i].direction == IN) {
+			ep_num = dev->endpoints[i].endpoint & 0x0f;
+			ep_mps = dev->endpoints[i].maxpacketsize;
+			break;
+		}
+	}
+	{
+		u8 *p = (u8 *)cd + cd->bLength;
+		u8 *end = (u8 *)cd + __le16_to_cpu(cd->wTotalLength);
+		while (p + 2 <= end && p[0] >= 2 && p + p[0] <= end) {
+			if (p[1] == 5 && (p[2] & 0x80) && (p[3] & 0x03) == 3) {
+				if (p[6])
+					interval = p[6];
+				break;
+			}
+			p += p[0];
+		}
+	}
+
+	hc_ph = get_cur_dev();
+	if (hc_ph)
+		usb_hc_bind_forth_methods(hc_ph, dev->controller);
+
+	fword("new-device");
+	kbd_ph = get_cur_dev();
+	push_str("keyboard");
+	fword("device-name");
+	push_str("keyboard");
+	fword("device-type");
+	set_int_property(kbd_ph, "reg", dev->address);
+	set_int_property(kbd_ph, "assigned-address", dev->address);
+	set_int_property(kbd_ph, "usb-addr", dev->address);
+	set_int_property(kbd_ph, "usb-speed", dev->speed);
+	set_int_property(kbd_ph, "max-packet-size", dev->endpoints[0].maxpacketsize);
+	set_int_property(kbd_ph, "usb-ep", ep_num);
+	set_int_property(kbd_ph, "usb-mps", ep_mps);
+	set_int_property(kbd_ph, "usb-intf", intf_num);
+	set_int_property(kbd_ph, "usb-interval", interval);
+	feval("\" usbhid\" eval-fcode-module");
+	fword("finish-device");
+}
+#endif /* CONFIG_USB_HID */
+
+void
+ob_usb_hid_add_keyboard(const char *path)
+{
+	/* Handled during device attachment via usb_hid_fcode_init() */
+	(void)path;
+}
+
 static int
 set_address (hci_t *controller, int speed, int hubport, int hubaddr)
 {
@@ -470,7 +716,7 @@ set_address (hci_t *controller, int speed, int hubport, int hubaddr)
 	case hid_device:
 		usb_debug ("HID\n");
 #ifdef CONFIG_USB_HID
-		controller->devices[adr]->init = usb_hid_init;
+		controller->devices[adr]->init = usb_hid_fcode_init;
 		return adr;
 #else
 		usb_debug ("NOTICE: USB HID support not compiled in\n");

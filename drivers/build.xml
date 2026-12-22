@@ -2,7 +2,6 @@
 
  <library name="drivers" type="static" target="target">
   <object source="usb.c" condition="DRIVER_USB"/>
-  <object source="usbhid.c" condition="USB_HID"/>
   <object source="usbohci.c" condition="DRIVER_USB"/>
   <object source="usbohci_rh.c" condition="DRIVER_USB"/>
  </library>
@@ -30,5 +29,6 @@
  <fcode source="cuda.fs" name="cuda.bin" module="cuda" condition="DRIVER_MACIO" />
  <fcode source="pmu.fs" name="pmu.bin" module="pmu" condition="DRIVER_MACIO" />
  <fcode source="macio.fs" name="macio.bin" module="macio" condition="DRIVER_MACIO" />
+ <fcode source="usbhid.fs" name="usbhid.bin" module="usbhid" condition="DRIVER_PCI" />
 
 </build>
