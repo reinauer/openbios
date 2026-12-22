@@ -30,7 +30,10 @@
  * (it doesn't) or if the function is unimplemented.
  */
 
-#define PROM_MAX_ARGS	10
+#define PROM_MAX_CIF_ARGS	10
+#define PROM_MAX_CB_ARGS	10
+#define PROM_MAX_CB_RET		6
+#define PROM_MAX_ARGS		(PROM_MAX_CB_ARGS + PROM_MAX_CB_RET)
 typedef struct prom_args {
     prom_uarg_t service;
     prom_arg_t  nargs;
@@ -309,7 +312,7 @@ of_client_interface(int *params)
 	int i, j, dstacksave;
 
 	if (pb->nargs < 0 || pb->nret < 0 ||
-            pb->nargs + pb->nret > PROM_MAX_ARGS)
+            pb->nargs + pb->nret > PROM_MAX_CIF_ARGS)
 		return -1;
 
 #ifdef DEBUG_CIF
@@ -379,8 +382,9 @@ arch_client_callback(prom_uarg_t fn, prom_args_t *pb)
 }
 
 /*
- * ( argn ... arg1 nargs addr len fn -- retn ... ret2 Nreturns-1 )
- * IEEE 1275-1994 §7.4.9 Client program callback dispatcher.
+ * ( argn ... arg1 nargs addr len fn -- retn ... ret2 ret1 Nreturns )
+ * Low-level client program callback dispatcher for IEEE 1275-1994 §7.4.9
+ * ($callback throws ret1 and returns Nreturns-1) and §6.3.2.6 symbol lookup.
  */
 void
 forth_client_callback(void)
@@ -391,12 +395,12 @@ forth_client_callback(void)
 	ucell slen = POP();
 	ucell saddr = POP();
 	prom_arg_t nargs = (prom_arg_t)POP();
-	prom_arg_t i, nret, ret;
+	prom_arg_t i, nret, max_ret, ret;
 
-	if (nargs < 0 || nargs > PROM_MAX_ARGS) {
+	if (nargs < 0 || nargs > PROM_MAX_CB_ARGS) {
 		for (i = 0; i < nargs && dstackcnt > 0; i++)
 			POP();
-		PUSH(-1);
+		throw(-1);
 		return;
 	}
 
@@ -406,7 +410,7 @@ forth_client_callback(void)
 		pb.args[i] = 0;
 
 	if (fn == 0) {
-		PUSH(-1);
+		throw(-1);
 		return;
 	}
 
@@ -416,23 +420,32 @@ forth_client_callback(void)
 		memcpy(svc, (const char *)cell2pointer(saddr), slen);
 	svc[slen] = '\0';
 
+	max_ret = PROM_MAX_ARGS - nargs;
 	pb.service = (prom_uarg_t)(uintptr_t)svc;
 	pb.nargs = nargs;
-	pb.nret = 0;
+	pb.nret = max_ret;
 
 	ret = arch_client_callback(fn, &pb);
-	if (ret != 0) {
-		PUSH(-1);
-		return;
-	}
-
 	nret = pb.nret;
 	if (nret < 0)
 		nret = 0;
-	if (nargs + nret > PROM_MAX_ARGS)
-		nret = PROM_MAX_ARGS - nargs;
+	if (nret > max_ret)
+		nret = max_ret;
 
-	for (i = nret - 1; i >= 1; i--)
+	if (ret != 0) {
+		if (nret < 1) {
+			pb.args[nargs] = (prom_uarg_t)ret;
+			nret = 1;
+		} else if (pb.args[nargs] == 0) {
+			pb.args[nargs] = (prom_uarg_t)ret;
+		}
+	}
+	if (nret == 0) {
+		pb.args[nargs] = 0;
+		nret = 1;
+	}
+
+	for (i = nret - 1; i >= 0; i--)
 		PUSH((ucell)pb.args[nargs + i]);
-	PUSH((ucell)(nret - 1));
+	PUSH((ucell)nret);
 }

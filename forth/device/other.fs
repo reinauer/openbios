@@ -408,6 +408,7 @@ aaaaaaaa constant (memtest-pat2)
 \ Begin program with spread 1 followed by FCode-header. 
 : version1 ( -- )
   1 to fcode-spread
+  false to ?fcode-offset16
   fcode-header 
   ;
 

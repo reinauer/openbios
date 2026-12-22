@@ -9,7 +9,11 @@
   ;
 
 : headers    ( -- )
-  private
+  _fcode-debug? if
+    external
+  else
+    private
+  then
   ;
 
 : apply    ( ... "method-name< >device-specifier< >" -- ??? )

@@ -476,6 +476,37 @@ constant sinfo.size
   ( ihandle )
 ;
 
+8 constant #select-dev-stack
+create select-dev-stack #select-dev-stack 2 * cells allot
+variable select-dev-sp 0 select-dev-sp !
+
+: begin-select-dev ( dev-str dev-len -- )
+  open-dev dup 0= abort" failed opening device."
+  select-dev-sp @ #select-dev-stack >= if
+    close-dev
+    true abort" select-dev stack overflow."
+  then
+  select-dev-sp @ 2 * cells select-dev-stack +
+  my-self over !
+  active-package swap cell+ !
+  1 select-dev-sp +!
+  dup to my-self
+  ihandle>phandle active-package!
+;
+
+: end-select-dev ( -- )
+  my-self ?dup if close-dev then
+  select-dev-sp @ 0> if
+    -1 select-dev-sp +!
+    select-dev-sp @ 2 * cells select-dev-stack +
+    dup @ to my-self
+    cell+ @ active-package!
+  else
+    0 to my-self
+    0 active-package!
+  then
+;
+
 : execute-device-method
 ( ... dev-str dev-len met-str met-len -- ... false | ?? true )
   2swap

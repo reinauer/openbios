@@ -171,6 +171,7 @@
 
 : decode-string ( prop-addr1 prop-len1 -- prop-addr2 prop-len2 str len )
   dup 0> if
+    over >r           ( addr1 len1  R: str )
     2dup bounds \ check property for 0 bytes
     0 -rot      \ initial string len is 0
     do
@@ -178,15 +179,12 @@
         leave
       then
       1+
-    loop              ( prop-addr1 prop-len1 len )
-    1+ rot >r         ( prop-len1 len R: prop-addr1 )
-    over min 2dup -   ( prop-len1 nlen prop-len2 R: prop-addr1 )
-    r@ 2 pick +       ( prop-len1 nlen prop-len2 prop-addr2 )
-    >r >r >r          ( R: prop-addr1 prop-addr2 prop-len2 nlen )
-    drop
-    r> r> r>          ( nlen prop-len2 prop-addr2 )
-    -rot swap 1-      ( prop-addr2 prop-len2 nlen )
-    r> swap           ( prop-addr2 prop-len2 str len )
+    loop              ( addr1 len1 len  R: str )
+    2dup > if dup 1+ else dup then  ( addr1 len1 len adv  R: str )
+    >r                ( addr1 len1 len  R: str adv )
+    rot r@ +          ( len1 len addr2  R: str adv )
+    rot r> -          ( len addr2 len2  R: str )
+    rot r> swap       ( addr2 len2 str len )
   else
     0 0
   then

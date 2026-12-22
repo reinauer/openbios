@@ -184,10 +184,16 @@ variable loader-list
   (init-program)
   ;
 
+: (client-trim) ( str len -- str' len' )
+  begin dup 0> if over c@ bl <= else false then while 1 /string repeat
+  begin dup 0> if 2dup + 1- c@ bl <= else false then while 1- repeat
+;
+
 : (find-bootdevice) ( param-str param-len -- bootpath-str bootpath-len)
   \ Parse the <param> string which is a space-separated list of one or
   \ more potential boot devices, and return the first one that can be
   \ successfully opened.
+  (client-trim)
 
   \ Space-separated bootpath string
   bl left-split 	\ bootpathstr bootpathstr-len bootdevstr bootdevstr-len
@@ -199,6 +205,7 @@ variable loader-list
     2drop		\ drop the empty device string as we're going to use our own
 
     s" boot-device" $find drop execute 
+    begin dup 0> if over c@ bl <= else false then while 1 /string repeat
     bl left-split
     begin 
       dup 
@@ -209,6 +216,7 @@ variable loader-list
 	2swap drop 0	\ Fake end of string so we exit loop
       else
         2drop
+        begin dup 0> if over c@ bl <= else false then while 1 /string repeat
         bl left-split
       then
     repeat
@@ -216,7 +224,7 @@ variable loader-list
   then
 
   \ bootargs
-  2swap dup 0= if
+  2swap (client-trim) dup 0= if
     \ None specified, use default from nvram
     2drop s" boot-file" $find drop execute
   then
@@ -317,7 +325,8 @@ variable loader-list
 ;
 
 : dir ( "{paths}<cr>" -- )
-  linefeed parse
+  linefeed parse (client-trim)
+  dup 0= if 2drop ." Usage: dir <device-specifier>" cr exit then
   ascii , split-after
   2dup open-dev dup 0= if
     drop
@@ -405,15 +414,18 @@ variable loader-list
 
 : sym>value    ( addr len -- addr len false | n true )
   (cif-sym-to-value) ?dup if
-    >r 2dup pocket tmpstrcpy drop
+    >r 2dup pocket tmpstrcpy 0 swap c! drop
     1 s" sym-to-value" r>
     s" ($callback)" $find if
-      execute
-      dup 1 >= if
-        1- 0 ?do nip loop
-        ?dup if
+      ['] execute catch if
+        2drop 2drop 2drop 0
+      then
+      dup 2 >= if
+        2 - 0 ?do nip loop
+        0= if
           >r 2drop r> true exit
         then
+        drop
       else
         0 max 0 ?do drop loop
       then
@@ -432,11 +444,13 @@ variable loader-list
   (cif-value-to-sym) ?dup if
     >r dup 1 s" value-to-sym" r>
     s" ($callback)" $find if
-      execute
+      ['] execute catch if
+        2drop 2drop 2drop 0
+      then
       dup 2 >= if
         2 - 0 ?do nip loop
         \ stack: n1 cstr offset
-        over 0<> if
+        dup 0>= over 0<> and if
           rot drop swap dup cstrlen true exit
         then
         2drop

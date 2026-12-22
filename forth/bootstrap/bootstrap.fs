@@ -1090,15 +1090,37 @@ variable #overload 0 #overload !
 defer key?
 defer key
 
-: accept ( addr len -- len2 )
-  tuck 0 do
+: accept ( addr len1 -- len2 )
+  dup 0<= if nip 0 max exit then
+  0 ( addr len1 count )
+  begin
+    2dup >
+  while
     key
-    dup linefeed = if
-      space drop drop drop i 0 leave
+    dup linefeed = over carret = or if
+      drop space nip nip exit
     then
-    dup emit over c! 1 +
-  loop
-  drop ( cr )
+    dup bs = over 7f = or if
+      drop
+      dup 0> if
+        1-
+        bs emit space bs emit
+      then
+    else
+      dup 15 = if
+        drop
+        begin dup 0> while
+          1-
+          bs emit space bs emit
+        repeat
+      else
+        dup emit
+        3 pick 2 pick + c!
+        1+
+      then
+    then
+  repeat
+  nip nip
   ;
 
 : expect ( addr len -- )

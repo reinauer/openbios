@@ -83,11 +83,16 @@
 
 
 : $call-method  ( ... method-str method-len ihandle -- ??? )
+  dup 0= if 3drop -21 throw then
   dup >r >in.device-node @ find-method if
     r> call-package
   else
-    -21 throw
+    r> drop -21 throw
   then
+;
+
+: $call-self    ( ... method-str method-len -- ??? )
+  my-self $call-method
 ;
 
 : $call-parent  ( ... method-str method-len -- ??? )
@@ -201,6 +206,7 @@ defer find-dev
 : close-package ( ihandle -- )
 \  Close the instance identified by ihandle by calling the package's close
 \  method and then destroying the instance.
+  ?dup 0= if exit then
   dup " close" rot ['] $call-method catch if 3drop then
   destroy-instance
 ;

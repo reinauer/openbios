@@ -40,7 +40,17 @@ cell /x = constant 64bit?
   l@ 32>64
 ;
 
-: unaligned-x@ ( addr - o )
+[IFDEF] CONFIG_LITTLE_ENDIAN
+: unaligned-x@ ( addr -- o )
+  dup unaligned-l@ 64>32 swap la1+ unaligned-l@ 64>32 lxjoin
+;
+
+: unaligned-x! ( o oaddr -- )
+  >r dup h# ffffffff and r@ unaligned-l!
+  d# 32 rshift r> la1+ unaligned-l!
+;
+[ELSE]
+: unaligned-x@ ( addr -- o )
   dup la1+ unaligned-l@ 64>32 swap unaligned-l@ 64>32 lxjoin
 ;
 
@@ -48,6 +58,7 @@ cell /x = constant 64bit?
   >r dup d# 32 rshift r@ unaligned-l!
   h# ffffffff and r> la1+ unaligned-l!
 ;
+[THEN]
   
 : x@ ( oaddr -- o )
   unaligned-x@ \ for now

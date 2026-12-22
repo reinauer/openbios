@@ -283,6 +283,7 @@ h# 10000 constant (dl-max)
           else
             (patch-new) over ! ['] noop over cell+ !
           then
+          drop exit
         then
       then
       cell+
@@ -294,7 +295,7 @@ h# 10000 constant (dl-max)
           cell+
         else
           (patch-old-num?) 0= if
-            dup @ (patch-old) = if (patch-new) over ! then
+            dup @ (patch-old) = if (patch-new) over ! drop exit then
           then
         then
       then
