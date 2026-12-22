@@ -59,21 +59,44 @@
   drop 1 max
   ;
 
+false value (sgr-bold?)
+
 : (sgr-apply) ( attr -- )
   case
     0 of
+      false to (sgr-bold?)
       false to inverse?
       default-fg-color to foreground-color
       default-bg-color to background-color
     endof
+    1 of
+      true to (sgr-bold?)
+      foreground-color d# 16 < if
+        foreground-color 8 or to foreground-color
+      then
+    endof
+    2 of
+      false to (sgr-bold?)
+      foreground-color d# 16 < if
+        foreground-color 7 and to foreground-color
+      then
+    endof
     7 of
       true to inverse?
+    endof
+    d# 22 of
+      false to (sgr-bold?)
+      foreground-color d# 16 < if
+        foreground-color 7 and to foreground-color
+      then
     endof
     d# 27 of
       false to inverse?
     endof
     dup d# 30 d# 37 between if
-      dup d# 30 - (ansi>iso) to foreground-color
+      dup d# 30 - (ansi>iso)
+      (sgr-bold?) if 8 or then
+      to foreground-color
     else
       dup d# 40 d# 47 between if
         dup d# 40 - (ansi>iso) to background-color
@@ -198,6 +221,7 @@
     endof
     ascii s of \ reset display
       0 to (escseq)
+      false to (sgr-bold?)
       reset-screen
     endof
     \ Unrecognized final byte: reset sequence parser
@@ -209,10 +233,10 @@
   toggle-cursor
   
   (escseq) 0> if
-    (escseq) 10 = if
+    (escseq) 10 >= if
       0 to (escseq)
-      ." overflow in esc" cr
       drop
+      toggle-cursor exit
     then
     (escseq) 1 = if 
       dup ascii [ = if    \ not a [
@@ -239,7 +263,7 @@
   7 of \ BEL
     blink-screen
     s" /screen" s" ring-bell" 
-    execute-device-method
+    execute-device-method drop
   endof
   8 of \ BS
     column# 0<> if

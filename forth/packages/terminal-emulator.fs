@@ -14,7 +14,10 @@
 
 new-device
   " terminal-emulator" device-name
-  \ now the methods...
+  0 0 " iso6429-1983-colors" property
+  external
+  : open true ;
+  : close ;
 
 finish-device
 

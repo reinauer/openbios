@@ -44,17 +44,19 @@ variable keyboard-phandle 0 keyboard-phandle !
 
 : (find-keyboard-device) ( phandle -- )
   recursive
+  ?dup 0= if exit then
   keyboard-phandle @ 0= if  \ Return first match
     >dn.child @
     begin ?dup while
-      dup dup " device_type" rot get-package-property 0= if
-        drop dup cstrlen
+      >r
+      " device_type" r@ get-package-property 0= if
+        decode-string 2swap 2drop
         " keyboard" strcmp 0= if
-          dup to keyboard-phandle
+          r@ keyboard-phandle !
         then
       then
-      (find-keyboard-device)
-      >dn.peer @
+      r@ (find-keyboard-device)
+      r> >dn.peer @
     repeat
   else
     drop

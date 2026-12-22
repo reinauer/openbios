@@ -97,17 +97,6 @@ finish-device
 	: open true ;
 	: close ;
 
-\ /packages/terminal-emulator
-new-device
-	" terminal-emulator" device-name
-	external
-	: open true ;
-	: close ;
-	\ : write ( addr len -- actual )
-	\	dup -rot type
-	\ ;
-finish-device
-
 \ -------------------------------------------------------------
 \ The END
 \ -------------------------------------------------------------

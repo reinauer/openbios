@@ -56,7 +56,7 @@ constant config-info.size
       get-package-property if 0 -1 then
       ( configp prop-str prop-len )
       \ drop trailing zero for string-encoded configs (not raw bytes)
-      2 pick >cf.flags @ 0= if
+      2 pick >cf.flags @ 1 and 0= if
         dup 0> if 1- then
       then
     else
@@ -299,12 +299,14 @@ constant config-info.size
   (flush-nvram)
 ;
 
-: setenv    ( "nv-param< >new-value<eol>" -- )
-  parse-word
-   \ XXX drop blanks
-  dup if linefeed parse else 0 0 then
+: (nvram-trim) ( str len -- str' len' )
+  begin dup 0> if over c@ bl <= else false then while 1 /string repeat
+  begin dup 0> if 2dup + 1- c@ bl <= else false then while 1- repeat
+;
 
-  dup 0= abort" Invalid value."
+: setenv    ( "nv-param< >new-value<eol>" -- )
+  parse-word dup 0= abort" Missing parameter name."
+  linefeed parse (nvram-trim)
   2swap $setenv
 ;
   
@@ -346,16 +348,22 @@ constant config-info.size
 ;
 
 : (set-default) ( configptr -- )
+    dup >cf.flags @ 2 and if drop exit then
     dup >cf.default 2@ dup 0>= if
       rot >cf.name 2@ ($setenv)
     else
-      \ no default value
-      3drop
+      \ no default value: remove any stored /options property
+      2drop >cf.name 2@
+      s" /options" find-dev if
+        (delete-property)
+      else
+        2drop
+      then
     then
 ;
 
 : set-default    ( "param-name<eol>" -- )
-  linefeed parse
+  linefeed parse (nvram-trim)
   find-config ?dup if
     dup >cf.name 2@ s" security-mode" strcmp 0= if
       s" (security-reset)" $find if execute else 2drop then
@@ -478,11 +486,18 @@ constant config-info.size
 ;
 
 
+: no-reset-config ( name-str name-len -- )
+  find-config ?dup if
+    dup >cf.flags @ 2 or swap >cf.flags !
+  then
+;
+
 \ --------------------------------------------------------
 \ NVRAM variables
 \ --------------------------------------------------------
 \ fcode-debug? input-device output-device
 s" true"     s" auto-boot?"           bool-config   \ 7.4.3.5
+s" 0"        s" auto-boot-timeout"     int-config
 s" boot"     s" boot-command"         str-config    \ 7.4.3.5
 s" "         s" boot-file"            str-config    \ 7.4.3.5
 s" false"    s" diag-switch?"         bool-config   \ 7.4.3.5
@@ -493,20 +508,25 @@ s" "         s" nvramrc"              str-config    \ 7.4.4.2
 s" false"    s" oem-banner?"          bool-config
 s" "         s" oem-banner"           str-config  
 s" false"    s" oem-logo?"            bool-config
-no-conf-def  s" oem-logo"             str-config
+d# 512 nodefault-bytes oem-logo
 s" false"    s" use-nvramrc?"         bool-config   \ 7.4.4.2
 s" keyboard" s" input-device"         str-config    \ 7.4.5
 s" screen"   s" output-device"        str-config    \ 7.4.5
 s" 80"       s" screen-#columns"      int-config    \ 7.4.5
 s" 24"       s" screen-#rows"         int-config    \ 7.4.5
-s" 0"        s" selftest-#megs"       int-config
+s" 1"        s" selftest-#megs"       int-config
 s" none"     s" security-mode"        secmode-config \ 7.4.6
 s" "         s" security-password"    str-config     \ 7.4.6
 s" 0"        s" security-#badlogins"   int-config     \ 7.4.6
+s" security-mode"       no-reset-config
+s" security-password"   no-reset-config
+s" security-#badlogins" no-reset-config
 
 \ --- devices ---
 s" -1"       s" pci-probe-mask"       hex-config
+s" 0,1,2,3,4,5,6,7,8,9,a,b,c,d,e,f,10,11,12,13,14,15,16,17,18,19,1a,1b,1c,1d,1e,1f" s" pci-probe-list" str-config
 s" false"    s" default-mac-address"  bool-config
+s" false"    s" local-mac-address?"   bool-config
 s" false"    s" skip-netboot?"        bool-config
 s" true"     s" scroll-lock"          bool-config
 
@@ -530,6 +550,7 @@ s" true"     s" little-endian?"       bool-config
 [IFDEF] CONFIG_SPARC32
 \ ---- SPARC32 ----
 s" 4000"     s" load-base"            hex-config
+s" 0123"     s" sbus-probe-list"      str-config
 s" true"     s" tpe-link-test?"        bool-config
 s" 9600,8,n,1,-" s" ttya-mode"         str-config
 s" true"     s" ttya-ignore-cd"        bool-config

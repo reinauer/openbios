@@ -96,11 +96,15 @@
   then
 ;
 
+: unalias      ( "alias-name< >" -- )
+  nvunalias
+;
+
 
 \ 7.4.11.2 Device tree browsing
 
 : dev    ( "<spaces>device-specifier" -- )
-  bl parse
+  parse-word
   find-device
 ;
 
@@ -306,6 +310,15 @@
     >dn.peer @
   repeat
   drop
+;
+
+: show-children ( -- )
+  ?active-package
+  " show-children" over find-method if
+    nip execute exit
+  then
+  drop
+  ls
 ;
   
 
@@ -541,6 +554,10 @@
   cr
 ;
 
+: .attributes    ( -- )
+  .properties
+;
+
 
 \ 7.4.11    Device tree
 
@@ -573,11 +590,19 @@
 
 
 : show-devs    ( "{device-specifier}<cr>" -- )
-  active-package
+  parse-word
+  active-package >r
   cr " /" find-device
-  linefeed parse find-device
+  dup if
+    ['] find-device catch ?dup if
+      r> active-package!
+      throw
+    then
+  else
+    2drop
+  then
   ?active-package show-sub-devs
-  active-package!
+  r> active-package!
   ;
 
 

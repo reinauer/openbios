@@ -35,8 +35,13 @@
   cr
 ;
 
+: (selftest-trim) ( str len -- str' len' )
+  begin dup 0> if over c@ bl <= else false then while 1 /string repeat
+  begin dup 0> if 2dup + 1- c@ bl <= else false then while 1- repeat
+;
+
 : test    ( "device-specifier<cr>"-- )
-  linefeed parse cr $test
+  linefeed parse (selftest-trim) cr $test
   ;
   
 : test-sub-devs
@@ -50,9 +55,59 @@
 ;
   
 : test-all    ( "{device-specifier}<cr>" -- )
-  active-package
+  linefeed parse (selftest-trim)
+  active-package >r
   cr " /" find-device
-  linefeed parse find-device
+  dup if
+    ['] find-device catch ?dup if
+      r> active-package!
+      throw
+    then
+  else
+    2drop
+  then
   ?active-package test-sub-devs
-  active-package!
+  r> active-package!
   ;
+
+: (watch-clock-sec) ( ih -- sec )
+  >r s" get-time" r> ['] $call-method catch if
+    2drop 2drop get-msecs d# 1000 / d# 60 mod
+  else
+    >r 2drop 2drop r> drop
+  then
+;
+
+: watch-clock ( -- )
+  s" rtc" open-dev
+  dup 0= if
+    drop 0 " rtc" iterate-device-type ?dup if
+      get-package-path open-dev
+    else
+      0
+    then
+  then
+  dup 0= if
+    drop ." No RTC device found." cr exit
+  then
+  dup ihandle>phandle s" get-time" rot find-method 0= if
+    close-dev ." RTC device has no get-time method." cr exit
+  then
+  drop
+  ." Watching the 'seconds' register of the real time clock chip." cr
+  ." Press any key to stop." cr
+  -1 ( ih prev-sec )
+  begin
+    key? 0=
+  while
+    over (watch-clock-sec)
+    2dup <> if
+      nip dup base @ >r decimal 2 0.r r> base ! space
+    else
+      drop
+    then
+    d# 50 ms
+  repeat
+  key drop
+  drop close-dev cr
+;

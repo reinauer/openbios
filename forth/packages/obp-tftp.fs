@@ -10,11 +10,24 @@
 
 \ 
 \ IEEE 1275 obp-tftp package
+\ Note: OpenBIOS currently has no network/MAC packet RX/TX driver
+\ (xmit-packet / poll-packet and network device read/write are unimplemented),
+\ so load reports failure until a NIC driver provides packet I/O.
 \ 
 
 new-device
   " obp-tftp" device-name
-  \ now the methods...
+  external
+  : open ( -- okay? )
+    true
+  ;
+  : close ( -- )
+  ;
+  : load ( addr -- len )
+    drop
+    ." obp-tftp: no network packet driver available" cr
+    -1 throw
+  ;
 
 finish-device
 
