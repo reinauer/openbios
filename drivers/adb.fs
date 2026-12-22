@@ -152,7 +152,7 @@ create adb-path-buf d# 96 allot
 : prop-str= ( val-str val-len prop-str prop-len ph -- flag )
   get-package-property if 2drop false exit then
   decode-string 2swap 2drop
-  comp 0=
+  rot over <> if 3drop false else comp 0= then
 ;
 
 : find-ctrl-ph ( -- ph | 0 )

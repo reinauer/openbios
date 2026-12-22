@@ -90,6 +90,10 @@ def-escc-baud instance value scc-baud
 false instance value scc-sun-kbd?
 0 instance value scc-shiftstate
 false instance value scc-abort?
+d# 16 instance buffer: scc-fifo
+0 instance value scc-fifo-head
+0 instance value scc-fifo-tail
+0 instance value scc-fifo-cnt
 
 \ Global snapshot for alarm-driven break/abort polling
 0 value abort-scc-ctrl
@@ -281,30 +285,85 @@ false value pb-any?
 ;
 
 \ -------------------------------------------------------------------------
-\ Sun Type 4/5 keyboard input translation (SPARC32 zs@0,0)
+\ Sun Type 4/5 keyboard FIFO & input translation (SPARC32 zs@0,0)
 \ -------------------------------------------------------------------------
 
-: sunkbd-readdata ( -- ch )
-  0
-  begin
-    drop
-    begin escc-charav? until
-    data-c@
-    dup d# 99  = if scc-shiftstate 1 or to scc-shiftstate then
-    dup d# 110 = if scc-shiftstate 2 or to scc-shiftstate then
-    dup d# 227 = if scc-shiftstate 1 invert and to scc-shiftstate then
-    dup d# 238 = if scc-shiftstate 2 invert and to scc-shiftstate then
-    dup h# 80 and 0=
-    over d# 227 <> and
-    over d# 238 <> and
-  until
+: scc-fifo-reset ( -- )
+  0 to scc-fifo-head
+  0 to scc-fifo-tail
+  0 to scc-fifo-cnt
+;
+
+: scc-fifo-push ( ch -- )
+  scc-fifo-cnt d# 16 >= if drop exit then
+  scc-fifo scc-fifo-tail + c!
+  scc-fifo-tail 1+ d# 15 and to scc-fifo-tail
+  scc-fifo-cnt 1+ to scc-fifo-cnt
+;
+
+: scc-fifo-pop ( -- ch )
+  scc-fifo-cnt 0<= if 0 exit then
+  scc-fifo scc-fifo-head + c@
+  scc-fifo-head 1+ d# 15 and to scc-fifo-head
+  scc-fifo-cnt 1- to scc-fifo-cnt
+;
+
+: scc-fifo-push-csi ( ch -- )
+  h# 1b scc-fifo-push
+  h# 5b scc-fifo-push
+  scc-fifo-push
+;
+
+: scc-fifo-push-del ( -- )
+  h# 1b scc-fifo-push
+  h# 5b scc-fifo-push
+  h# 33 scc-fifo-push
+  h# 7e scc-fifo-push
+;
+
+: sunkbd-translate ( scancode -- )
+  dup d# 99  = if scc-shiftstate 1 or to scc-shiftstate drop exit then
+  dup d# 110 = if scc-shiftstate 2 or to scc-shiftstate drop exit then
+  dup d# 227 = if scc-shiftstate 1 invert and to scc-shiftstate drop exit then
+  dup d# 238 = if scc-shiftstate 2 invert and to scc-shiftstate drop exit then
+  dup h# 80 and if drop exit then
   h# 7f and
-  scc-shiftstate if
-    sunkbd-shifted
-  else
-    sunkbd-normal
-  then
-  + c@
+  case
+    h# 14 of h# 41 scc-fifo-push-csi exit endof   \ Up:      ESC [ A
+    h# 45 of h# 41 scc-fifo-push-csi exit endof   \ KP Up:   ESC [ A
+    h# 1b of h# 42 scc-fifo-push-csi exit endof   \ Down:    ESC [ B
+    h# 71 of h# 42 scc-fifo-push-csi exit endof   \ KP Down: ESC [ B
+    h# 1c of h# 43 scc-fifo-push-csi exit endof   \ Right:   ESC [ C
+    h# 5d of h# 43 scc-fifo-push-csi exit endof   \ KP Right:ESC [ C
+    h# 18 of h# 44 scc-fifo-push-csi exit endof   \ Left:    ESC [ D
+    h# 5b of h# 44 scc-fifo-push-csi exit endof   \ KP Left: ESC [ D
+    h# 34 of h# 48 scc-fifo-push-csi exit endof   \ Home:    ESC [ H
+    h# 44 of h# 48 scc-fifo-push-csi exit endof   \ KP Home: ESC [ H
+    h# 4a of h# 46 scc-fifo-push-csi exit endof   \ End:     ESC [ F
+    h# 70 of h# 46 scc-fifo-push-csi exit endof   \ KP End:  ESC [ F
+    h# 42 of scc-fifo-push-del exit endof         \ Delete:  ESC [ 3 ~
+    h# 32 of scc-fifo-push-del exit endof         \ KP Del:  ESC [ 3 ~
+    dup scc-shiftstate if
+      sunkbd-shifted
+    else
+      sunkbd-normal
+    then
+    + c@ ?dup if scc-fifo-push then
+  endcase
+;
+
+: sunkbd-dataready? ( -- flag )
+  scc-fifo-cnt 0> if true exit then
+  begin escc-charav? while
+    data-c@ h# ff and sunkbd-translate
+    scc-fifo-cnt 0> if true exit then
+  repeat
+  false
+;
+
+: sunkbd-readdata ( -- ch )
+  begin sunkbd-dataready? until
+  scc-fifo-pop
 ;
 
 \ -------------------------------------------------------------------------
@@ -454,6 +513,7 @@ external
 : open ( -- flag )
   escc-configure
   0 to scc-shiftstate
+  scc-fifo-reset
   false to scc-abort?
   scc-sun-kbd? 0= if
     escc-init-line
@@ -471,12 +531,15 @@ external
 
 : read ( addr len -- actual )
   dup 0<= if 2drop 0 exit then
-  escc-charav? 0= if 2drop 0 exit then
   scc-sun-kbd? if
-    drop
-    sunkbd-readdata swap c!
-    1
+    sunkbd-dataready? 0= if 2drop 0 exit then
+    0 -rot bounds ?do
+      sunkbd-dataready? 0= if leave then
+      sunkbd-readdata i c!
+      1+
+    loop
   else
+    escc-charav? 0= if 2drop 0 exit then
     0 -rot bounds ?do
       escc-charav? 0= if leave then
       escc-getchar i c!

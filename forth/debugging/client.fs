@@ -491,11 +491,11 @@ variable (dis-addr)
 0 (dis-addr) !
 
 : dis    ( addr -- )
-  (dis1) (dis-addr) !
+  cr (dis1) (dis-addr) !
   ;
 
 : +dis    ( -- )
-  (dis-addr) @ (dis1) (dis-addr) !
+  cr (dis-addr) @ (dis1) (dis-addr) !
   ;
 
 : .instruction    ( -- )

@@ -67,7 +67,10 @@ false instance value key-lshift?
 false instance value key-rshift?
 false instance value key-ctrl?
 false instance value key-caps?
-0 instance value last-key
+d# 16 instance buffer: kbd-fifo
+0 instance value kbd-fifo-head
+0 instance value kbd-fifo-tail
+0 instance value kbd-fifo-cnt
 
 \ -------------------------------------------------------------------------
 \ Scancode Set 1 ASCII lookup tables (84 entries: 0x00..0x53)
@@ -245,39 +248,78 @@ create kbd-set2>set1
   then
 ;
 
-: kbd-handle-ext ( set1 -- ascii | 0 )
+: kbd-fifo-reset ( -- )
+  0 to kbd-fifo-head
+  0 to kbd-fifo-tail
+  0 to kbd-fifo-cnt
+;
+
+: kbd-fifo-push ( ch -- )
+  kbd-fifo-cnt d# 16 >= if drop exit then
+  kbd-fifo kbd-fifo-tail + c!
+  kbd-fifo-tail 1+ d# 15 and to kbd-fifo-tail
+  kbd-fifo-cnt 1+ to kbd-fifo-cnt
+;
+
+: kbd-fifo-pop ( -- ch )
+  kbd-fifo-cnt 0<= if 0 exit then
+  kbd-fifo kbd-fifo-head + c@
+  kbd-fifo-head 1+ d# 15 and to kbd-fifo-head
+  kbd-fifo-cnt 1- to kbd-fifo-cnt
+;
+
+: kbd-fifo-push-csi ( ch -- )
+  h# 1b kbd-fifo-push
+  h# 5b kbd-fifo-push
+  kbd-fifo-push
+;
+
+: kbd-fifo-push-del ( -- )
+  h# 1b kbd-fifo-push
+  h# 5b kbd-fifo-push
+  h# 33 kbd-fifo-push
+  h# 7e kbd-fifo-push
+;
+
+: kbd-handle-ext ( set1 -- )
   false to key-ext?
-  dup h# 80 and if drop 0 exit then
+  dup h# 80 and if drop exit then
   h# 7f and
   case
-    h# 1c of h# 0a endof                \ Keypad Enter
-    h# 35 of h# 2f endof                \ Keypad '/'
-    0 swap
+    h# 1c of h# 0a kbd-fifo-push endof       \ Keypad Enter
+    h# 35 of h# 2f kbd-fifo-push endof       \ Keypad '/'
+    h# 48 of h# 41 kbd-fifo-push-csi endof   \ Up:     ESC [ A
+    h# 50 of h# 42 kbd-fifo-push-csi endof   \ Down:   ESC [ B
+    h# 4d of h# 43 kbd-fifo-push-csi endof   \ Right:  ESC [ C
+    h# 4b of h# 44 kbd-fifo-push-csi endof   \ Left:   ESC [ D
+    h# 47 of h# 48 kbd-fifo-push-csi endof   \ Home:   ESC [ H
+    h# 4f of h# 46 kbd-fifo-push-csi endof   \ End:    ESC [ F
+    h# 53 of kbd-fifo-push-del endof         \ Delete: ESC [ 3 ~
   endcase
 ;
 
-: kbd-poll ( -- ch )
+: kbd-poll-one ( -- )
   kbd-stat@ dup kbd-stat-obf and 0= if
-    drop 0 exit
+    drop exit
   then
   kbd-stat-aux and if
     \ Discard mouse packet byte when polling keyboard
-    kbd-data@ drop 0 exit
+    kbd-data@ drop exit
   then
   kbd-data@
-  kbd-xlate-scancode dup 0= if exit then
+  kbd-xlate-scancode dup 0= if drop exit then
 
   key-ext? if
     kbd-handle-ext exit
   then
 
   case
-    h# 2a of true  to key-lshift? 0 exit endof
-    h# 36 of true  to key-rshift? 0 exit endof
-    h# aa of false to key-lshift? 0 exit endof
-    h# b6 of false to key-rshift? 0 exit endof
-    h# 1d of true  to key-ctrl?   0 exit endof
-    h# 9d of false to key-ctrl?   0 exit endof
+    h# 2a of true  to key-lshift? exit endof
+    h# 36 of true  to key-rshift? exit endof
+    h# aa of false to key-lshift? exit endof
+    h# b6 of false to key-rshift? exit endof
+    h# 1d of true  to key-ctrl?   exit endof
+    h# 9d of false to key-ctrl?   exit endof
     h# 3a of
       key-caps? if
         false to key-caps?
@@ -286,40 +328,43 @@ create kbd-set2>set1
         true to key-caps?
         h# ed 4 kbd-cmd
       then
-      0 exit
+      exit
     endof
+
+    dup h# 80 and if
+      drop exit                        \ ignore key release
+    then
+
+    dup d# 84 u>= if
+      drop exit
+    then
+
+    key-lshift? key-rshift? or if
+      key-caps? if kbd-normal else kbd-shifted then
+    else
+      key-caps? if kbd-shifted else kbd-normal then
+    then
+    over + c@
+
+    key-ctrl? over 0<> and if
+      h# 1f and
+    then
+    ?dup if kbd-fifo-push then
   endcase
-
-  dup h# 80 and if
-    drop 0 exit                        \ ignore key release
-  then
-
-  dup d# 84 u>= if
-    drop 0 exit
-  then
-
-  key-lshift? key-rshift? or if
-    key-caps? if kbd-normal else kbd-shifted then
-  else
-    key-caps? if kbd-shifted else kbd-normal then
-  then
-  + c@
-
-  key-ctrl? over 0<> and if
-    h# 1f and
-  then
 ;
 
 : kbd-dataready? ( -- flag )
-  last-key if true exit then
-  kbd-poll to last-key
-  last-key 0<>
+  kbd-fifo-cnt 0> if true exit then
+  begin kbd-stat@ kbd-stat-obf and 0<> while
+    kbd-poll-one
+    kbd-fifo-cnt 0> if true exit then
+  repeat
+  false
 ;
 
 : kbd-readdata ( -- ch )
   begin kbd-dataready? until
-  last-key
-  0 to last-key
+  kbd-fifo-pop
 ;
 
 \ -------------------------------------------------------------------------
@@ -407,7 +452,7 @@ external
   false to key-rshift?
   false to key-ctrl?
   false to key-caps?
-  0 to last-key
+  kbd-fifo-reset
   true
 ;
 
