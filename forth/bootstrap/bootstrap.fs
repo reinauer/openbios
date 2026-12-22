@@ -1016,9 +1016,14 @@ variable #out  0 #out  !
 \ 
 
 variable #instance
+variable #overload 0 #overload !
 
 : instance ( -- )
   true #instance !
+;
+
+: overload ( -- )
+  true #overload !
 ;
 
 : #instance-base
@@ -1413,13 +1418,25 @@ false value capital-hex?
 \ 7.3.9.1 Defining words
 \ 
 
+: overload? ( -- flag )
+  #overload @ dup if
+    false #overload !
+  then
+;
+
 : header ( name len -- )
   dup if                            \ might be a noname...
     2dup $find1 if
-      drop 2dup type s"  isn't unique." type cr
+      drop
+      overload? 0= if
+        2dup type s"  isn't unique." type cr
+      then
     else
       2drop
+      overload? drop
     then
+  else
+    overload? drop
   then
   null-align
   dup -rot ", 80 or c,              \ write name and len

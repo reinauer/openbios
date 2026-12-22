@@ -112,16 +112,8 @@ ppc_get_msecs( void )
 	return (1000ULL * ticks) / timer_freq;
 }
 
-static void
-ciface_milliseconds( unsigned long args[], unsigned long ret[] )
-{
-	PUSH( (ucell)ppc_get_msecs() );
-}
-
-
 NODE_METHODS( ciface ) = {
 	{ "quiesce",		ciface_quiesce		},
-	{ "milliseconds",	ciface_milliseconds	},
 };
 
 

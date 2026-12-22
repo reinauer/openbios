@@ -297,6 +297,7 @@ defer fb-emit ( x -- )
   ['] (semis) ,
   reveal
   s" color!" active-package find-method 0= if 0 then
+  overload
   s" color!" header
   1 ,
   ['] (lit) ,
