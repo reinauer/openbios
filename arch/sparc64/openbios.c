@@ -19,7 +19,7 @@
 #include "drivers/pci.h"
 #include "asm/pci.h"
 #include "boot.h"
-#include "../../drivers/timer.h" // XXX
+#include "drivers/timer.h"
 #define NO_QEMU_PROTOS
 #include "arch/common/fw_cfg.h"
 #include "arch/sparc64/ofmem_sparc64.h"

@@ -73,10 +73,6 @@ static sigjmp_buf unix_peek_jmp;
 unsigned long isa_io_base;
 #endif
 
-#if defined(__APPLE__)
-int errno_int;	/* implement for fs drivers, needed to build on Mac OS X */
-#endif
-
 ucell ofmem_claim(ucell addr, ucell size, ucell align)
 {
     return 0;

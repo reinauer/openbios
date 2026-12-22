@@ -17,31 +17,6 @@
 #include "config.h"
 #include "libc/string.h"
 
-int errno_int;
-
-void
-qsort( void *base, size_t nmemb, size_t size, int (*compar)(const void *, const void*) )
-{
-	unsigned int worked, i, j;
-
-	/* even more inefficient than the glibc variant :-) */
-	do {
-		char *p = base;
-		worked = 0;
-		for( i=0; i<nmemb-1; i++, p+= size ) {
-			if( compar( p, p + size ) > 0 ) {
-				worked = 1;
-				for( j=0; j<size; j++ ) {
-					char ch = p[j];
-					p[j] = p[j+size];
-					p[j+size] = ch;
-				}
-			}
-		}
-	} while( worked );
-}
-
-
 long int
 strtol( const char *nptr, char **endptr, int base )
 {

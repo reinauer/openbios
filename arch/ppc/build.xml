@@ -112,7 +112,6 @@
   <external-object source="libbriq.a"/>
   <external-object source="libbootstrap.a"/>
   <external-object source="libopenbios.a"/>
-  <external-object source="libdrivers.a"/>
   <external-object source="liblibc.a"/>
  </executable>
 
@@ -126,7 +125,6 @@
   <external-object source="libpearpc.a"/>
   <external-object source="libbootstrap.a"/>
   <external-object source="libopenbios.a"/>
-  <external-object source="libdrivers.a"/>
   <external-object source="liblibc.a"/>
  </executable>
 
@@ -142,7 +140,6 @@
   <external-object source="libqemu.a"/>
   <external-object source="libbootstrap.a"/>
   <external-object source="libopenbios.a"/>
-  <external-object source="libdrivers.a"/>
   <external-object source="liblibc.a"/>
   <external-object source="libgcc.a"/>
  </executable>

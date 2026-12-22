@@ -74,23 +74,18 @@ _fword( const char *word, xt_t *cache_xt )
 	return -1;
 }
 
+static ihandle_t
+my_self( void )
+{
+	fword("my-self");
+	return POP_ih();
+}
+
 int
 _selfword( const char *method, xt_t *cache_xt )
 {
 	if( !*cache_xt )
 		*cache_xt = find_ih_method( method, my_self() );
-	if( *cache_xt ) {
-		enterforth( *cache_xt );
-		return 0;
-	}
-	return -1;
-}
-
-int
-_parword( const char *method, xt_t *cache_xt )
-{
-	if( !*cache_xt )
-		*cache_xt = find_ih_method( method, my_parent() );
 	if( *cache_xt ) {
 		enterforth( *cache_xt );
 		return 0;
@@ -106,7 +101,7 @@ bind_func( const char *name, void (*func)(void) )
 	fword("is-cfunc");
 }
 
-void
+static void
 bind_xtfunc( const char *name, xt_t xt, ucell arg, void (*func)(void) )
 {
 	PUSH_xt( xt );
@@ -136,26 +131,12 @@ throw( int error )
 /*	ihandle related							*/
 /************************************************************************/
 
-phandle_t
+static phandle_t
 ih_to_phandle( ihandle_t ih )
 {
 	PUSH_ih( ih );
 	fword("ihandle>phandle");
 	return POP_ph();
-}
-
-ihandle_t
-my_parent( void )
-{
-	fword("my-parent");
-	return POP_ih();
-}
-
-ihandle_t
-my_self( void )
-{
-	fword("my-self");
-	return POP_ih();
 }
 
 xt_t
@@ -180,26 +161,12 @@ find_ih_method( const char *method, ihandle_t ih )
 	return find_package_method( method, ih_to_phandle(ih) );
 }
 
-
-xt_t
-find_parent_method( const char *method )
-{
-	return find_ih_method( method, my_parent() );
-}
-
 void
 call_package( xt_t xt, ihandle_t ihandle )
 {
 	PUSH_xt( xt );
 	PUSH_ih( ihandle );
 	fword("call-package");
-}
-
-void
-call_parent( xt_t xt )
-{
-	PUSH_xt( xt );
-	fword("call-parent");
 }
 
 void
@@ -211,7 +178,7 @@ call_parent_method( const char *method )
 
 
 /************************************************************************/
-/*	open/close package/dev						*/
+/*	open/close dev							*/
 /************************************************************************/
 
 ihandle_t
@@ -227,22 +194,6 @@ close_dev( ihandle_t ih )
 {
 	PUSH_ih( ih );
 	fword("close-dev");
-}
-
-ihandle_t
-open_package( const char *argstr, phandle_t ph )
-{
-	push_str( argstr );
-	PUSH_ph( ph );
-	fword("open-package");
-	return POP_ih();
-}
-
-void
-close_package( ihandle_t ih )
-{
-	PUSH_ih( ih );
-	fword("close-package");
 }
 
 
@@ -263,13 +214,6 @@ pop_fstr_copy( void )
 	memcpy( str, p, len );
 	str[len] = 0;
 	return str;
-}
-
-char *
-my_args_copy( void )
-{
-	fword("my-args");
-	return pop_fstr_copy();
 }
 
 
@@ -371,22 +315,14 @@ find_dev( const char *path )
 	return ret;
 }
 
-char *
-get_path_from_ph( phandle_t ph )
-{
-	PUSH(ph);
-	fword("get-package-path");
-	return pop_fstr_copy();
-}
-
-phandle_t
+static phandle_t
 dt_iter_begin( void )
 {
 	fword("iterate-tree-begin");
 	return POP_ph();
 }
 
-phandle_t
+static phandle_t
 dt_iterate( phandle_t last_tree )
 {
         if( !last_tree )
@@ -417,7 +353,7 @@ dt_iterate_type( phandle_t last_tree, const char *type )
 /*	node methods							*/
 /************************************************************************/
 
-void
+static void
 make_openable( int only_parents )
 {
 	phandle_t ph, save_ph = get_cur_dev();
@@ -528,20 +464,4 @@ bind_node( int flags, int size, const char * const *paths, int npaths,
 		}
 	}
 	activate_dev( save_ph );
-}
-
-phandle_t
-bind_new_node( int flags, int size, const char *name,
-	   const method_t *methods, int nmet )
-{
-	phandle_t save_ph = get_cur_dev();
-	phandle_t new_ph;
-	/* create node */
-	push_str( name );
-	fword("create-node");
-	add_methods( flags, size, methods, nmet );
-    new_ph = get_cur_dev();
-
-	activate_dev( save_ph );
-	return new_ph;
 }

@@ -15,7 +15,6 @@
 #include "config.h"
 #include "libopenbios/bindings.h"
 #include "libopenbios/console.h"
-#include "drivers/drivers.h"
 
 /* ******************************************************************
  *      common functions, implementing simple concurrent console

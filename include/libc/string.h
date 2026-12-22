@@ -48,8 +48,6 @@ extern char	*strdup( const char *str );
 extern int	strcasecmp( const char *cs, const char *ct );
 extern int	strncasecmp( const char *cs, const char *ct, size_t count );
 
-extern  char 	*strncpy_nopad( char *dest, const char *src, size_t n );
-
 #define _U      0x01    /* upper */
 #define _L      0x02    /* lower */
 #define _D      0x04    /* digit */
@@ -93,8 +91,6 @@ static inline unsigned char __toupper(unsigned char c) {
 
 #define tolower(c) __tolower(c)
 #define toupper(c) __toupper(c)
-
-extern int errno_int;
 
 // Propolice support
 extern long __guard[8];

@@ -59,10 +59,4 @@ typedef unsigned int	time_t;
 #define MAX(x,y)	(((x) > (y)) ? (x) : (y))
 #endif
 
-/* errno is a macro on some systems, which might cause nasty problems.
- * We try to cope with this here.
- */
-#undef errno
-#define errno errno_int
-
 #endif   /* _H_CONFIG */

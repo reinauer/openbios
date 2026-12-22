@@ -30,7 +30,6 @@
   <external-object source="libsparc64.a"/>
   <external-object source="libbootstrap.a"/>
   <external-object source="libopenbios.a"/>
-  <external-object source="libdrivers.a"/>
   <external-object source="liblibc.a"/>
   <external-object source="libgcc.a"/>
  </executable>
@@ -60,7 +59,6 @@
   <external-object source="libsparc64.a"/>
   <external-object source="libbootstrap.a"/>
   <external-object source="libopenbios.a"/>
-  <external-object source="libdrivers.a"/>
   <external-object source="liblibc.a"/>
   <external-object source="libgcc.a"/>
  </executable>

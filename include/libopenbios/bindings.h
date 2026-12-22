@@ -39,24 +39,14 @@ extern void		activate_dev( phandle_t ph );
 
 
 /* ihandle related */
-extern phandle_t	ih_to_phandle( ihandle_t ih );
-extern ihandle_t	my_parent( void );
-extern ihandle_t	my_self( void );
-extern char		*my_args_copy( void );
-
 extern xt_t		find_package_method( const char *meth, phandle_t ph );
 extern xt_t		find_ih_method( const char *method, ihandle_t ih );
-extern xt_t		find_parent_method( const char *method );
 extern void		call_package( xt_t xt, ihandle_t ihandle );
-extern void		call_parent( xt_t xt );
 extern void		call_parent_method( const char *method );
 
 /* package */
-extern ihandle_t	open_package( const char *argstr, phandle_t ph );
 extern ihandle_t	open_dev( const char *spec );
-extern void		close_package( ihandle_t ih );
 extern void		close_dev( ihandle_t ih );
-extern char		*get_path_from_ph( phandle_t ph );
 
 /* property access */
 extern void		set_property( phandle_t ph, const char *name,
@@ -69,18 +59,11 @@ extern char		*get_property( phandle_t ph, const char *name,
 				       int *retlen );
 
 /* device tree iteration */
-extern phandle_t	dt_iter_begin( void );
-extern phandle_t	dt_iterate( phandle_t last_tree );
 extern phandle_t	dt_iterate_type( phandle_t last_tree,
                                          const char *type );
-static inline phandle_t dt_find_type( const char *type ) {
-	return dt_iterate_type( 0, type );
-}
 
 /* forth bindings */
 extern cell		feval( const char *str );
-extern void		bind_xtfunc( const char *name, xt_t xt,
-				     ucell arg, void (*func)(void) );
 extern void		bind_func( const char *name, void (*func)(void) );
 extern xt_t		bind_noname_func( void (*func)(void) );
 extern void		push_str( const char *str );
@@ -89,18 +72,12 @@ extern char		*pop_fstr_copy( void );
 extern int		_fword( const char *word, xt_t *cache_xt );
 extern cell		_eword( const char *word, xt_t *cache_xt, int nargs );
 extern int		_selfword( const char *method, xt_t *cache_xt );
-extern int		_parword( const char *method, xt_t *cache_xt );
 
 #define fword(w)	({ static xt_t cache_xt = 0; _fword(w, &cache_xt); })
 #define eword(w, nargs)	({ static xt_t cache_xt = 0; _eword(w, &cache_xt, nargs); })
 #define selfword(w)	({ static xt_t cache_xt = 0; _selfword(w, &cache_xt); })
-#define parword(w)	({ static xt_t cache_xt = 0; _parword(w, &cache_xt); })
 
 extern void		throw( int error );
-
-
-/* node bindings */
-extern void		make_openable( int only_parents );
 
 
 typedef struct {
@@ -142,9 +119,6 @@ extern void
 bind_node_methods(phandle_t ph, int flags, int size, const method_t *methods, int nmet);
 
 extern void 	bind_node( int flags, int size, const char * const *paths, int npaths,
-			   const method_t *methods, int nmethods );
-
-extern phandle_t	bind_new_node( int flags, int size, const char *name,
 			   const method_t *methods, int nmethods );
 
 #define INSTALL_OPEN	1	/* install trivial open and close methods */

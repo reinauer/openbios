@@ -42,9 +42,6 @@ static inline int has_adb(void)
 	return 0;
 }
 #endif
-#define AAPL(_cmd)      do { if (is_apple()) _cmd; } while(0)
-#define OLDWORLD(_cmd)  do { if (is_oldworld()) _cmd; } while(0)
-#define NEWWORLD(_cmd)  do { if (is_newworld()) _cmd; } while(0)
 #endif
 #ifdef CONFIG_DRIVER_SBUS
 /* arch/sparc32/console.c */

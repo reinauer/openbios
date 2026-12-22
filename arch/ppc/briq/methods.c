@@ -72,7 +72,7 @@ stdout_write( void )
 	char *addr = (char*)POP();
 	char *s = malloc( len + 1 );
 
-	strncpy_nopad( s, addr, len );
+	memcpy( s, addr, len );
 	s[len]=0;
 
 	printk( "%s", s );

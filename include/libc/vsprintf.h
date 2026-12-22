@@ -29,7 +29,4 @@ int vsnprintf(char *buf, size_t size, const char *fmt, va_list args)
 int snprintf(char * buf, size_t size, const char *fmt, ...)
     __attribute__((__format__(__printf__, 3, 4)));
 
-int forth_printf(const char *fmt, ...)
-    __attribute__((__format__(__printf__, 1, 2)));
-
 #endif   /* _H_VSPRINTF */

@@ -20,7 +20,7 @@
 #include "openbios.h"
 #include "relocate.h"
 #include "boot.h"
-#include "../../drivers/timer.h"
+#include "drivers/timer.h"
 
 void collect_sys_info(struct sys_info *info);
 

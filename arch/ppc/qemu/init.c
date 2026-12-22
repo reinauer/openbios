@@ -35,7 +35,7 @@
 #include "arch/common/fw_cfg.h"
 #include "arch/ppc/processor.h"
 #include "context.h"
-#include "../../drivers/timer.h"
+#include "drivers/timer.h"
 
 #define UUID_FMT "%02x%02x%02x%02x-%02x%02x-%02x%02x-%02x%02x-%02x%02x%02x%02x%02x%02x"
 

@@ -15,7 +15,7 @@
 #include "dict.h"
 #include "kernel/kernel.h"
 #include "kernel/stack.h"
-#include "../../drivers/timer.h" // XXX
+#include "drivers/timer.h"
 #include "libopenbios/sys_info.h"
 #include "openbios.h"
 #include "boot.h"

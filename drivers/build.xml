@@ -1,7 +1,5 @@
 <build>
 
- <library name="drivers" type="static" target="target"/>
-
  <fcode source="pci.fs" name="pci.bin" module="pci" condition="DRIVER_PCI" />
 
  <fcode source="obio.fs" name="obio.bin" module="obio" condition="DRIVER_OBIO" />
