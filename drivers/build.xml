@@ -3,7 +3,6 @@
  <library name="drivers" type="static" target="target">
   <object source="pci.c"   condition="DRIVER_PCI"/>
   <object source="pci_database.c" condition="DRIVER_PCI"/>
-  <object source="pmu.c"  condition="DRIVER_ADB"/>
   <object source="macio.c" condition="DRIVER_MACIO"/>
   <object source="usb.c" condition="DRIVER_USB"/>
   <object source="usbhid.c" condition="USB_HID"/>
@@ -34,5 +33,6 @@
  <fcode source="m48t59.fs" name="m48t59.bin" module="m48t59" condition="OFMEM" />
  <fcode source="adb.fs" name="adb.bin" module="adb" condition="DRIVER_ADB" />
  <fcode source="cuda.fs" name="cuda.bin" module="cuda" condition="DRIVER_MACIO" />
+ <fcode source="pmu.fs" name="pmu.bin" module="pmu" condition="DRIVER_MACIO" />
 
 </build>
