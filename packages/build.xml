@@ -1,9 +1,5 @@
 <build>
 
- <library name="packages" type="static" target="target">
-  <object source="init.c"/>
- </library>
-
  <fcode source="affs-file-system.fs" name="fcode/affs-file-system.fc" module="affs-file-system" condition="AFFS"/>
 
  <fcode source="aout-loader.fs" name="fcode/aout-loader.fc" module="aout-loader" condition="LOADER_AOUT"/>

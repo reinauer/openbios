@@ -17,6 +17,13 @@
 #ifndef _H_LIBOPENBIOS
 #define _H_LIBOPENBIOS
 
+#include "libopenbios/bindings.h"
+
 extern void	openbios_init( void );
+
+static inline void modules_init(void)
+{
+	fword("modules-init");
+}
 
 #endif   /* _H_LIBOPENBIOS */
