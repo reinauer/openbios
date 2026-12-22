@@ -30,5 +30,6 @@
  <fcode source="usbmsc.fs" name="usbmsc.bin" module="usbmsc" condition="DRIVER_PCI" />
  <fcode source="usbohci.fs" name="usbohci.bin" module="usbohci" condition="DRIVER_PCI" />
  <fcode source="usbuhci.fs" name="usbuhci.bin" module="usbuhci" condition="DRIVER_PCI" />
+ <fcode source="usbehci.fs" name="usbehci.bin" module="usbehci" condition="DRIVER_PCI" />
 
 </build>
