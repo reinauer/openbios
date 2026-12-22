@@ -1154,7 +1154,7 @@ defer key
 \ this does not belong here, but its nice for testing
 
 : words ( -- )
-  last
+  vocabularies? if context @ else last then
   begin @ 
     ?dup while
     dup lfa2name

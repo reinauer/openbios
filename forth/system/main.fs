@@ -80,6 +80,8 @@ variable QUIESCE-list
 
   s" (security-init)" $find if execute else 2drop then
 
+  device-end
+
   auto-boot? if
     boot-command evaluate
   then
