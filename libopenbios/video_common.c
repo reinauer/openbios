@@ -19,7 +19,6 @@
 #include "libopenbios/bindings.h"
 #include "libopenbios/ofmem.h"
 #include "libopenbios/video.h"
-#include "packages/video.h"
 #include "drivers/vga.h"
 #define NO_QEMU_PROTOS
 #include "arch/common/fw_cfg.h"

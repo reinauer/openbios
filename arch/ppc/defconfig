@@ -2,7 +2,6 @@
 # Automatically generated make config: don't edit
 #
 CONFIG_PPC=y
-CONFIG_MOL=y
 # CONFIG_MPC107 is not set
 # CONFIG_NO_ARCH is not set
 

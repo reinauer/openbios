@@ -20,7 +20,7 @@
 #include "libopenbios/bindings.h"
 #include "libopenbios/elfload.h"
 #include "arch/common/nvram.h"
-#include "../mol/mol_diskio.h"
+#include "diskio.h"
 #include "libc/vsprintf.h"
 #include "pearpc/pearpc.h"
 #include "libopenbios/ofmem.h"

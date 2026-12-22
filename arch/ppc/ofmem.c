@@ -22,15 +22,8 @@
 #include "libc/string.h"
 #include "libopenbios/ofmem.h"
 #include "kernel.h"
-#ifdef I_WANT_MOLISMS
-#include "mol/prom.h"
-#include "mol/mol.h"
-#endif
 #include "mmutypes.h"
 #include "asm/processor.h"
-#ifdef I_WANT_MOLISMS
-#include "osi_calls.h"
-#endif
 
 #define BIT(n)		(1U<<(31-(n)))
 

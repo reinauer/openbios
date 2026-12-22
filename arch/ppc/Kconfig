@@ -14,12 +14,7 @@ config BIG_ENDIAN
 
 choice
 	prompt "Platform Type"
-	default MOL
-
-config MOL
-	bool "Mac-on-Linux"
-	help
-	  Build an image for Mac-on-Linux
+	default BRIQ
 
 config MPC107
 	bool "MPC107 board (Crescendo)"

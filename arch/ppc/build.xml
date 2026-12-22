@@ -19,12 +19,6 @@
   <object source="qemu/qemu.fs"/>
  </dictionary>
 
- <dictionary name="openbios-mol" init="openbios" target="forth" condition="MOL">
-  <object source="ppc.fs"/>
-  <object source="mol/tree.fs"/>
-  <object source="mol/mol.fs"/>
- </dictionary>
-
  <!-- HACK ALERT -->
 
  <executable name="target/include/briq-dict.h" target="target" condition="BRIQ">
@@ -69,22 +63,6 @@
 	$(call quiet-command,$(CC) $$EXTRACFLAGS $(CFLAGS) $(INCLUDES) -c -o $@ $(SRCDIR)/arch/ppc/qemu/kernel.c, "  CC    $(TARGET_DIR)$@")]]></rule>
  </executable>
 
-
- <executable name="target/include/mol-dict.h" target="target" condition="MOL">
-  <rule><![CDATA[
-	$(call quiet-command,true, "  GEN   $(TARGET_DIR)$@")
-	@echo "static const char forth_dictionary[] = {" > $@
-	@cat $< | hexdump -ve '1/0 "\t" 8/1 "0x%02x, " 1/0 "\n"' \
-					| sed 's/0x  ,//g' >> $@
-	@echo "};" >> $@]]></rule>
-  <external-object source="openbios-mol.dict"/>
- </executable>
-
- <executable name="target/arch/ppc/mol/kernel.o" target="target" condition="MOL">
-  <rule><![CDATA[
-	$(call quiet-command,$(CC) $$EXTRACFLAGS $(CFLAGS) $(INCLUDES) -c -o $@ $(SRCDIR)/arch/ppc/mol/kernel.c, "  CC    $(TARGET_DIR)$@")]]></rule>
- </executable>
-
  <!-- END OF HACK ALERT -->
 
  <library name="briq" target="target" type="static" condition="BRIQ">
@@ -122,22 +100,6 @@
   <object source="qemu/methods.c" flags="-I$(SRCDIR)/arch/ppc"/>
   <object source="qemu/vfd.c" flags="-I$(SRCDIR)/arch/ppc"/>
   <object source="qemu/console.c" flags="-I$(SRCDIR)/arch/ppc"/>
- </library>
-
- <library name="mol" target="target" type="static" condition="MOL">
-  <object source="misc.S"/>
-  <object source="ofmem.c"/>
-  <object source="mol/init.c" flags="-I$(SRCDIR)/arch/ppc"/>
-  <object source="mol/main.c" flags="-I$(SRCDIR)/arch/ppc"/>
-  <object source="mol/mol.c" flags="-I$(SRCDIR)/arch/ppc"/>
-  <object source="mol/console.c" flags="-I$(SRCDIR)/arch/ppc"/>
-  <object source="mol/osi-blk.c" flags="-I$(SRCDIR)/arch/ppc"/>
-  <object source="mol/osi-scsi.c" flags="-I$(SRCDIR)/arch/ppc"/>
-  <object source="mol/pseudodisk.c" flags="-I$(SRCDIR)/arch/ppc"/>
-  <object source="mol/methods.c" flags="-I$(SRCDIR)/arch/ppc"/>
-  <object source="mol/prom.c" flags="-I$(SRCDIR)/arch/ppc"/>
-  <object source="mol/tree.c" flags="-I$(SRCDIR)/arch/ppc"/>
-  <external-object source="target/arch/ppc/mol/kernel.o"/>
  </library>
 
  <executable name="openbios-briq.elf" target="target" condition="BRIQ">
@@ -186,20 +148,6 @@
   <external-object source="libdrivers.a"/>
   <external-object source="liblibc.a"/>
   <external-object source="libgcc.a"/>
- </executable>
-
- <executable name="openbios-mol.elf" target="target" condition="MOL">
-  <rule>
-	$(call quiet-command,$(LD) -g -z noexecstack -Ttext=0x01e01000 -Bstatic $^ $(shell $(CC) -print-libgcc-file-name) -o $@.nostrip --whole-archive $^,"  LINK  $(TARGET_DIR)$@")
-	$(call quiet-command,$(NM) $@.nostrip | sort > $(ODIR)/openbios-mol.syms,"  GEN   $(TARGET_DIR)$@.syms")
-	$(call quiet-command,$(STRIP) $@.nostrip -o $@,"  STRIP $(TARGET_DIR)$@")</rule>
-  <object source="start.S"/>
-  <external-object source="libmol.a"/>
-  <external-object source="libbootstrap.a"/>
-  <external-object source="libopenbios.a"/>
-  <external-object source="libpackages.a"/>
-  <external-object source="libdrivers.a"/>
-  <external-object source="liblibc.a"/>
  </executable>
 
 </build>

@@ -961,10 +961,4 @@ create iso6429-palette
   loop drop
 
   fb8-erase-screen
-
-  \ If we have a startup splash then display it
-  [IFDEF] CONFIG_MOL
-      mol-startup-splash 2000 ms
-      fb8-erase-screen
-  [THEN]
 ;

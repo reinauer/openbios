@@ -180,27 +180,9 @@ defer vbe-iow!
 
 external
 
-[IFDEF] CONFIG_MOL
-defer mol-color!
-
-\ Hook for MOL (see packages/molvideo.c)
-\
-\ Perhaps for neatness this there should be a separate molvga.fs
-\ but let's leave it here for now.
-
-: color!  ( r g b index -- )
-  mol-color!
-;
-
-[ELSE]
-
-\ Standard VGA
-
 : color!  ( r g b index -- )
   vga-color!
 ;
-
-[THEN]
 
 : fill-rectangle  ( color_ind x y width height -- )
   fb8-fillrect

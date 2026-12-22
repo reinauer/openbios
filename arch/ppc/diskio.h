@@ -1,5 +1,5 @@
 /*
- * Direct OpenFirmware ihandle I/O wrappers for Mac-on-Linux (CONFIG_MOL),
+ * Direct OpenFirmware ihandle I/O wrappers for legacy PowerPC targets,
  * replacing the removed libc/diskio.c layer.
  *
  * Copyright (C) 2026 Stefan Reinauer
