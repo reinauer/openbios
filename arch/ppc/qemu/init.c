@@ -922,19 +922,6 @@ ppc_pci_map_io(void)
     PUSH(virt);
 }
 
-#ifdef CONFIG_DRIVER_LSI_53C810
-static void
-ppc_ob_lsi_init(void)
-{
-    uint64_t ram = (uint64_t)POP();
-    uint64_t mmio = (uint64_t)POP();
-    char *path = get_path_from_ph(get_cur_dev());
-
-    ob_lsi_init(path ? path : "/pci/lsi53c810", mmio, ram);
-    free(path);
-}
-#endif
-
 #ifdef CONFIG_DRIVER_USB
 static void
 ppc_ob_ohci_init(void)
@@ -952,9 +939,6 @@ ppc_pci_init(void)
 {
     device_end();
     bind_func("(pci-map-io)", ppc_pci_map_io);
-#ifdef CONFIG_DRIVER_LSI_53C810
-    bind_func("(ob-lsi-init)", ppc_ob_lsi_init);
-#endif
 #ifdef CONFIG_DRIVER_USB
     bind_func("(ob-ohci-init)", ppc_ob_ohci_init);
 #endif

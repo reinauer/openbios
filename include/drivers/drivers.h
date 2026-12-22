@@ -50,10 +50,6 @@ static inline int has_adb(void)
 /* arch/sparc32/console.c */
 void kbd_init(uint64_t base);
 #endif
-#ifdef CONFIG_DRIVER_LSI_53C810
-/* drivers/lsi.c */
-int ob_lsi_init(const char *path, uint64_t mmio, uint64_t ram);
-#endif
 #ifdef CONFIG_DRIVER_OBIO
 int start_cpu(unsigned int pc, unsigned int context_ptr, unsigned int context,
               int cpu);

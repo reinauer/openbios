@@ -5,7 +5,6 @@
   <object source="usbhid.c" condition="USB_HID"/>
   <object source="usbohci.c" condition="DRIVER_USB"/>
   <object source="usbohci_rh.c" condition="DRIVER_USB"/>
-  <object source="lsi.c" condition="DRIVER_LSI_53C810"/>
  </library>
 
  <fcode source="pci.fs" name="pci.bin" module="pci" condition="DRIVER_PCI" />
@@ -16,6 +15,7 @@
  <fcode source="floppy.fs" name="floppy.bin" module="floppy" condition="DRIVER_FLOPPY" />
  <fcode source="ide.fs" name="ide.bin" module="ide" condition="DRIVER_IDE" />
  <fcode source="virtio-blk.fs" name="virtio-blk.bin" module="virtio-blk" condition="DRIVER_VIRTIO_BLK" />
+ <fcode source="lsi.fs" name="lsi.bin" module="lsi" condition="DRIVER_LSI_53C810" />
 
  <fcode source="tcx.fs" name="QEMU,tcx.bin" module="QEMU,tcx" condition="DRIVER_SBUS" />
  <fcode source="cgthree.fs" name="QEMU,cgthree.bin" module="QEMU,cgthree" condition="DRIVER_SBUS" />

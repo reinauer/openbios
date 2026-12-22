@@ -146,7 +146,6 @@ headerless
 " spacec!"            (find-xt) value spacec!-xt
 " spacew!"            (find-xt) value spacew!-xt
 " spacel!"            (find-xt) value spacel!-xt
-" (ob-lsi-init)"      (find-xt) value ob-lsi-xt
 " (ob-ohci-init)"     (find-xt) value ob-ohci-xt
 " (ide-probe-bus)"    (find-xt) value ide-probe-bus-xt
 
@@ -1714,16 +1713,10 @@ headerless
     drop h# 400 pci-phys>virt to lsi-ram
   then
   lsi-mmio if
-    " lsi" has-fcode-module? if
-      lsi-mmio encode-int " address" property
-      lsi-mmio encode-int " mmio" property
-      lsi-ram ?dup if encode-int " ram" property then
-      " lsi" run-fcode-module drop
-    else
-      ob-lsi-xt ?dup if
-        lsi-mmio lsi-ram rot execute
-      then
-    then
+    lsi-mmio encode-int " address" property
+    lsi-mmio encode-int " mmio" property
+    lsi-ram ?dup if encode-int " ram" property then
+    " lsi" run-fcode-module drop
   then
 ;
 
