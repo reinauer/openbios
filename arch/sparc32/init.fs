@@ -77,3 +77,42 @@ defer ignore-dfault
 
   sfsr@ 0= and          \ true if no fault
 ; to (poke)
+
+\ -------------------------------------------------------------------------
+\ Device-tree probing and property setup (called from arch/sparc32/openbios.c)
+\ -------------------------------------------------------------------------
+
+: sparc32-probe-fw-cfg ( addr -- )
+  " /" find-device
+  new-device
+    1 encode-int " mmio?" property
+    encode-int " address" property
+    " fw_cfg" eval-fcode-module
+  finish-device
+  device-end
+;
+
+: sparc32-probe-obio ( mach-id -- )
+  " /obio" find-device
+  encode-int " machine-id" property
+  " obio" eval-fcode-module
+;
+
+: sparc32-probe-sbus ( mach-id -- )
+  " /iommu/sbus" find-device
+  encode-int " machine-id" property
+  " sbus" eval-fcode-module
+;
+
+: sparc32-set-options ( file-str file-len dev-str dev-len -- )
+  " /options" find-device
+  encode-string " boot-device" property
+  encode-string " boot-file" property
+  device-end
+;
+
+: sparc32-set-uuid ( addr len -- )
+  " /" find-device
+  encode-bytes " uuid" property
+  device-end
+;

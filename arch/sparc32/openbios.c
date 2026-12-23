@@ -741,14 +741,9 @@ static void setup_uuid(void)
            qemu_uuid[11], qemu_uuid[12], qemu_uuid[13], qemu_uuid[14],
            qemu_uuid[15]);
 
-    push_str("/");
-    fword("find-device");
-
-    PUSH((long)&qemu_uuid);
+    PUSH(pointer2cell(qemu_uuid));
     PUSH(16);
-    fword("encode-bytes");
-    push_str("uuid");
-    fword("property");
+    fword("sparc32-set-uuid");
 }
 
 static void setup_stdio(void)
@@ -959,14 +954,8 @@ arch_init( void )
 	openbios_init();
 	modules_init();
 #ifdef CONFIG_DRIVER_FW_CFG
-        push_str("/");
-        fword("find-device");
-        fword("new-device");
-        set_int_property(get_cur_dev(), "mmio?", 1);
-        set_int_property(get_cur_dev(), "address", (ucell)fw_cfg_virt_base());
-        feval("\" fw_cfg\" eval-fcode-module");
-        fword("finish-device");
-        device_end();
+        PUSH((ucell)fw_cfg_virt_base());
+        fword("sparc32-probe-fw-cfg");
 #endif
         ucell saved_self;
         ob_init_mmu(hwdef->simm_size);
@@ -994,10 +983,8 @@ arch_init( void )
         mem_size = fw_cfg_read_i32(FW_CFG_RAM_SIZE);
         setup_machine();
 
-        push_str("/obio");
-        fword("find-device");
-        set_int_property(get_cur_dev(), "machine-id", qemu_machine_type);
-        feval("\" obio\" eval-fcode-module");
+        PUSH(qemu_machine_type);
+        fword("sparc32-probe-obio");
 
         ob_smp_init(mem_size);
         fword("(nvconf-init)");
@@ -1006,10 +993,8 @@ arch_init( void )
 #ifdef CONFIG_DEBUG_CONSOLE_VIDEO
 	fword("setup-video");
 #endif
-        push_str("/iommu/sbus");
-        fword("find-device");
-        set_int_property(get_cur_dev(), "machine-id", qemu_machine_type);
-        feval("\" sbus\" eval-fcode-module");
+        PUSH(qemu_machine_type);
+        fword("sparc32-probe-sbus");
 #endif
 	device_end();
         PUSH(saved_self);
@@ -1052,13 +1037,7 @@ arch_init( void )
         printk("initrd phys 0x%x virt 0x%x size 0x%x\n", initrd_image, INITRD_VIRT_ADDR, initrd_size);
 
     /* Setup nvram variables */
-    push_str("/options");
-    fword("find-device");
     push_str(cmdline);
-    fword("encode-string");
-    push_str("boot-file");
-    fword("property");
-
 	boot_device = fw_cfg_read_i16(FW_CFG_BOOT_DEVICE);
 
 	switch (boot_device) {
@@ -1077,18 +1056,10 @@ arch_init( void )
 		break;
 	}
 
-	fword("encode-string");
-	push_str("boot-device");
-	fword("property");
-
-	device_end();
+	fword("sparc32-set-options");
 	
 	bind_func("platform-boot", boot );
 	bind_func("(arch-go)", setup_romvec );
-
-	/* Set up other properties */
-        push_str("/chosen");
-        fword("find-device");
 
         setup_uuid();
 

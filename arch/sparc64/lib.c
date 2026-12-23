@@ -341,32 +341,9 @@ void ob_mmu_init(const char *cpuname, uint64_t ram_size)
     bind_func("SUNW,dtlb-load", dtlb_load);
     bind_func("SUNW,itlb-load", itlb_load);
 
-    push_str("/chosen");
-    fword("find-device");
-
-    push_str("/virtual-memory");
-    fword("open-dev");
-    fword("encode-int");
-    push_str("mmu");
-    fword("property");
-
-    push_str("/memory");
-    fword("find-device");
-
-    /* All memory: 0 to RAM_size */
-    PUSH(0);
-    fword("encode-int");
-    PUSH(0);
-    fword("encode-int");
-    fword("encode+");
-    PUSH((int)(ram_size >> 32));
-    fword("encode-int");
-    fword("encode+");
-    PUSH((int)(ram_size & 0xffffffff));
-    fword("encode-int");
-    fword("encode+");
-    push_str("reg");
-    fword("property");
+    PUSH((ucell)(ram_size >> 32));
+    PUSH((ucell)(ram_size & 0xffffffff));
+    fword("sparc64-init-memory-reg");
 
     /* Other MMU functions */
     PUSH(0);

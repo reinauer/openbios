@@ -926,16 +926,7 @@ sparc64_pci_init(void)
     device_end();
     bind_func("(pci-map-io)", sparc64_pci_map_io);
     bind_func("(ofmem-map-io)", sparc64_ofmem_map_io);
-
-    push_str("/");
-    fword("find-device");
-    fword("new-device");
-    push_str("pci");
-    fword("device-name");
-    push_str("pci");
-    fword("device-type");
-    feval("\" pci\" eval-fcode-module");
-    fword("finish-device");
+    fword("sparc64-probe-pci");
 }
 
 static void
@@ -944,14 +935,8 @@ arch_init( void )
 	openbios_init();
 	modules_init();
 #ifdef CONFIG_DRIVER_FW_CFG
-        push_str("/");
-        fword("find-device");
-        fword("new-device");
-        set_int_property(get_cur_dev(), "mmio?", 0);
-        set_int_property(get_cur_dev(), "io-base", CONFIG_FW_CFG_ADDR);
-        feval("\" fw_cfg\" eval-fcode-module");
-        fword("finish-device");
-        device_end();
+        PUSH(CONFIG_FW_CFG_ADDR);
+        fword("sparc64-probe-fw-cfg");
 #endif
 
     bind_func("sparc64-dma-alloc", dma_alloc);
@@ -977,17 +962,11 @@ arch_init( void )
         feval("['] (sparc64-get-msecs) to (get-msecs)");
 
 #ifdef CONFIG_DRIVER_PCI
-        push_str("/");
-        fword("find-device");
-        feval("\" /\" open-dev to my-self");
-
         sparc64_pci_init();
 
         /* Set TAS register to match the virtual-dma properties
            set during sabre configure */
         sparc64_set_tas_register(PBM_PCI_TARGET_AS_CD_ENABLE);
-
-        feval("0 to my-self");
 #endif
         fword("(nvconf-init)");
         sparc64_boot_config_init();
