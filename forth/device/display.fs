@@ -289,22 +289,16 @@ defer fb-emit ( x -- )
   \ Create open and other methods for this display device.
   \ Methods to be created: open, write, draw-logo, restore,
   \ color!, color@, get-colors, set-colors, draw-rectangle, read-rectangle
-  s" open" header 
-  1 , \ colon definition
-  ,
-  ['] (lit) ,
-  -1 ,
-  ['] (semis) ,
-  reveal
+  s" open" is-func-begin
+  compile,
+  -1 postpone literal
+  is-func-end
   s" color!" active-package find-method 0= if 0 then
   overload
-  s" color!" header
-  1 ,
-  ['] (lit) ,
-  ,
-  ['] (fb8-color!) ,
-  ['] (semis) ,
-  reveal
+  s" color!" is-func-begin
+  postpone literal
+  ['] (fb8-color!) compile,
+  is-func-end
   s" : write dup >r bounds do i c@ fb-emit loop r> ; " evaluate
   s" : draw-logo draw-logo ; " evaluate
   s" : restore reset-screen ; " evaluate
@@ -323,21 +317,17 @@ defer fb-emit ( x -- )
 : is-remove    ( xt -- )
   external
   \ Create close method for this display device.
-  s" close" header 
-  1 , \ colon definition
-  ,
-  ['] (semis) ,
-  reveal
+  s" close" is-func-begin
+  compile,
+  is-func-end
   ;
   
 : is-selftest    ( xt -- )
   external
   \ Create selftest method for this display device.
-  s" selftest" header 
-  1 , \ colon definition
-  ,
-  ['] (semis) ,
-  reveal
+  s" selftest" is-func-begin
+  compile,
+  is-func-end
   ;
 
 

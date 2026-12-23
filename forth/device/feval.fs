@@ -36,7 +36,7 @@ h# 800 cells h# 800 + constant /fcode-local-table
   state @ 0<> if
     ." (compile) "
   then
-  dup fcode>xt cell - lfa2name type
+  dup fcode>xt xt>hdr ?dup if lfa2name type then
   dup ."  [ 0x" . ." ]" cr
   ;
 
@@ -46,22 +46,28 @@ h# 800 cells h# 800 + constant /fcode-local-table
     ?fcode-verbose if
       (debug-feval)
     then
-    get-token
-    state @ 0= or if
-      execute
+    state @ fc-def-active @ and if
+      dup fc-def-num @ = if
+        drop 0 cur-hdr @ op-recurse emit-ir
+        false
+      else
+        true
+      then
     else
-      ,
+      true
+    then
+    if
+      get-token
+      state @ 0= or if
+        execute
+      else
+        compile,
+      then
     then
   fcode-end @ until
 
-  \ If we've executed incorrect FCode we may have reached the end of the FCode
-  \ program but still be in compile mode. Make sure that if this has happened
-  \ then we switch back to immediate mode to prevent internal OpenBIOS errors.
-  tmp-comp-depth @ -1 <> if
-    -1 tmp-comp-depth !
-    tmp-comp-buf @ @ here!
-    0 state !
-  then
+  \ Reset any incomplete temporary compilation from malformed FCode
+  fc-reset-cf
 ;
 
 : byte-load ( addr xt -- )

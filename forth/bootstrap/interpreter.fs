@@ -1,15 +1,12 @@
 \ tag: forth interpreter
-\ 
+\
 \ Copyright (C) 2003-2026 Stefan Reinauer
-\ 
+\
 \ See the file "COPYING" for further information about
 \ the copyright and warranty status of this work.
-\ 
+\
 
-
-\ 
 \ 7.3.4.6 Display pause
-\ 
 
 0 value interactive?
 0 value terminate?
@@ -20,125 +17,96 @@
   interactive? 0= lines/page 0<= or if
     false exit
   then
-  (#lines-out) 1+ dup ['] (#lines-out) (to)
+  (#lines-out) 1+ dup to (#lines-out)
   lines/page 1- 1 max < if
     false exit
   then
-  0 ['] (#lines-out) (to)
+  0 to (#lines-out)
   s" More [<space>,<cr>,q]? " type
   key
   cr
   case
-    71      of true endof   \ 'q'
-    51      of true endof   \ 'Q'
-    03      of true endof   \ Ctrl-C
-    1b      of true endof   \ ESC
-    0d      of lines/page 2 - 0 max ['] (#lines-out) (to) false endof
-    0a      of lines/page 2 - 0 max ['] (#lines-out) (to) false endof
+    71 of true endof   \ 'q'
+    51 of true endof   \ 'Q'
+    03 of true endof   \ Ctrl-C
+    1b of true endof   \ ESC
+    0d of lines/page 2 - 0 max to (#lines-out) false endof
+    0a of lines/page 2 - 0 max to (#lines-out) false endof
     false swap
-  endcase
-  ;
+  endcase ;
 
-
-\ 
-\ 7.3.9.1 Defining words
-\ 
-
-: forget 
-  s" This word is obsolescent." type cr
-  ['] ' execute
-  cell - dup 
-  @ dup 
-  last ! latest !
-  here!
-  ;
- 
-\ 
 \ 7.3.9.2.4 Miscellaneous dictionary
-\ 
 
-\ interpreter. This word checks whether the interpreted word
-\ is a word in dictionary or a number. It honours compile mode 
-\ and immediate/compile-only words.
+defer sys-debug
+' drop is sys-debug
 
-: interpret 
-  0 >in !
+: interpret ( -- )
   begin
-    parse-word dup 0> \ was there a word at all?
+    parse-word dup 0>
   while
-    $find 
-    if
-      dup flags? 0<> state @ 0= or if
+    $find if
+      dup immediate? state @ 0= or if
         execute
       else
-        ,             \ compile mode && !immediate
+        compile,
       then
-    else              \ word is not known. maybe it's a number
-      2dup $number
-      if
-        span @ >in !  \ if we encountered an error, don't continue parsing
+    else
+      2dup $number if
+        source nip >in !
         type 3a emit
-	-13 throw
+        -13 throw
       else
         -rot 2drop 1 handle-lit
       then
     then
-    depth 200 >=  if -3 throw then 
-    depth 0<      if -4 throw then
-    rdepth 200 >= if -5 throw then 
-    rdepth 0<     if -6 throw then
+    depth 200 >= if -3 throw then
+    depth 0<     if -4 throw then
   repeat
-  2drop
-  ;
+  2drop ;
 
-: refill ( -- )
-	ib #ib @ expect 0 >in ! ;
+: (refill-ib) ( -- )
+  ib #ib @ expect
+  span @ src-len !
+  0 >in ! ;
 
-: print-status  ( exception -- )
+: print-status ( exception -- )
   space
   ?dup if
-    dup sys-debug \ system debug hook
-    case 
+    dup sys-debug
+    case
        -1 of s" Aborted." type endof
        -2 of s" Aborted." type endof
-       -3 of s" Stack Overflow." type 0 depth! endof
-       -4 of s" Stack Underflow." type 0 depth! endof
+       -3 of s" Stack Overflow." type clear endof
+       -4 of s" Stack Underflow." type clear endof
        -5 of s" Return Stack Overflow." type endof
        -6 of s" Return Stack Underflow." type endof
       -13 of s" undefined word." type endof
       -15 of s" out of memory." type endof
       -21 of s" undefined method." type endof
       -22 of s" no such device." type endof
-      dup s" Exception #" type . 
+      dup s" Exception #" type .
     endcase
     0 state !
   else
-    state @ 0= if
-      s" ok"
-    else 
-      s" compiled"
-    then
-    type
+    state @ 0= if s" ok" else s" compiled" then type
   then
-  cr
-  ;
+  cr ;
 
 defer status
-['] noop ['] status (to)
+' noop is status
 
-: print-prompt
-  0 ['] (#lines-out) (to)
-  status 
-  depth . 3e emit space
-  ;
-  
+: print-prompt ( -- )
+  0 to (#lines-out)
+  status
+  depth . 3e emit space ;
+
 defer outer-interpreter
 :noname
   cr
   begin
     print-prompt
-    source 0 fill           \ clean input buffer
-    refill 
+    ib #ib @ 0 fill
+    (refill-ib)
 
     s" (check-command-security)" $find if
       ib span @ rot execute
@@ -150,54 +118,29 @@ defer outer-interpreter
     then
     terminate?
   until
-; ['] outer-interpreter (to)
+; is outer-interpreter
 
-\ 
 \ 7.3.8.5 Other control flow commands
-\ 
 
-: save-source  ( -- )
-  r>               \ fetch our caller
-  ib >r #ib @ >r   \ save current input buffer
-  source-id >r     \ and all variables 
-  span @ >r        \ associated with it.
-  >in @ >r
-  >r               \ move back our caller
-  ;
-
-: restore-source ( -- )
-  r> 
-  r> >in ! 
-  r> span ! 
-  r> ['] source-id (to) 
-  r> #ib ! 
-  r> ['] ib (to) 
-  >r
-  ;
-
-: (evaluate) ( str len -- ??? )
-  save-source
-  -1 ['] source-id (to)
-  dup
-  #ib ! span !
-  ['] ib (to)
+: (eval-line) ( str len -- )
+  src-addr @ >r src-len @ >r >in @ >r source-id >r span @ >r
+  -1 to source-id
+  dup span ! src-len ! src-addr ! 0 >in !
   ['] interpret catch
-  restore-source
-  throw
-  ; 
+  r> span ! r> to source-id r> >in ! r> src-len ! r> src-addr !
+  throw ;
 
-: evaluate ( str len -- ?? )
+: evaluate ( str len -- ??? )
   2dup + -rot
-  over + over do 
+  over + over ?do
     i c@ dup 0a = swap 0d = or if
-      i over - 
+      i over -
       rot >r
-      (evaluate)
+      (eval-line)
       r>
-      i 1+ 
-    then 
-  loop 
-  swap over - (evaluate)
-  ;
-  
+      i 1+
+    then
+  loop
+  swap over - (eval-line) ;
+
 : eval evaluate ;

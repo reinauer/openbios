@@ -80,24 +80,22 @@
 \ number to string conversion
 \ -----------------------------------------------------
 
+variable (numtostr-cnt)
+
 : numtostr ( num buf -- buf len )
-  swap rdepth -rot
-  ( rdepth buf num )
+  swap 0 (numtostr-cnt) !
   begin
     base @ u/mod swap
-    \ dup 0< if base @ + then
     dup a < if ascii 0 else ascii a a - then + >r
+    1 (numtostr-cnt) +!
     ?dup 0=
   until
-
-  rdepth rot - 0
-  ( buf len cnt )
+  (numtostr-cnt) @ 0
   begin
     r> over 4 pick + c!
     1+ 2dup <=
   until
-  drop
-;
+  drop ;
 
 : tohexstr ( num buf -- buf len )
   base @ hex -rot numtostr rot base !

@@ -1,29 +1,23 @@
 \ tag: local variables
-\ 
+\
 \ Copyright (C) 2012 Mark Cave-Ayland
-\ 
+\ Copyright (C) 2026 Stefan Reinauer
+\
 \ See the file "COPYING" for further information about
 \ the copyright and warranty status of this work.
 \
 
 [IFDEF] CONFIG_LOCALS
 
-\ Init local variable stack
+\ Runtime local variable stack
+\ Frame layout:
+\ ... (prev-sp) local1 ... localm (prev-sp)  <-- locals-var-sp
+
 variable locals-var-stack
 here 200 cells allot locals-var-stack !
 
-\ Set initial stack pointer
-\
-\ Stack looks like this:
-\ ... (sp n-2) local1 ... localm-1 localm (sp n-1)  <-- sp
-
 locals-var-stack @ value locals-var-sp
 locals-var-sp locals-var-stack @ !
-
-0 value locals-var-count
-0 value locals-flags
-
-here 200 cells allot locals-dict-buf !
 
 8 constant #locals
 
@@ -54,26 +48,35 @@ here 200 cells allot locals-dict-buf !
 : local7! (local7) ! ;
 : local8! (local8) ! ;
 
-create locals-read-table
-['] local1@ ,
-['] local2@ ,
-['] local3@ ,
-['] local4@ ,
-['] local5@ ,
-['] local6@ ,
-['] local7@ ,
-['] local8@ ,
+\ Pre-compiled immediate readers (compiled into current definition when referenced)
+: local1-imm ['] local1@ compile, ; immediate
+: local2-imm ['] local2@ compile, ; immediate
+: local3-imm ['] local3@ compile, ; immediate
+: local4-imm ['] local4@ compile, ; immediate
+: local5-imm ['] local5@ compile, ; immediate
+: local6-imm ['] local6@ compile, ; immediate
+: local7-imm ['] local7@ compile, ; immediate
+: local8-imm ['] local8@ compile, ; immediate
+
+create locals-imm-table
+' local1-imm ,
+' local2-imm ,
+' local3-imm ,
+' local4-imm ,
+' local5-imm ,
+' local6-imm ,
+' local7-imm ,
+' local8-imm ,
 
 create locals-write-table
-['] local1! ,
-['] local2! ,
-['] local3! ,
-['] local4! ,
-['] local5! ,
-['] local6! ,
-['] local7! ,
-['] local8! ,
-
+' local1! ,
+' local2! ,
+' local3! ,
+' local4! ,
+' local5! ,
+' local6! ,
+' local7! ,
+' local8! ,
 
 : locals-push ( n -- )
   locals-var-sp /n + to locals-var-sp
@@ -83,102 +86,105 @@ create locals-write-table
 : locals-0-push ( -- )
   0 locals-push
 ;
-  
-: (apply-local-flags) ( lfa -- )
-  1 - dup c@ locals-flags or swap c!
-;  
 
-: locals-no-pop? ( lfa -- ? )
-  1 - c@ 8 and 0<>
-;
-
-: locals-drop      \ Destroy current stack frame
+: locals-drop ( -- )
   locals-var-sp @ to locals-var-sp
 ;
 
-['] locals-drop to locals-end
+\ Static wordlist and storage for up to 8 active locals (never touches HERE)
+wordlist constant locals-wl
+create locals-hdr-buf  #locals hdr-size * allot
+create locals-name-buf #locals d# 64 * allot
+create locals-nopop    #locals cells allot
+0 value locals-var-count
+0 value locals-flags
+0 value locals-ignore?
 
-: (local-init) ( str len -- )
-  header 1 , 		 \ DOCOL
-  ['] (lit) , ['] noop , \ read-xt
-  ['] (lit) , ['] noop , \ write-xt
-  ['] 2drop ,		 \ do nothing
-  ['] (lit) ,
-  here 5 cells - ,
-  ['] @ , ['] , ,   \ store read-xt
-  ['] (semis) ,
-  reveal
-  immediate
-  last @ (apply-local-flags)
+: (locals-finish) ( -- )
+  locals-dict 0= if exit then
+  ['] locals-drop compile,
+  get-order dup 0> if
+    over locals-wl = if nip 1- then
+  then
+  set-order
+  0 locals-wl !
+  0 to locals-dict
 ;
 
-: (local-noop) ( str len -- )
-  2drop
+' (locals-finish) to locals-end
+
+: (local-record) ( str len -- )
+  locals-ignore? if 2drop exit then
+  locals-var-count #locals >= if
+    s" maximum locals used ignoring " type type cr exit
+  then
+  d# 63 min                            ( str len )
+  locals-name-buf locals-var-count d# 64 * +
+  2 pick over 3 pick move              ( str len namebuf )
+  locals-hdr-buf locals-var-count hdr-size * + >r
+  r@ hdr-size 0 fill
+  r@ hdr-nameptr + !                   ( str len )
+  r@ hdr-nlen + !                      ( str )
+  drop
+  flg-immed r@ hdr-flags + !
+  r> drop
+  locals-flags locals-nopop locals-var-count cells + !
+  locals-var-count 1+ to locals-var-count
 ;
 
-\ Word called when consuming a local variable
-defer (local)
+0 value loc-hdr
 
-: } ( C: current latest here -- )
-  here! latest ! current !           \ Switch back to normal dict
-  locals-dict-buf @ to locals-dict   \ Make locals-dict visible to $find
-  0 to locals-var-count
-  ['] locals-var-sp ,    \ save previous sp on rstack
-  ['] >r ,
-  locals-dict @    \ ( last -- )
-  begin
-    ?dup 0<>
-  while
-    >r
-    locals-var-count /n *
-    locals-read-table + @ r@ 3 cells + !    \ set read-xt
-    locals-var-count /n *
-    locals-write-table + @ r@ 5 cells + !   \ set write-xt
-    locals-var-count 1+ to locals-var-count
-    r@ locals-no-pop? if
-      ['] locals-0-push ,    \ initialise with 0
+: (locals-emit-prologue) ( -- )
+  0 locals-wl !
+  ['] locals-var-sp compile,
+  ['] >r compile,
+
+  \ Bind in reverse declaration order so { a b } pops b into local1, a into local2
+  locals-var-count 0 ?do
+    locals-var-count 1- i -            ( decl-idx )
+    dup locals-hdr-buf swap hdr-size * + to loc-hdr
+    locals-wl @ loc-hdr hdr-link + !
+    locals-imm-table i cells + @ loc-hdr hdr-xt + !
+    locals-write-table i cells + @ loc-hdr hdr-body + !
+    loc-hdr locals-wl !
+    locals-nopop swap cells + @ if
+      ['] locals-0-push compile,
     else
-      ['] locals-push ,      \ initialise from stack
+      ['] locals-push compile,
     then
-    r> @  \ next lfa
-  repeat
-  ['] r> ,
-  ['] locals-push ,   \ write previous sp
-; immediate
+  loop
 
-: { ( C: -- current latest here )
-  current @ latest @ here
-  ['] (local-init) to (local)
+  ['] r> compile,
+  ['] locals-push compile,
+
+  locals-var-count 0> if
+    get-order locals-wl swap 1+ set-order
+    locals-wl to locals-dict
+  then
+;
+
+: { ( -- )
   0 to locals-flags
   0 to locals-var-count
-  locals-dict-buf @ 200 cells 0 fill    \ Zero out temporary dictionary
-  locals-dict-buf @ current !     \ Switch to locals dictionary
-  locals-dict-buf @ /n + here!
-  
+  0 to locals-ignore?
+
   begin
     parse-word
     2dup s" }" strcmp 0= if
       2drop
-      ['] } execute -1
+      (locals-emit-prologue)
+      true
     else
       2dup s" ;" strcmp 0= if
-        2drop
-        8 to locals-flags 0  \ Don't init from stack
-      else     
+        2drop 1 to locals-flags false
+      else
         2dup s" |" strcmp 0= if
-          2drop
-          8 to locals-flags 0   \ Don't init from stack
-        else    
+          2drop 1 to locals-flags false
+        else
           2dup s" --" strcmp 0= if
-            2drop
-            ['] (local-noop) to (local) 0
+            2drop 1 to locals-ignore? false
           else
-            locals-var-count #locals < if
-              (local) 0    \ accept local
-            else
-              s" maximum locals used ignoring " type type cr 0
-            then
-	    locals-var-count 1+ to locals-var-count
+            (local-record) false
           then
         then
       then
@@ -186,11 +192,22 @@ defer (local)
   until
 ; immediate
 
-: -> ( n -- )
-  parse-word $find if
-    4 cells + @ ,
+: (find-local-hdr) ( str len -- hdr | 0 )
+  locals-wl @
+  begin ?dup while
+    >r 2dup r@ hdr-nameptr + @ r@ hdr-nlen + @ strcmp 0= if
+      2drop r> exit
+    then
+    r> hdr-link + @
+  repeat
+  2drop 0
+;
+
+: -> ( <name> -- )
+  parse-word 2dup (find-local-hdr) ?dup if
+    nip nip hdr-body + @ compile,
   else
-    s" unable to find word " type type
+    s" unable to find local " type type cr
   then
 ; immediate
 

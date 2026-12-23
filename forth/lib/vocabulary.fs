@@ -11,9 +11,8 @@
 \ 
 
 
-16 constant #vocs
-create vocabularies #vocs cells allot \ word lists
-['] vocabularies to context
+\ VTForth provides #vocs, context, current, #order, wordlist, forth-wordlist,
+\ and find-wordlist natively.
 
 : search-wordlist ( c-addr u wid -- 0 | xt 1 | xt -1 )
   \ Find the definition identified by the string c-addr u in the word 
@@ -30,14 +29,7 @@ create vocabularies #vocs cells allot \ word lists
   then
   ;
 
-: wordlist ( -- wid )
-  \ Creates a new empty word list, returning its word list identifier 
-  \ wid. The new word list may be returned from a pool of preallocated 
-  \ word lists or may be dynamically allocated in data space. A system 
-  \ shall allow the creation of at least 8 new word lists in addition 
-  \ to any provided as part of the system.
-  here 0 ,
-  ;
+\ wordlist is provided natively by VTForth (and registered on VOC-LINK).
 
 : get-order ( -- wid1 .. widn n )
   #order @ 0 ?do
@@ -48,7 +40,7 @@ create vocabularies #vocs cells allot \ word lists
 
 : set-order ( wid1 .. widn n -- )
   dup -1 = if
-    drop forth-last 1 \ push system default word list and number of lists
+    drop forth-wordlist 1 \ push system default word list and number of lists
   then
   dup #order !
   0 ?do 
@@ -135,9 +127,7 @@ create forth get-order over , discard do-vocabulary
   context @ set-current
   ;
   
-: forth-wordlist ( -- wid )
-  forth-last
-  ;
+\ forth-wordlist is provided natively by VTForth.
 
 : #words ( -- )
   0 last

@@ -28,8 +28,9 @@ d# 15  constant hist-mask
 " print-prompt" find-xt value print-prompt-xt
 " print-status" find-xt value print-status-xt
 " (check-command-security)" find-xt value check-sec-xt
-" terminate?"   find-xt dup if cell+ then value terminate-ptr
-" my-self"      find-xt dup if cell+ then value my-self-ptr
+" terminate?"   find-xt value terminate-xt
+" my-self"      find-xt value my-self-xt
+" (to)"         find-xt value to-xt
 " last"         find-xt value last-xt
 " forth-last"   find-xt value forth-last-xt
 " lfa2name"     find-xt value lfa2name-xt
@@ -66,15 +67,21 @@ d# 15  constant hist-mask
 ;
 
 : terminated? ( -- flag )
-  terminate-ptr ?dup if @ 0<> else false then
+  terminate-xt ?dup if execute 0<> else false then
 ;
 
 : clear-terminate ( -- )
-  terminate-ptr ?dup if 0 swap ! then
+  terminate-xt ?dup if
+    0 swap to-xt ?dup if execute else 2drop then
+  then
 ;
 
 : set-my-self ( ih -- )
-  my-self-ptr ?dup if ! else drop then
+  my-self-xt ?dup if
+    to-xt ?dup if execute else 2drop drop then
+  else
+    drop
+  then
 ;
 
 : move-cursor ( n -- )
@@ -605,7 +612,7 @@ headerless
 ;
 
 ['] (cmdline-outer) " outer-interpreter" find-xt ?dup if
-  cell+ !
+  " (to)" find-xt ?dup if execute else 2drop then
 else
   drop
 then

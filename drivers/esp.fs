@@ -634,7 +634,7 @@ headerless
 
 : install-user-word ( xt name-str name-len -- )
   is-user-word-xt ?dup if
-    execute
+    >r rot r> execute
   else
     2drop drop
   then

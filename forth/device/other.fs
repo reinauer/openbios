@@ -122,7 +122,7 @@ defer rl!    ( quad qaddr -- )
 
 : rx@ ( oaddr -- o )
   state @ if
-    h# 22e get-token if execute else , then
+    h# 22e get-token if execute else compile, then
   else
     h# 22e get-token drop execute
   then
@@ -130,7 +130,7 @@ defer rl!    ( quad qaddr -- )
 
 : rx! ( o oaddr -- )
   state @ if
-    h# 22f get-token if execute else , then
+    h# 22f get-token if execute else compile, then
   else
     h# 22f get-token drop execute
   then
@@ -244,7 +244,7 @@ alarm-table #alarm-slots 3 * cells erase
 
 
 \ 5.3.7.4 System information
-0003.0000 value fcode-revision    ( -- n )
+00030000 value fcode-revision    ( -- n )
 
 create (default-mac-addr) 6 allot
 (default-mac-addr) 6 erase

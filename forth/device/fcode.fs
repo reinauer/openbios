@@ -274,200 +274,254 @@ defer fcode-c@             \ get byte
   then
   ;
 
-\ writes currently created word as fcode# read from stream
-\ 
+\ Pending FCode token definition state (populated by new-token / named-token / external-token)
+variable fc-def-num
+variable fc-def-na
+variable fc-def-nu
+variable fc-def-active
 
-: fcode! ( F:FCode# -- )
-  here fcode#
+\ Control-flow stack for structured FCode -> VTForth IR compilation
+\ Tags: 1=BEGIN, 2=IF, 3=WHILE, 4=REPEAT-DONE, 5=ELSE, 6=SKIP-RESOLVE
+create fc-cf-stk 40 cells allot
+variable fc-cf-sp
+variable fc-tmp-depth
 
-  \ Display fcode# in verbose mode
-  ?fcode-verbose if
-    dup ."        (fcode#) " . cr
-  then
-  dup >r fcode-ptr !
-  0 r> fcode-imm-ptr c!
-  ;
+: fc-cf-push ( tag -- )
+  fc-cf-stk fc-cf-sp @ cells + !
+  1 fc-cf-sp +! ;
 
-  
-\ 
-\ 5.3.3.1 Defining new FCode functions.
-\ 
+: fc-cf-pop ( -- tag )
+  -1 fc-cf-sp +!
+  fc-cf-stk fc-cf-sp @ cells + @ ;
 
-\ instance ( -- )   
-\   Mark next defining word as instance specific.
-\  (defined in bootstrap.fs)
+: fc-cf-top ( -- tag )
+  fc-cf-sp @ 0> if
+    fc-cf-stk fc-cf-sp @ 1- cells + @
+  else 0 then ;
+
+: fc-reset-cf ( -- )
+  0 fc-cf-sp !
+  0 fc-tmp-depth !
+  0 fc-def-active !
+  0 state ! ;
+
+: fc-tmp-begin ( -- )
+  state @ 0= if
+    hdr-size alloc-mem dup hdr-size 0 fill cur-hdr !
+    0 cur-irlen !
+    1 state !
+    1 fc-tmp-depth !
+  else
+    fc-tmp-depth @ 0> if 1 fc-tmp-depth +! then
+  then ;
+
+: fc-tmp-end ( -- )
+  fc-tmp-depth @ 0> if
+    -1 fc-tmp-depth +!
+    fc-tmp-depth @ 0= if
+      cur-hdr @ >r
+      ob-finish-word
+      r> hdr-size free-mem
+      0 state !
+      execute
+    then
+  then ;
+
+: fc-peek-c@ ( addr -- byte )
+  fcode-c@ ;
+
+\ Check if a forward b?branch targets a b(>resolve) immediately preceded by a
+\ backward bbranch (0x13 with negative offset), which uniquely identifies WHILE.
+\ Note: IEEE 1275 offsets are relative to the first byte of the offset field,
+\ while fcode-stream has already advanced past the 2-byte (or 1-byte) offset.
+: fc-is-while? ( off -- flag )
+  ?fcode-offset16 if
+    6 - fcode-spread * fcode-stream +
+    dup fc-peek-c@ 13 = if
+      fcode-spread + fc-peek-c@ 80 and 0<>
+    else drop false then
+  else
+    4 - fcode-spread * fcode-stream +
+    dup fc-peek-c@ 13 = if
+      fcode-spread + fc-peek-c@ 80 and 0<>
+    else drop false then
+  then ;
+
+: fc-bind-xt ( xt -- )
+  fc-def-num @ dup >r fcode-ptr !
+  0 r> fcode-imm-ptr c! ;
+
+: fc-def-name ( -- a u )
+  fc-def-na @ fc-def-nu @ ;
 
 \ instance-init ( wid buffer -- )
 \   Copy template from specified wordlist to instance
-\ 
 
-: instance-init
-  swap
-  begin @ dup 0<> while
-    dup /n + @ instance-cfa? if         \ buffer dict
-      2dup 2 /n* + @ +                  \ buffer dict dest
-      over 3 /n* + @                    \ buffer dict dest size
-      2 pick 4 /n* +                    \ buffer dict dest size src
-      -rot
+: instance-init ( wid buffer -- )
+  swap @
+  begin ?dup while
+    dup hdr-flags + @ flg-instance and if
+      dup hdr-body + @                  \ buffer hdr body
+      dup 2 cells +                     \ buffer hdr body src
+      over @ 4 pick +                   \ buffer hdr body src dest
+      rot cell+ @                       \ buffer hdr src dest size
       move
     then
+    hdr-link + @
   repeat
-  2drop
+  drop
   ;
 
 
-\ new-token ( F:/FCode#/ -- ) 
-\   Create a new unnamed FCode function
+\ new-token ( F:/FCode#/ -- )
+\   Prepare a new unnamed FCode function
 
-: new-token 
-  0 0 header
-  fcode!
+: new-token
+  0 fc-def-na ! 0 fc-def-nu !
+  fcode# fc-def-num !
+  ?fcode-verbose if
+    ."        (fcode#) " fc-def-num @ . cr
+  then
   ;
 
-  
-\ named-token (F:FCode-string FCode#/ -- )
-\   Create a new possibly named FCode function.
 
-: named-token 
+\ named-token ( F:/FCode-string FCode#/ -- )
+\   Prepare a new possibly named FCode function
+
+: named-token
   fcode-string
   _fcode-debug? not if
     2drop 0 0
   then
-  header
-  fcode!
+  fc-def-nu ! fc-def-na !
+  fcode# fc-def-num !
+  ?fcode-verbose if
+    ."        (fcode#) " fc-def-num @ . cr
+  then
   ;
 
-  
-\ external-token (F:/FCode-string FCode#/ -- )
-\   Create a new named FCode function
 
-: external-token 
-  fcode-string header
-  fcode!
+\ external-token ( F:/FCode-string FCode#/ -- )
+\   Prepare a new named FCode function
+
+: external-token
+  fcode-string fc-def-nu ! fc-def-na !
+  fcode# fc-def-num !
+  ?fcode-verbose if
+    ."        (fcode#) " fc-def-num @ . cr
+  then
   ;
 
-  
-\ b(;) ( -- ) 
-\   End an FCode colon definition.
+
+\ b(;) ( -- )
+\   End an FCode colon definition
 
 : b(;)
-  ['] ; execute
+  ob-finish-word
+  0 state !
+  fc-def-active @ if
+    0 fc-def-active !
+    fc-bind-xt
+  else
+    drop
+  then
   ; immediate
 
 
 \ b(:) ( -- ) ( E: ... -- ??? )
-\   Defines type of new FCode function as colon definition.
+\   Defines type of new FCode function as colon definition
 
 : b(:)
-  1 , ]
+  fc-def-name flg-smudge mk-hdr cur-hdr !
+  0 cur-irlen !
+  1 fc-def-active !
+  1 state !
   ;
 
 
-\ b(buffer:) ( size -- ) ( E:  -- a-addr )  
-\   Defines type of new FCode function as buffer:.
+\ b(buffer:) ( size -- ) ( E: -- a-addr )
+\   Defines type of new FCode function as buffer:
 
 : b(buffer:)
-  instance? if
-    aligned dup c , instance,
-  else
-    4 ,
-  then
-  here over 0 fill
-  allot
-  reveal
+  fc-def-name $buffer: drop
+  last-hdr @ hdr-xt + @ fc-bind-xt
   ;
 
-\ b(constant) ( nl -- ) ( E: -- nl )
-\   Defines type of new FCode function as constant.
+\ b(constant) ( n -- ) ( E: -- n )
+\   Defines type of new FCode function as constant
 
 : b(constant)
-  3 , , 
-  reveal
+  fc-def-name $constant
+  last-hdr @ hdr-xt + @ fc-bind-xt
   ;
 
 
 \ b(create) ( -- ) ( E: -- a-addr )
-\   Defines type of new FCode function as create word.
+\   Defines type of new FCode function as create word
 
 : b(create)
-  6 , 
-  ['] noop ,
-  reveal
+  fc-def-name $create
+  last-hdr @ hdr-xt + @ fc-bind-xt
   ;
 
 
-\ b(defer) ( -- ) ( E: ... -- ??? )  
-\   Defines type of new FCode function as defer word.
+\ b(defer) ( -- ) ( E: ... -- ??? )
+\   Defines type of new FCode function as defer word
 
 : b(defer)
-  instance? if
-    2 /n* d , instance,
-    ['] (undefined-idefer)
-  else
-    5 ,
-    ['] (undefined-defer)
-  then
-  ,
-  ['] (semis) ,
-  reveal
+  fc-def-name $defer
+  last-hdr @ hdr-xt + @ fc-bind-xt
   ;
 
 
 \ b(field) ( offset size -- offset+size ) ( E: addr -- addr+offset )
-\   Defines type of new FCode function as field.
+\   Defines type of new FCode function as field
+
+: (fc-field-does) ( addr body -- addr+offset )
+  @ + ;
 
 : b(field)
-  6 ,
-  ['] noop ,
-  reveal
-    over ,
-    +
-  does>
-    @ +
+  fc-def-name $create
+  over , +
+  ['] (fc-field-does) (does>)
+  last-hdr @ hdr-xt + @ fc-bind-xt
   ;
 
-  
-\ b(value) ( x -- ) (E: -- x )
-\   Defines type of new FCode function as value.
-  
+
+\ b(value) ( x -- ) ( E: -- x )
+\   Defines type of new FCode function as value
+
 : b(value)
-  instance? if
-    /n b , instance, ,
-  else
-    3 , ,
-  then
-  reveal
+  fc-def-name $value
+  last-hdr @ hdr-xt + @ fc-bind-xt
   ;
 
 
 \ b(variable) ( -- ) ( E: -- a-addr )
-\   Defines type of new FCode function as variable.
+\   Defines type of new FCode function as variable
 
 : b(variable)
-  instance? if
-    /n c , instance, 0 ,
-  else
-    4 , 0 ,
-  then
-  reveal
+  fc-def-name $variable
+  last-hdr @ hdr-xt + @ fc-bind-xt
   ;
-  
-  
+
+
 \ (is-user-word) ( name-str name-len xt -- ) ( E: ... -- ??? )
-\   Create a new named user interface command in the forth vocabulary.
+\   Create a new named user interface command in the forth vocabulary
 
 : (is-user-word) ( name-str name-len xt -- )
   get-current >r
   forth-wordlist set-current
-  -rot header
-  1 , , ['] (semis) ,
-  reveal
+  -rot flg-smudge mk-hdr cur-hdr !
+  0 cur-irlen !
+  compile,
+  ob-finish-word drop
   r> set-current
   ;
 
-  
+
 \ get-token ( fcode# -- xt immediate? )
-\   Convert FCode number to function execution token.
+\   Convert FCode number to function execution token
 
 : get-token
   dup fcode>xt swap fcode-imm-ptr c@ 0<>
@@ -475,71 +529,66 @@ defer fcode-c@             \ get byte
 
 
 \ set-token ( xt immediate? fcode# -- )
-\   Assign FCode number to existing function.
-  
+\   Assign FCode number to existing function
+
 : set-token
   >r 0<> 1 and r@ fcode-imm-ptr c!
   r> fcode-ptr !
   ;
 
-  
-  
 
-\ 
+
+
+\
 \ 5.3.3.2 Literals
-\ 
+\
 
 
-\ b(lit) ( -- n1 ) 
+\ b(lit) ( -- n1 )
 \   Numeric literal FCode. Followed by FCode-num32.
 
 64bit? [IF]
 : b(lit)
   fcode-num32 32>64
   state @ if
-    ['] (lit) , ,
+    postpone literal
   then
   ; immediate
 [ELSE]
 : b(lit)
-  fcode-num32 
+  fcode-num32
   state @ if
-    ['] (lit) , ,
+    postpone literal
   then
   ; immediate
 [THEN]
 
 
-\ b(') ( -- xt )  
+\ b(') ( -- xt )
 \   Function literal FCode. Followed by FCode#
 
 : b(')
   fcode# fcode>xt
   state @ if
-    ['] (lit) , , 
+    postpone literal
   then
   ; immediate
 
-  
+
 \ b(") ( -- str len )
-\   String literal FCode. Followed by FCode-string.
-  
+\   String literal FCode. Followed by FCode-string
+
 : b(")
   fcode-string
   state @ if
-    \ only run handle-text in compile-mode,
-    \ otherwise we would waste a pocket.
     handle-text
   then
   ; immediate
 
 
-\ 
+\
 \ 5.3.3.3 Controlling values and defers
-\ 
-
-\ behavior ( defer-xt -- contents-xt )
-\ defined in bootstrap.fs
+\
 
 \ b(to) ( new-value -- )
 \   FCode for setting values and defers. Followed by FCode#.
@@ -551,9 +600,9 @@ defer fcode-c@             \ get byte
 
 
 
-\ 
+\
 \ 5.3.3.4 Control flow
-\ 
+\
 
 
 \ offset16 ( -- )
@@ -566,17 +615,24 @@ defer fcode-c@             \ get byte
 
 \ bbranch ( -- )
 \   Unconditional branch FCode. Followed by FCode-offset.
-  
+
 : bbranch
-  fcode-offset 0< if \ if we jump backwards, we can forsee where it goes
-    ['] dobranch ,
-    resolve-dest
-    execute-tmp-comp
+  fcode-offset 0< if
+    fc-cf-top 3 = if
+      fc-cf-pop drop
+      fc-cf-pop drop
+      postpone repeat
+      4 fc-cf-push
+    else
+      fc-cf-pop drop
+      postpone again
+      fc-tmp-end
+    then
   else
-    setup-tmp-comp ['] dobranch ,
-    here 0
-    0 ,
-    2swap
+    fc-cf-pop drop
+    postpone else
+    5 fc-cf-push
+    6 fc-cf-push
   then
   ; immediate
 
@@ -585,95 +641,112 @@ defer fcode-c@             \ get byte
 \   Conditional branch FCode. Followed by FCode-offset.
 
 : b?branch
-  fcode-offset 0< if \ if we jump backwards, we can forsee where it goes
-    ['] do?branch ,
-    resolve-dest
-    execute-tmp-comp
+  fcode-offset dup 0< if
+    drop
+    fc-cf-pop drop
+    postpone until
+    fc-tmp-end
   else
-    setup-tmp-comp ['] do?branch ,
-    here 0
-    0 ,
-  then 
+    fc-is-while? if
+      postpone while
+      3 fc-cf-push
+    else
+      fc-tmp-begin
+      postpone if
+      2 fc-cf-push
+    then
+  then
   ; immediate
 
-  
+
 \ b(<mark) ( -- )
 \   Target of backward branches.
 
 : b(<mark)
-  setup-tmp-comp
-  here 1
+  fc-tmp-begin
+  postpone begin
+  1 fc-cf-push
   ; immediate
 
-  
+
 \ b(>resolve) ( -- )
 \   Target of forward branches.
 
 : b(>resolve)
-  resolve-orig
-  execute-tmp-comp
+  fc-cf-top case
+    4 of fc-cf-pop drop fc-tmp-end endof
+    6 of fc-cf-pop drop endof
+    2 of fc-cf-pop drop postpone then fc-tmp-end endof
+    5 of fc-cf-pop drop postpone then fc-tmp-end endof
+  endcase
   ; immediate
 
-  
+
 \ b(loop) ( -- )
 \   End FCode do..loop. Followed by FCode-offset.
 
 : b(loop)
   fcode-offset drop
   postpone loop
+  fc-tmp-end
   ; immediate
 
-  
+
 \ b(+loop) ( delta -- )
 \   End FCode do..+loop. Followed by FCode-offset.
 
 : b(+loop)
   fcode-offset drop
   postpone +loop
+  fc-tmp-end
   ; immediate
 
-  
+
 \ b(do) ( limit start -- )
 \   Begin FCode do..loop. Followed by FCode-offset.
 
 : b(do)
   fcode-offset drop
+  fc-tmp-begin
   postpone do
   ; immediate
 
-  
+
 \ b(?do) ( limit start -- )
 \   Begin FCode ?do..loop. Followed by FCode-offset.
 
 : b(?do)
   fcode-offset drop
+  fc-tmp-begin
   postpone ?do
   ; immediate
 
-  
+
 \ b(leave) ( -- )
 \   Exit from a do..loop.
-  
+
 : b(leave)
   postpone leave
   ; immediate
 
-  
+
 \ b(case) ( sel -- sel )
 \   Begin a case (multiple selection) statement.
 
 : b(case)
+  fc-tmp-begin
   postpone case
   ; immediate
 
-  
+
 \ b(endcase) ( sel | <nothing> -- )
 \   End a case (multiple selection) statement.
 
 : b(endcase)
   postpone endcase
+  fc-tmp-end
   ; immediate
-  
+
 
 \ b(of) ( sel of-val -- sel | <nothing> )
 \   FCode for of in case statement. Followed by FCode-offset.

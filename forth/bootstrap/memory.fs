@@ -120,6 +120,9 @@ variable (free-mem-xt)  0 (free-mem-xt)  !
   (alloc-mem-xt) @ ?dup if
     execute dup 0= if drop -15 throw then exit
   then
+  free-list @ 0= if
+    allocate if -15 throw then exit
+  then
   (forth-alloc-mem)
   ;
 
@@ -225,5 +228,8 @@ variable (free-mem-xt)  0 (free-mem-xt)  !
 : free-mem ( addr len -- )
   0= if drop exit then
   (free-mem-xt) @ ?dup if execute exit then
+  free-list @ 0= if
+    free drop exit
+  then
   (forth-free-mem)
   ;

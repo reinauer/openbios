@@ -24,7 +24,7 @@
 ;
 
 : [active-package],
-	['] (lit) , active-package ,
+  active-package postpone literal
 ; immediate
 
 \ -------------------------------------------------------------------------
@@ -54,9 +54,9 @@
 
   -rot is-func-begin
   ( xt method-xt )
-  ['] (lit) , ,                 \ ['] method
-  , ['] @ ,                     \ xt @
-  ['] call-package ,            \ call-package
+  postpone literal              \ ['] method
+  compile, ['] @ compile,       \ xt @
+  ['] call-package compile,     \ call-package
   is-func-end
 ;
 
@@ -64,8 +64,8 @@
 \ the same name but on the parent node
 : is-call-parent  ( str len )
   2dup is-func-begin
-  ['] (") , dup , ", null-align
-  ['] $call-parent ,
+  op-slit kc-emit-str-op
+  ['] $call-parent compile,
   is-func-end
 ;
 

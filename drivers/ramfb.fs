@@ -33,7 +33,11 @@ headerless
 ;
 
 : (set-val) ( val str len -- )
-  $find if cell+ ! else 2drop drop then
+  $find if
+    " (to)" (find-xt) ?dup if execute else 2drop then
+  else
+    2drop drop
+  then
 ;
 
 " fw-cfg-find-file" (find-xt) value fw-find-xt

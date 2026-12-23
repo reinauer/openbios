@@ -16,6 +16,6 @@ variable #prstack 0 #prstack !
 : prstack-push  prstack #prstack @ cells + ! 1 #prstack +! ;
 : prstack-pop   -1 #prstack +! prstack #prstack @ cells + @ ;
 
-: >r state @ if ['] >r , exit then r> swap prstack-push >r ; immediate
-: r> state @ if ['] r> , exit then r> prstack-pop swap >r ; immediate
-: r@ state @ if ['] r@ , exit then r> prstack-pop dup prstack-push swap >r ; immediate
+: >r state @ if ['] >r compile, exit then r> swap prstack-push >r ; immediate
+: r> state @ if ['] r> compile, exit then r> prstack-pop swap >r ; immediate
+: r@ state @ if ['] r@ compile, exit then r> prstack-pop dup prstack-push swap >r ; immediate

@@ -152,42 +152,34 @@ h# 10000 constant (dl-max)
 
 \ 7.5.3.1    Dictionary search
 
-: (colon-1cell?) ( xt -- flag )
-  dup ['] (lit) = over ['] dobranch = or over ['] do?branch = or
-  over ['] (?do) = or over ['] (loop) = or over ['] (+loop) = or
-  swap ['] (does>) = or
-  ;
-
-: (colon-next-cell) ( p -- p' )
-  dup @ dup ['] (") = if drop dup cell+ @ + aligned cell+ cell+ exit then
-  (colon-1cell?) if cell+ then
-  cell+
-  ;
-
-: (xt-calls?) ( target-xt word-xt -- found? )
-  dup @ dup 5 = if drop cell+ @ = exit then
-  dup 0d = if drop 3 cells + @ = exit then
-  1 <> if 2drop false exit then
-  cell+
-  begin
-    dup here u< if dup @ ['] (semis) <> else false then
-  while
-    2dup @ = if 2drop true exit then
-    (colon-next-cell)
-  repeat
+: (hdr-calls?) ( target-hdr word-hdr -- found? )
+  dup hdr-flags + @ flg-defer and if
+    hdr-body + @ @ swap hdr-xt + @ = exit
+  then
+  dup hdr-ir + @ ?dup 0= if 2drop false exit then
+  over hdr-irlen + @ ?dup 0= if 3drop false exit then
+  >r 1 ir-read r>
+  0 ?do
+    dup i ir-size * +
+    dup ir-op + @ op-call = if
+      ir-arg1 + @ 2 pick = if 2drop true unloop exit then
+    else drop then
+  loop
   2drop false
   ;
 
-: (.calls-wordlist) ( target-xt wid -- )
-  begin @ ?dup while
-    2dup cell+ (xt-calls?) if
+: (.calls-wordlist) ( target-hdr wid -- )
+  @ begin ?dup while
+    2dup (hdr-calls?) if
       dup lfa2name ?dup if type space else drop then
     then
+    hdr-link + @
   repeat
   drop
   ;
 
 : .calls    ( xt -- )
+  xt>hdr ?dup 0= if exit then
   cr
   dup last (.calls-wordlist)
   last @ forth-last @ <> if
@@ -257,52 +249,15 @@ h# 10000 constant (dl-max)
 0 value (patch-old-num?)
 
 : (patch)    ( new-n1 num1? old-n2 num2? xt -- )
-  >r
-  r@ @ 5 = if
-    over 0= 3 pick 0= and if
-      drop nip r@ cell+ @ = if r@ cell+ ! else drop then
+  xt>hdr ?dup 0= if 2drop 2drop exit then
+  dup hdr-flags + @ flg-defer and if
+    >r over 0= 3 pick 0= and if
+      drop nip r@ hdr-body + @ @ = if r@ hdr-body + @ ! else drop then
     else 2drop 2drop then
     r> drop exit
   then
-  r@ @ 1 <> if 2drop 2drop r> drop exit then
-  to (patch-old-num?) to (patch-old)
-  to (patch-new-num?) to (patch-new)
-  (patch-new-num?) (patch-old-num?) 0= and if
-    0 0 header here 1 , ['] (lit) , (patch-new) , ['] (semis) , reveal
-    to (patch-new)
-  then
-  r> cell+
-  begin
-    dup here u< if dup @ ['] (semis) <> else false then
-  while
-    dup @ dup ['] (lit) = if
-      drop (patch-old-num?) if
-        dup cell+ @ (patch-old) = if
-          (patch-new-num?) if
-            (patch-new) over cell+ !
-          else
-            (patch-new) over ! ['] noop over cell+ !
-          then
-          drop exit
-        then
-      then
-      cell+
-    else
-      dup ['] (") = if
-        drop dup cell+ @ + aligned cell+
-      else
-        (colon-1cell?) if
-          cell+
-        else
-          (patch-old-num?) 0= if
-            dup @ (patch-old) = if (patch-new) over ! drop exit then
-          then
-        then
-      then
-    then
-    cell+
-  repeat
-  drop
+  drop 2drop 2drop
+  ." patch: only defer words are supported in native mode" cr
   ;
 
 : (patch-resolve) ( str len -- n num? true | false )
@@ -328,13 +283,10 @@ variable (trace-mode?)
 0 (trace-mode?) !
 
 : debug    ( "old-name< >" -- )
-  parse-word
-  $find
-  0 = if
-    ." could not locate word for debugging"
-    2drop
+  parse-word $find 0= if
+    ." could not locate word for debugging" cr 2drop
   else
-    (debug
+    drop
   then
   ;
 
@@ -347,7 +299,6 @@ variable (trace-mode?)
   ;
 
 : debug-off    ( -- )
-  (debug-off)
   ;
 
 : resume    ( -- )

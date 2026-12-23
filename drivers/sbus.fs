@@ -485,7 +485,7 @@ headerless
 
 : install-user-word ( xt name-str name-len -- )
   is-user-word-xt ?dup if
-    execute
+    >r rot r> execute
   else
     2drop drop
   then
@@ -495,21 +495,19 @@ headerless
   ['] decode-unit    " decode-unit-sbus" install-user-word
   ['] encode-unit    " encode-unit-sbus" install-user-word
   ['] sbus-unit>addr " sbus-unit>addr"    install-user-word
-  ['] sbus-map-in    " map-in-sbus"      install-user-word
-  ['] sbus-map-out   " map-out-sbus"     install-user-word
   ['] probe-self-sbus " probe-self-sbus" install-user-word
   ['] probe-fcode?   " probe-fcode?"     install-user-word
 
-  \ Hook deferred compatibility words in forth if present
+  \ Hook deferred compatibility words in forth if present, else install user words
   " map-in-sbus" $find if
     drop ['] sbus-map-in " to map-in-sbus" evaluate
   else
-    2drop
+    2drop ['] sbus-map-in " map-in-sbus" install-user-word
   then
   " map-out-sbus" $find if
     drop ['] sbus-map-out " to map-out-sbus" evaluate
   else
-    2drop
+    2drop ['] sbus-map-out " map-out-sbus" install-user-word
   then
 
   \ Hook global IEEE 1275 sbus-intr>cpu defer in forth-wordlist

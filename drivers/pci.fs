@@ -2838,8 +2838,12 @@ defer scan-pci-bus-vec
   plat-x86 to pci-plat
 ;
 
+: u32 ( n -- u32 )
+  u32-mask and
+;
+
 : mk64 ( lo32 hi32 -- u64 )
-  d# 16 lshift d# 16 lshift or
+  d# 16 lshift d# 16 lshift swap u32 or
 ;
 
 : configure-pci-platform-params ( -- )
@@ -2847,61 +2851,61 @@ defer scan-pci-bus-vec
   pci-plat case
     plat-prep of
       cfg-mode-ind to pci-cfg-mode
-      h# 80000cf8 to pci-cfg-addr
-      h# 80000cfc to pci-cfg-data
-      h# 80000000 to pci-cfg-base
-      h# 00100000 to pci-cfg-len
-      h# c0000000 to pci-host-mem-off
-      h# 00100000 to pci-mem-cursor
-      h# 10000000 to pci-mem-limit
-      h# 80000000 to pci-io-base
-      h# 00000400 to pci-io-cursor
-      h# 00010000 to pci-io-limit
+      h# 80000cf8 u32 to pci-cfg-addr
+      h# 80000cfc u32 to pci-cfg-data
+      h# 80000000 u32 to pci-cfg-base
+      h# 00100000     to pci-cfg-len
+      h# c0000000 u32 to pci-host-mem-off
+      h# 00100000     to pci-mem-cursor
+      h# 10000000     to pci-mem-limit
+      h# 80000000 u32 to pci-io-base
+      h# 00000400     to pci-io-cursor
+      h# 00010000     to pci-io-limit
       d# 15 dup pci-irq-map ! dup pci-irq-map 1 cells + !
       dup pci-irq-map 2 cells + ! pci-irq-map 3 cells + !
     endof
     plat-mac99 of
       cfg-mode-ind to pci-cfg-mode
-      h# f2800000 to pci-cfg-addr
-      h# f2c00000 to pci-cfg-data
-      h# f2000000 to pci-cfg-base
-      h# 02000000 to pci-cfg-len
-      0           to pci-host-mem-off
-      h# 80000000 to pci-mem-cursor
-      h# 90000000 to pci-mem-limit
-      h# f2000000 to pci-io-base
-      h# 00000400 to pci-io-cursor
-      h# 00800000 to pci-io-limit
+      h# f2800000 u32 to pci-cfg-addr
+      h# f2c00000 u32 to pci-cfg-data
+      h# f2000000 u32 to pci-cfg-base
+      h# 02000000     to pci-cfg-len
+      0               to pci-host-mem-off
+      h# 80000000 u32 to pci-mem-cursor
+      h# 90000000 u32 to pci-mem-limit
+      h# f2000000 u32 to pci-io-base
+      h# 00000400     to pci-io-cursor
+      h# 00800000     to pci-io-limit
       h# 1b pci-irq-map ! h# 1c pci-irq-map 1 cells + !
       h# 1d pci-irq-map 2 cells + ! h# 1e pci-irq-map 3 cells + !
     endof
     plat-mac99-u3 of
       cfg-mode-ind to pci-cfg-mode
-      h# f0800000 to pci-cfg-addr
-      h# f0c00000 to pci-cfg-data
-      h# f0000000 to pci-cfg-base
-      h# 02000000 to pci-cfg-len
-      0           to pci-host-mem-off
-      h# 80000000 to pci-mem-cursor
-      h# 90000000 to pci-mem-limit
-      h# f2000000 to pci-io-base
-      h# 00000400 to pci-io-cursor
-      h# 00800000 to pci-io-limit
+      h# f0800000 u32 to pci-cfg-addr
+      h# f0c00000 u32 to pci-cfg-data
+      h# f0000000 u32 to pci-cfg-base
+      h# 02000000     to pci-cfg-len
+      0               to pci-host-mem-off
+      h# 80000000 u32 to pci-mem-cursor
+      h# 90000000 u32 to pci-mem-limit
+      h# f2000000 u32 to pci-io-base
+      h# 00000400     to pci-io-cursor
+      h# 00800000     to pci-io-limit
       h# 1b pci-irq-map ! h# 1c pci-irq-map 1 cells + !
       h# 1d pci-irq-map 2 cells + ! h# 1e pci-irq-map 3 cells + !
     endof
     plat-heathrow of
       cfg-mode-ind to pci-cfg-mode
-      h# fec00000 to pci-cfg-addr
-      h# fee00000 to pci-cfg-data
-      h# 80000000 to pci-cfg-base
-      h# 7f000000 to pci-cfg-len
-      0           to pci-host-mem-off
-      h# 80000000 to pci-mem-cursor
-      h# 90000000 to pci-mem-limit
-      h# fe000000 to pci-io-base
-      h# 00000400 to pci-io-cursor
-      h# 00800000 to pci-io-limit
+      h# fec00000 u32 to pci-cfg-addr
+      h# fee00000 u32 to pci-cfg-data
+      h# 80000000 u32 to pci-cfg-base
+      h# 7f000000     to pci-cfg-len
+      0               to pci-host-mem-off
+      h# 80000000 u32 to pci-mem-cursor
+      h# 90000000 u32 to pci-mem-limit
+      h# fe000000 u32 to pci-io-base
+      h# 00000400     to pci-io-cursor
+      h# 00800000     to pci-io-limit
       d# 21 pci-irq-map ! d# 22 pci-irq-map 1 cells + !
       d# 23 pci-irq-map 2 cells + ! d# 24 pci-irq-map 3 cells + !
     endof
@@ -2913,7 +2917,7 @@ defer scan-pci-bus-vec
       h# 01000000             to pci-cfg-len
       0           h# 1ff mk64 to pci-host-mem-off
       h# 20000000             to pci-mem-cursor
-      h# f0000000             to pci-mem-limit
+      h# f0000000 u32         to pci-mem-limit
       h# 02000000 h# 1fe mk64 to pci-io-base
       h# 00000400             to pci-io-cursor
       h# 01000000             to pci-io-limit
@@ -2922,16 +2926,16 @@ defer scan-pci-bus-vec
     endof
     \ plat-x86 (i440FX)
     cfg-mode-pio to pci-cfg-mode
-    0            to pci-cfg-addr
-    0            to pci-cfg-data
-    0            to pci-cfg-base
-    0            to pci-cfg-len
-    0            to pci-host-mem-off
-    h# 80000000  to pci-mem-cursor
-    h# f0000000  to pci-mem-limit
-    0            to pci-io-base
-    h# 00001000  to pci-io-cursor
-    h# 00010000  to pci-io-limit
+    0               to pci-cfg-addr
+    0               to pci-cfg-data
+    0               to pci-cfg-base
+    0               to pci-cfg-len
+    0               to pci-host-mem-off
+    h# 80000000 u32 to pci-mem-cursor
+    h# f0000000 u32 to pci-mem-limit
+    0               to pci-io-base
+    h# 00001000     to pci-io-cursor
+    h# 00010000     to pci-io-limit
     d# 11 pci-irq-map ! d# 10 pci-irq-map 1 cells + !
     d# 11 pci-irq-map 2 cells + ! d# 10 pci-irq-map 3 cells + !
   endcase
