@@ -1,8 +1,10 @@
 \
 \ OpenBIOS raw bootcode loader (CHRP/Apple %BOOT)
 \
-\ Copyright (C) 2013 Mark Cave-Ayland
 \ Copyright (C) 2026 Stefan Reinauer
+\
+\ Based on earlier OpenBIOS C driver:
+\   Copyright (C) 2013 Mark Cave-Ayland
 \
 \ This program is free software; you can redistribute it and/or
 \ modify it under the terms of the GNU General Public License

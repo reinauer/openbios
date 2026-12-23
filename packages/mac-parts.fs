@@ -6,8 +6,10 @@
 \ ("Apple_Boot", "Apple_Bootstrap", "Apple_HFS", "DOS_FAT_") and "%BOOT"
 \ raw bootcode support.
 \
-\ Copyright (C) 2003, 2004 Samuel Rydh (samuel@ibrium.se)
 \ Copyright (C) 2004-2026 Stefan Reinauer
+\
+\ Based on earlier OpenBIOS implementation:
+\   Copyright (C) 2003, 2004 Samuel Rydh (samuel@ibrium.se)
 \
 \ See the file "COPYING" for further information about
 \ the copyright and warranty status of this work.

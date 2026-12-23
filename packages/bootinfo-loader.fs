@@ -1,9 +1,11 @@
 \
 \ OpenBIOS CHRP bootinfo (<chrp-boot>) loader (IEEE 1275 / CHRP FCode)
 \
-\ Copyright (C) 2009 Laurent Vivier (Laurent@vivier.eu)
-\ Original XML parser by Blue Swirl <blauwirbel@gmail.com>
 \ Copyright (C) 2026 Stefan Reinauer
+\
+\ Based on earlier OpenBIOS C driver:
+\   Copyright (C) 2009 Laurent Vivier (Laurent@vivier.eu)
+\   Original XML parser by Blue Swirl <blauwirbel@gmail.com>
 \
 \ This program is free software; you can redistribute it and/or
 \ modify it under the terms of the GNU General Public License

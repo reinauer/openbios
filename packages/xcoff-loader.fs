@@ -1,9 +1,11 @@
 \
 \ OpenBIOS XCOFF program loader (IEEE 1275 / PowerPC FCode)
 \
-\ Copyright (C) 2009 Laurent Vivier (Laurent@vivier.eu)
-\ From original XCOFF loader by Steven Noonan <steven@uplinklabs.net>
 \ Copyright (C) 2026 Stefan Reinauer
+\
+\ Based on earlier OpenBIOS C driver:
+\   Copyright (C) 2009 Laurent Vivier (Laurent@vivier.eu)
+\   From original XCOFF loader by Steven Noonan <steven@uplinklabs.net>
 \
 \ This program is free software; you can redistribute it and/or
 \ modify it under the terms of the GNU General Public License

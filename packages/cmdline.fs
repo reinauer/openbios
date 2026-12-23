@@ -4,8 +4,10 @@
 \ buffer, 16-entry command history ring, kill/yank ring, and Emacs /
 \ ANSI terminal editing bindings.
 \
-\ Copyright (C) 2003, 2004 Samuel Rydh (samuel@ibrium.se)
 \ Copyright (C) 2026 Stefan Reinauer
+\
+\ Based on earlier OpenBIOS implementation:
+\   Copyright (C) 2003, 2004 Samuel Rydh (samuel@ibrium.se)
 \
 \ See the file "COPYING" for further information about
 \ the copyright and warranty status of this work.

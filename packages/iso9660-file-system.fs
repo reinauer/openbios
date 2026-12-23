@@ -6,10 +6,12 @@
 \ fs/grubfs/fsys_iso9660.c (Rock Ridge SUSP NM/PX/SL/CE, ;1 stripping)
 \ across all OpenBIOS architectures.
 \
-\ Copyright (C) 1998, 1999 Kousuke Takai <tak@kmc.kyoto-u.ac.jp>
-\ Copyright (C) 2005-2009 Laurent Vivier <Laurent@vivier.eu>
-\ Copyright (C) 2010 Mark Cave-Ayland <mark.cave-ayland@siriusit.co.uk>
 \ Copyright (C) 2026 Stefan Reinauer
+\
+\ Based on earlier OpenBIOS C driver:
+\   Copyright (C) 1998, 1999 Kousuke Takai <tak@kmc.kyoto-u.ac.jp>
+\   Copyright (C) 2005-2009 Laurent Vivier <Laurent@vivier.eu>
+\   Copyright (C) 2010 Mark Cave-Ayland <mark.cave-ayland@siriusit.co.uk>
 \
 \ This program is free software; you can redistribute it and/or
 \ modify it under the terms of the GNU General Public License

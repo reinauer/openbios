@@ -3,7 +3,9 @@
 \ Partition-map and whole-disk filesystem dispatch package.
 \
 \ Copyright (C) 2003-2026 Stefan Reinauer
-\ Copyright (C) 2003, 2004 Samuel Rydh (samuel@ibrium.se)
+\
+\ Based on earlier OpenBIOS implementation:
+\   Copyright (C) 2003, 2004 Samuel Rydh (samuel@ibrium.se)
 \
 \ See the file "COPYING" for further information about
 \ the copyright and warranty status of this work.

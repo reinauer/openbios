@@ -1,8 +1,10 @@
 \
 \ OpenBIOS PReP boot partition loader (PowerPC Reference Platform)
 \
-\ Copyright (C) 2018 Mark Cave-Ayland
 \ Copyright (C) 2026 Stefan Reinauer
+\
+\ Based on earlier OpenBIOS C driver:
+\   Copyright (C) 2018 Mark Cave-Ayland
 \
 \ This program is free software; you can redistribute it and/or
 \ modify it under the terms of the GNU General Public License

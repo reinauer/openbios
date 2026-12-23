@@ -1,9 +1,11 @@
 \
 \ OpenBIOS SPARC a.out program loader (IEEE 1275 / Sun OBP FCode)
 \
-\ Copyright (C) 2003 SONE Takeshi
-\ Copyright (C) 2010 Mark Cave-Ayland
 \ Copyright (C) 2026 Stefan Reinauer
+\
+\ Based on earlier OpenBIOS C driver:
+\   Copyright (C) 2003 SONE Takeshi
+\   Copyright (C) 2010 Mark Cave-Ayland
 \
 \ This program is free software; you can redistribute it and/or
 \ modify it under the terms of the GNU General Public License

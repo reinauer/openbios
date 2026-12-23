@@ -11,9 +11,11 @@
 \     indirect blocks, fragment-granular tail reads, sparse holes, fast &
 \     slow symbolic links, dir with Unix timestamps, volume-name, load
 \
-\ Copyright (C) 2000, 2001 Free Software Foundation, Inc.
-\ Copyright (C) 2005 Rink Springer
 \ Copyright (C) 2026 Stefan Reinauer
+\
+\ Based on earlier OpenBIOS C driver:
+\   Copyright (C) 2000, 2001 Free Software Foundation, Inc.
+\   Copyright (C) 2005 Rink Springer
 \
 \ This program is free software; you can redistribute it and/or
 \ modify it under the terms of the GNU General Public License

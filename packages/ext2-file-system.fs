@@ -10,9 +10,11 @@
 \   - Full IEEE 1275 methods: probe, open, close, read, seek, tell, offset,
 \     load, dir, block-size, volume-name, get-path, get-fstype
 \
-\ Copyright (C) 2008-2009 Laurent Vivier <Laurent@lvivier.info>
-\ Copyright (C) 2010 Mark Cave-Ayland <mark.cave-ayland@siriusit.co.uk>
 \ Copyright (C) 2026 Stefan Reinauer
+\
+\ Based on earlier OpenBIOS C driver:
+\   Copyright (C) 2008-2009 Laurent Vivier <Laurent@lvivier.info>
+\   Copyright (C) 2010 Mark Cave-Ayland <mark.cave-ayland@siriusit.co.uk>
 \
 \ This program is free software; you can redistribute it and/or
 \ modify it under the terms of the GNU General Public License

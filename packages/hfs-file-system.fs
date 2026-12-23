@@ -12,10 +12,12 @@
 \   - dir with Mac->Unix timestamps, load, seek, tell, offset, volume-name,
 \     get-path (via catalog directory thread reconstruction), get-fstype
 \
-\ Copyright (C) 1996-1998 Robert Leslie (libhfs)
-\ Copyright (C) 2001-2004 Samuel Rydh (samuel@ibrium.se)
-\ Copyright (C) 2010 Mark Cave-Ayland (mark.cave-ayland@siriusit.co.uk)
 \ Copyright (C) 2026 Stefan Reinauer
+\
+\ Based on earlier OpenBIOS C driver:
+\   Copyright (C) 1996-1998 Robert Leslie (libhfs)
+\   Copyright (C) 2001-2004 Samuel Rydh (samuel@ibrium.se)
+\   Copyright (C) 2010 Mark Cave-Ayland (mark.cave-ayland@siriusit.co.uk)
 \
 \ This program is free software; you can redistribute it and/or
 \ modify it under the terms of the GNU General Public License

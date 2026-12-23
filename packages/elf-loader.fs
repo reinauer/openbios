@@ -1,10 +1,12 @@
 \
 \ OpenBIOS ELF32 / ELF64 program loader (IEEE 1275-1994 FCode)
 \
-\ Copyright (C) 2003 SONE Takeshi
-\ Copyright (C) 2002, 2003, 2004 Samuel Rydh (samuel@ibrium.se)
-\ Copyright (C) 2009 Laurent Vivier (Laurent@vivier.eu)
 \ Copyright (C) 2026 Stefan Reinauer
+\
+\ Based on earlier OpenBIOS C driver:
+\   Copyright (C) 2003 SONE Takeshi
+\   Copyright (C) 2002, 2003, 2004 Samuel Rydh (samuel@ibrium.se)
+\   Copyright (C) 2009 Laurent Vivier (Laurent@vivier.eu)
 \
 \ This program is free software; you can redistribute it and/or
 \ modify it under the terms of the GNU General Public License

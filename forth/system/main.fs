@@ -2,8 +2,8 @@
 \ 
 \ Open Firmware Startup
 \ 
-\ Copyright (C) 2003 Samuel Rydh
 \ Copyright (C) 2026 Stefan Reinauer
+\ Copyright (C) 2003 Samuel Rydh
 \ 
 \ See the file "COPYING" for further information about
 \ the copyright and warranty status of this work.

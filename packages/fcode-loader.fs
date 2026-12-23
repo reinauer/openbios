@@ -1,8 +1,10 @@
 \
 \ OpenBIOS FCode program loader (IEEE 1275-1994 7.6.2)
 \
-\ Copyright (C) 2009-2010 OpenBIOS contributors
 \ Copyright (C) 2026 Stefan Reinauer
+\
+\ Based on earlier OpenBIOS C driver:
+\   Copyright (C) 2009-2010 OpenBIOS contributors
 \
 \ This program is free software; you can redistribute it and/or
 \ modify it under the terms of the GNU General Public License

@@ -6,8 +6,10 @@
 \ traversal, VFAT LFN assembly with 8.3 checksum validation, case-insensitive
 \ LFN and 8.3 matching, and full IEEE 1275 package methods.
 \
-\ Copyright (C) 2000, 2001 Free Software Foundation, Inc.
 \ Copyright (C) 2026 Stefan Reinauer
+\
+\ Based on earlier OpenBIOS C driver:
+\   Copyright (C) 2000, 2001 Free Software Foundation, Inc.
 \
 \ This program is free software; you can redistribute it and/or
 \ modify it under the terms of the GNU General Public License

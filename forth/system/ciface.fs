@@ -3,8 +3,8 @@
 \
 \ this code implements IEEE 1275-1994 ch. 6.3.2
 \
-\ Copyright (C) 2003, 2004 Samuel Rydh
 \ Copyright (C) 2026 Stefan Reinauer
+\ Copyright (C) 2003, 2004 Samuel Rydh
 \
 \ See the file "COPYING" for further information about
 \ the copyright and warranty status of this work.
