@@ -1495,7 +1495,7 @@ create pci-compat-buf d# 64 allot
           pci-sub-isa of " isa" endof
           pci-sub-pci of " pci" endof
           pci-sub-host of " pci" endof
-          " bridge" swap
+          " bridge" rot
         endcase
         device-type
         cur-sub pci-sub-pci = cur-sub pci-sub-host = or if

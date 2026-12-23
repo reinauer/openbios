@@ -617,7 +617,7 @@ headerless
     case
       h# 00000000 of " MCC" endof
       h# 10000000 of " EMC" endof
-      " SMC" swap
+      " SMC" rot
     endcase
   else
     " SMC"

@@ -572,7 +572,7 @@ overload
         scsi-type-disk of ." Disk     " endof
         1              of ." Tape     " endof
         scsi-type-rom  of ." CDROM    " endof
-        ." Device   " swap
+        ." Device   "
       endcase
       lsi-buf lsi-off-data + 8 + d# 28 bounds do
         i c@ dup bl < over h# 7e > or if drop bl then emit
