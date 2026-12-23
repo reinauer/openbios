@@ -145,7 +145,7 @@ variable keyboard-phandle 0 keyboard-phandle !
 ;
 
 \ -------------------------------------------------------------------------
-\ Device-tree probing and platform hooks (called from arch/ppc/qemu/init.c)
+\ Device-tree probing and platform hooks (called from arch/ppc/boards/qemu/init.c)
 \ -------------------------------------------------------------------------
 
 : ppc-probe-fw-cfg ( addr -- )

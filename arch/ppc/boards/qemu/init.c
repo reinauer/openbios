@@ -26,7 +26,7 @@
 #include "libopenbios/console.h"
 #include "drivers/pci.h"
 #include "drivers/drivers.h"
-#include "qemu/qemu.h"
+#include "kernel.h"
 #include "libopenbios/ofmem.h"
 #include "openbios-version.h"
 #include "libc/byteorder.h"

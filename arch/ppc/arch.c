@@ -21,7 +21,7 @@
 #include "libc/string.h"
 #include "libc/byteorder.h"
 #include "arch/ppc/processor.h"
-#include "qemu/qemu.h"
+#include "kernel.h"
 #include "context.h"
 #define NO_QEMU_PROTOS
 #include "arch/common/fw_cfg.h"

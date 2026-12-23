@@ -6,7 +6,7 @@ OUTPUT_ARCH(powerpc:common64)
 BASE_ADDR = 0xfff00000;
 
 /* As NVRAM is at 0xfff04000, the .text needs to be after that
- * The value in arch/ppc/qemu/kernel.c must match this value!
+ * The value in arch/ppc/kernel.c must match this value!
  */
 TEXT_ADDR = 0xfff08000;
 
