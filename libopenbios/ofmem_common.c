@@ -96,6 +96,7 @@ int ofmem_posix_memalign( void **memptr, size_t alignment, size_t size )
 	void *ret;
 	ucell top;
 	phys_addr_t pa;
+	size_t req_size, pad;
 
 	if( !size )
 		return ENOMEM;
@@ -103,18 +104,24 @@ int ofmem_posix_memalign( void **memptr, size_t alignment, size_t size )
 	if( !ofmem->next_malloc )
 		ofmem->next_malloc = (char*)ofmem_arch_get_malloc_base();
 
-	size = align_size(size + sizeof(alloc_desc_t), alignment);
+	if( alignment < CONFIG_OFMEM_MALLOC_ALIGN )
+		alignment = CONFIG_OFMEM_MALLOC_ALIGN;
+
+	req_size = align_size(size, CONFIG_OFMEM_MALLOC_ALIGN);
+	size = req_size + sizeof(alloc_desc_t);
 
 	/* look in the freelist */
-	for( pp=&ofmem->mfree; *pp && (**pp).size < size; pp = &(**pp).next ) {
+	for( pp=&ofmem->mfree; *pp; pp = &(**pp).next ) {
+		if( (**pp).size < size )
+			continue;
+		pa = va2pa((uintptr_t)*pp + sizeof(alloc_desc_t));
+		if( align_ptr(pa, alignment) == pa )
+			break;
 	}
 
 	/* waste at most 4K by taking an entry from the freelist */
-	if( *pp && (**pp).size > size + 0x1000 ) {
-		/* Alignment should be on physical not virtual address */
-		pa = va2pa((uintptr_t)*pp + sizeof(alloc_desc_t));
-		pa = align_ptr(pa, alignment);
-		ret = (void *)pa2va(pa);
+	if( *pp && (**pp).size < size + 0x1000 ) {
+		ret = (void *)((uintptr_t)*pp + sizeof(alloc_desc_t));
 
 		memset( ret, 0, (**pp).size - sizeof(alloc_desc_t) );
 		*pp = (**pp).next;
@@ -130,18 +137,28 @@ int ofmem_posix_memalign( void **memptr, size_t alignment, size_t size )
 	pa = align_ptr(pa, alignment);
 	ret = (void *)pa2va(pa);
 
-	if( pointer2cell(ret) + size > top ) {
+	if( pointer2cell(ret) + req_size > top ) {
 		printk("out of malloc memory (%x)!\n", size );
 		return ENOMEM;
 	}
 
 	d = (alloc_desc_t*)((uintptr_t)ret - sizeof(alloc_desc_t));
-	ofmem->next_malloc += size;
+	pad = (uintptr_t)d - (uintptr_t)ofmem->next_malloc;
+	if( pad >= sizeof(alloc_desc_t) + CONFIG_OFMEM_MALLOC_ALIGN ) {
+		alloc_desc_t *hole = (alloc_desc_t*)ofmem->next_malloc;
+		alloc_desc_t **hp;
+		hole->size = pad;
+		for( hp=&ofmem->mfree; *hp && (**hp).size < hole->size; hp = &(**hp).next ) {
+		}
+		hole->next = *hp;
+		*hp = hole;
+	}
+	ofmem->next_malloc = (char *)ret + req_size;
 
 	d->next = NULL;
 	d->size = size;
 
-	memset( ret, 0, size - sizeof(alloc_desc_t) );
+	memset( ret, 0, req_size );
 
 	*memptr = ret;
 	return 0;
