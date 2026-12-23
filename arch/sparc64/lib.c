@@ -84,17 +84,6 @@ void free(void *ptr)
 	ofmem_free(ptr);
 }
 
-static void
-mmu_open(void)
-{
-    RET(-1);
-}
-
-static void
-mmu_close(void)
-{
-}
-
 void ofmem_walk_boot_map(translation_entry_cb cb)
 {
     unsigned long phys, virt, size, mode, data, mask;
@@ -134,31 +123,6 @@ void ofmem_walk_boot_map(translation_entry_cb cb)
 
 			cb(phys, virt, size, mode);
         }
-    }
-}
-
-/*
-  3.6.5 translate
-  ( virt -- false | phys.lo ... phys.hi mode true )
-*/
-static void
-mmu_translate(void)
-{
-    ucell virt, mode;
-    phys_addr_t phys;
-
-    virt = POP();
-
-    phys = ofmem_translate(virt, &mode);
-
-    if (phys != -1UL) {
-		PUSH(phys & 0xffffffff);
-		PUSH(phys >> 32);
-		PUSH(mode);
-		PUSH(-1);
-    }
-    else {
-    	PUSH(0);
     }
 }
 
@@ -363,188 +327,19 @@ prom_debug_handler(void)
 	feval("debugger-hook");
 }
 
-/*
-  3.6.5 map
-  ( phys.lo ... phys.hi virt size mode -- )
-*/
-static void
-mmu_map(void)
-{
-    ucell virt, size, mode;
-    phys_addr_t phys;
-
-    mode = POP();
-    size = POP();
-    virt = POP();
-    phys = POP();
-    phys <<= 32;
-    phys |= POP();
-
-    ofmem_map(phys, virt, size, mode);
-}
-
-/*
-  3.6.5 unmap
-  ( virt size -- )
-*/
-static void
-mmu_unmap(void)
-{
-    ucell virt, size;
-
-    size = POP();
-    virt = POP();
-    ofmem_unmap(virt, size);
-}
-
-/*
-  3.6.5 claim
-  ( virt size align -- base )
-*/
-static void
-mmu_claim(void)
-{
-    ucell virt=-1UL, size, align;
-
-    align = POP();
-    size = POP();
-    if (!align) {
-    	virt = POP();
-    }
-
-    virt = ofmem_claim_virt(virt, size, align);
-
-    PUSH(virt);
-}
-
-/*
-  3.6.5 release
-  ( virt size -- )
-*/
-static void
-mmu_release(void)
-{
-    ucell virt, size;
-
-    size = POP();
-    virt = POP();
-
-    ofmem_release_virt(virt, size);
-}
-
-/* ( phys size align --- base ) */
-static void
-mem_claim( void )
-{
-    ucell size, align;
-    phys_addr_t phys=-1UL;
-
-    align = POP();
-    size = POP();
-    if (!align) {
-        phys = POP();
-        phys <<= 32;
-        phys |= POP();
-    }
-
-    phys = ofmem_claim_phys(phys, size, align);
-
-    PUSH(phys & 0xffffffffUL);
-    PUSH(phys >> 32);
-}
-
-/* ( phys size --- ) */
-static void
-mem_release( void )
-{
-    phys_addr_t phys;
-    ucell size;
-
-    size = POP();
-    phys = POP();
-    phys <<= 32;
-    phys |= POP();
-
-    ofmem_release_phys(phys, size);
-}
-
-/* ( name-cstr phys size align --- phys ) */
-static void
-mem_retain ( void )
-{
-    ucell size, align;
-    phys_addr_t phys=-1UL;
-
-    align = POP();
-    size = POP();
-    if (!align) {
-        phys = POP();
-        phys <<= 32;
-        phys |= POP();
-    }
-
-    /* Currently do nothing with the name */
-    POP();
-
-    phys = ofmem_retain(phys, size, align);
-
-    PUSH(phys & 0xffffffffUL);
-    PUSH(phys >> 32);
-}
-
-/* ( virt size align -- baseaddr|-1 ) */
-static void
-ciface_claim( void )
-{
-	ucell align = POP();
-	ucell size = POP();
-	ucell virt = POP();
-	ucell ret = ofmem_claim( virt, size, align );
-
-	/* printk("ciface_claim: %08x %08x %x\n", virt, size, align ); */
-	PUSH( ret );
-}
-
-/* ( virt size -- ) */
-static void
-ciface_release( void )
-{
-	ucell size = POP();
-	ucell virt = POP();
-	ofmem_release(virt, size);
-}
-
-DECLARE_NODE(memory, INSTALL_OPEN, 0, "/memory");
-
-NODE_METHODS( memory ) = {
-    { "claim",              mem_claim       },
-    { "release",            mem_release     },
-    { "SUNW,retain",        mem_retain      },
-};
-
-DECLARE_NODE(mmu, INSTALL_OPEN, 0, "/virtual-memory");
-
-NODE_METHODS(mmu) = {
-    { "open",               mmu_open              },
-    { "close",              mmu_close             },
-    { "translate",          mmu_translate         },
-    { "SUNW,dtlb-load",     dtlb_load             },
-    { "SUNW,itlb-load",     itlb_load             },
-    { "map",                mmu_map               },
-    { "unmap",              mmu_unmap             },
-    { "claim",              mmu_claim             },
-    { "release",            mmu_release           },
-};
-
 void ob_mmu_init(const char *cpuname, uint64_t ram_size)
 {
-    /* memory node */
-    REGISTER_NODE(memory);
+    (void)cpuname;
 
-    /* MMU node */
-    REGISTER_NODE(mmu);
-
+    /* Install shared Forth IEEE 1275 section 3.6.5 /memory and /virtual-memory
+     * methods plus CIF claim/release via ofmem_register(). */
     ofmem_register(find_dev("/memory"), find_dev("/virtual-memory"));
+
+    /* Bind SPARC64 Spitfire-specific hardware TLB load methods */
+    push_str("/virtual-memory");
+    fword("find-device");
+    bind_func("SUNW,dtlb-load", dtlb_load);
+    bind_func("SUNW,itlb-load", itlb_load);
 
     push_str("/chosen");
     fword("find-device");
@@ -572,11 +367,6 @@ void ob_mmu_init(const char *cpuname, uint64_t ram_size)
     fword("encode+");
     push_str("reg");
     fword("property");
-
-    push_str("/openprom/client-services");
-    fword("find-device");
-    bind_func("cif-claim", ciface_claim);
-    bind_func("cif-release", ciface_release);
 
     /* Other MMU functions */
     PUSH(0);

@@ -30,6 +30,7 @@ OPENBIOS_DICT_SRCS := \
 	forth/device/feval.fs \
 	forth/device/table.fs \
 	forth/device/tree.fs \
+	forth/device/mmu.fs \
 	forth/device/builtin.fs \
 	forth/debugging/client.fs
 

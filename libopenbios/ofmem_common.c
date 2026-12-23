@@ -890,6 +890,174 @@ void ofmem_release( ucell virt, ucell size )
 }
 
 /************************************************************************/
+/* Forth MMU/memory primitive bridge (IEEE 1275-1994 section 3.6.5)     */
+/************************************************************************/
+
+static int ofmem_phys_2cell(void)
+{
+#if defined(CONFIG_SPARC32) || defined(CONFIG_SPARC64)
+	return 1;
+#else
+	return 0;
+#endif
+}
+
+static phys_addr_t ofmem_pop_phys(void)
+{
+	if (ofmem_phys_2cell()) {
+		uint64_t hi = (uint64_t)POP();
+		uint64_t lo = (uint64_t)POP() & 0xffffffffULL;
+		return (phys_addr_t)((hi << 32) | lo);
+	}
+	return (phys_addr_t)POP();
+}
+
+static void ofmem_push_phys(phys_addr_t phys)
+{
+	if (ofmem_phys_2cell()) {
+		uint64_t p = (uint64_t)phys;
+		PUSH((ucell)(p & 0xffffffffULL));
+		PUSH((ucell)(p >> 32));
+	} else {
+		PUSH((ucell)phys);
+	}
+}
+
+static void ofmem_c_claim_phys(void)
+{
+	ucell align = POP();
+	ucell size = POP();
+	phys_addr_t phys = (phys_addr_t)-1;
+
+	if (!align)
+		phys = ofmem_pop_phys();
+	phys = ofmem_claim_phys(phys, size, align);
+	ofmem_push_phys(phys);
+}
+
+static void ofmem_c_release_phys(void)
+{
+	ucell size = POP();
+	phys_addr_t phys = ofmem_pop_phys();
+
+	ofmem_release_phys(phys, size);
+}
+
+static void ofmem_c_retain_phys(void)
+{
+	ucell align = POP();
+	ucell size = POP();
+	phys_addr_t phys = (phys_addr_t)-1;
+
+	if (!align)
+		phys = ofmem_pop_phys();
+	phys = ofmem_retain(phys, size, align);
+	ofmem_push_phys(phys);
+}
+
+static void ofmem_c_claim_virt(void)
+{
+	ucell align = POP();
+	ucell size = POP();
+	ucell virt = (ucell)-1;
+
+	if (!align)
+		virt = POP();
+	PUSH(ofmem_claim_virt(virt, size, align));
+}
+
+static void ofmem_c_release_virt(void)
+{
+	ucell size = POP();
+	ucell virt = POP();
+
+	ofmem_release_virt(virt, size);
+}
+
+static void ofmem_c_map(void)
+{
+	ucell mode = POP();
+	ucell size = POP();
+	ucell virt = POP();
+	phys_addr_t phys = ofmem_pop_phys();
+
+	PUSH(ofmem_map(phys, virt, size, mode));
+}
+
+static void ofmem_c_unmap(void)
+{
+	ucell size = POP();
+	ucell virt = POP();
+
+	ofmem_unmap(virt, size);
+}
+
+static void ofmem_c_translate(void)
+{
+	ucell mode;
+	ucell virt = POP();
+	phys_addr_t phys = ofmem_translate(virt, &mode);
+
+	if (phys == (phys_addr_t)-1) {
+		PUSH(0);
+	} else {
+		ofmem_push_phys(phys);
+		PUSH(mode);
+		PUSH(-1);
+	}
+}
+
+static void ofmem_c_cif_claim(void)
+{
+	ucell align = POP();
+	ucell size = POP();
+	ucell virt = POP();
+
+	PUSH(ofmem_claim(virt, size, align));
+}
+
+static void ofmem_c_cif_release(void)
+{
+	ucell size = POP();
+	ucell virt = POP();
+
+	ofmem_release(virt, size);
+}
+
+static void ofmem_bind_forth(phandle_t ph_memory, phandle_t ph_mmu)
+{
+	PUSH(ofmem_phys_2cell() ? -1 : 0);
+	feval("to (ofmem-phys-2cell?)");
+
+	PUSH_xt(bind_noname_func(ofmem_c_claim_phys));
+	feval("to (ofmem-claim-phys)");
+	PUSH_xt(bind_noname_func(ofmem_c_release_phys));
+	feval("to (ofmem-release-phys)");
+	PUSH_xt(bind_noname_func(ofmem_c_retain_phys));
+	feval("to (ofmem-retain-phys)");
+	PUSH_xt(bind_noname_func(ofmem_c_claim_virt));
+	feval("to (ofmem-claim-virt)");
+	PUSH_xt(bind_noname_func(ofmem_c_release_virt));
+	feval("to (ofmem-release-virt)");
+	PUSH_xt(bind_noname_func(ofmem_c_map));
+	feval("to (ofmem-map)");
+	PUSH_xt(bind_noname_func(ofmem_c_unmap));
+	feval("to (ofmem-unmap)");
+	PUSH_xt(bind_noname_func(ofmem_c_translate));
+	feval("to (ofmem-translate)");
+	PUSH_xt(bind_noname_func(ofmem_c_cif_claim));
+	feval("to (ofmem-cif-claim)");
+	PUSH_xt(bind_noname_func(ofmem_c_cif_release));
+	feval("to (ofmem-cif-release)");
+
+	PUSH_ph(ph_memory);
+	fword("install-memory-methods");
+	PUSH_ph(ph_mmu);
+	fword("install-mmu-methods");
+	fword("install-cif-memory-methods");
+}
+
+/************************************************************************/
 /* init / cleanup                                                       */
 /************************************************************************/
 
@@ -904,5 +1072,6 @@ void ofmem_register( phandle_t ph_memory, phandle_t ph_mmu )
 	phys_range_prop = malloc(phys_range_prop_size);
 	virt_range_prop = malloc(virt_range_prop_size);
 
+	ofmem_bind_forth(ph_memory, ph_mmu);
 	ofmem_update_translations();
 }
