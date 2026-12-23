@@ -39,58 +39,7 @@ arch_init( void )
 {
 	openbios_init();
 	modules_init();
-#ifdef CONFIG_DRIVER_IDE
-	{
-		phandle_t ide_parent;
-		const char *dev_name =
-#ifdef CONFIG_IDE_DEV_NAME
-			CONFIG_IDE_DEV_NAME;
-#else
-			"ide";
-#endif
-		const char *dev_type =
-#ifdef CONFIG_IDE_DEV_TYPE
-			CONFIG_IDE_DEV_TYPE;
-#else
-			"ide";
-#endif
-		int first_unit =
-#ifdef CONFIG_IDE_FIRST_UNIT
-			CONFIG_IDE_FIRST_UNIT;
-#else
-			0;
-#endif
-
-		if (find_dev("/pci/isa")) {
-			push_str("/pci/isa");
-		} else {
-			push_str("/");
-		}
-		fword("find-device");
-		ide_parent = get_cur_dev();
-
-		fword("new-device");
-		set_int_property(get_cur_dev(), "io-base", 0x40);
-		set_int_property(get_cur_dev(), "system-clock?", 1);
-		feval("\" timer\" eval-fcode-module");
-		fword("finish-device");
-
-		feval("\" (ide-probe-bus)\" $find if drop else 2drop "
-		      "\" /packages\" find-device new-device "
-		      "\" ide\" eval-fcode-module finish-device then");
-		PUSH(ide_parent);
-		fword("active-package!");
-		PUSH(0x1f0);
-		PUSH(0x3f6);
-		PUSH(0x170);
-		PUSH(0x376);
-		push_str(dev_name);
-		push_str(dev_type);
-		PUSH(first_unit);
-		PUSH(1);
-		fword("(ide-probe-bus)");
-	}
-#endif
+	fword("x86-probe-devices");
 	device_end();
 	bind_func("platform-boot", boot );
 }

@@ -1,21 +1,16 @@
 include config.fs
 
-:noname 
+:noname
   ."   Type 'help' for detailed information" cr
-  \ ."   boot secondary slave cdrom: " cr
-  \ ."    0 >  boot hd:2,\boot\vmlinuz root=/dev/hda2" cr
   ; DIAG-initializer
 
 " /" find-device
 
 new-device
   " memory" device-name
-  \ 12230 encode-int " reg" property
   external
   : open true ;
   : close ;
-  \ claim ( phys size align -- base )
-  \ release ( phys size -- )
 finish-device
 
 new-device
@@ -27,13 +22,11 @@ new-device
   : open true ;
   : close ;
   : decode-unit parse-hex ;
-
 finish-device
 
 : make-openable ( path )
   find-dev if
     begin ?dup while
-      \ install trivial open and close methods
       dup active-package! is-open
       parent
     repeat
@@ -42,7 +35,7 @@ finish-device
 
 : preopen ( chosen-str node-path )
   2dup make-openable
-    
+
   " /chosen" find-device
   open-dev ?dup if
     encode-int 2swap property
@@ -51,7 +44,72 @@ finish-device
   then
   device-end
 ;
- 
+
+\ Probe PCI, ISA timer, IDE, and floppy device-tree nodes in Forth
+: x86-probe-devices ( -- )
+[IFDEF] CONFIG_DRIVER_PCI
+  " /" find-device
+  " /" open-dev to my-self
+  new-device
+    " pci" device-name
+    " pci" device-type
+    " pci" eval-fcode-module
+  finish-device
+  0 to my-self
+[THEN]
+
+[IFDEF] CONFIG_DRIVER_IDE
+  " /pci/isa" find-dev if
+    active-package!
+  else
+    " /" find-device
+  then
+  active-package >r
+  new-device
+    h# 40 encode-int " io-base" property
+    1 encode-int " system-clock?" property
+    " timer" eval-fcode-module
+  finish-device
+  " (ide-probe-bus)" $find if
+    drop
+  else
+    2drop
+    " /packages" find-device
+    new-device
+      " ide" eval-fcode-module
+    finish-device
+  then
+  r> active-package!
+  h# 1f0 h# 3f6 h# 170 h# 376 " ide" " ide" 0 1
+  " (ide-probe-bus)" $find if execute else 2drop then
+[THEN]
+
+[IFDEF] CONFIG_DRIVER_FLOPPY
+  " /isa" find-dev if
+    active-package! false
+  else
+    " /" find-device
+    new-device
+      " isa" device-name
+    true
+  then >r
+  new-device
+    " floppy0" device-name
+    " block" device-type
+    0 encode-int 0 encode-int encode+ 0 encode-int encode+ " reg" property
+    h# 3f0 encode-int " io-base" property
+    0 encode-int " mmio?" property
+    is-deblocker
+    " floppy" eval-fcode-module
+  finish-device
+  r> if finish-device then
+  " /aliases" find-device
+  " /isa/floppy0" encode-string " floppy" property
+[THEN]
+
+  device-end
+;
+
 :noname
   set-defaults
 ; SYSTEM-initializer
@@ -62,7 +120,6 @@ finish-device
   " mmu" " /cpus/@0" preopen
   " stdout" " /builtin/console" preopen
   " stdin" " /builtin/console" preopen
-
 ; SYSTEM-initializer
 
 \ use the tty interface if available
@@ -72,7 +129,7 @@ finish-device
     " /builtin/console" " output-device" $setenv
   then
 ; SYSTEM-initializer
-	    
+
 :noname
   " keyboard" input
 ; CONSOLE-IN-initializer

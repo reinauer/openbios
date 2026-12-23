@@ -37,20 +37,6 @@ static const pci_arch_t default_pci_host = {
         { .type = 0, .parentaddr = 0, .childaddr = 0, .len = 0 }
      }
 };
-
-static void
-x86_pci_init(void)
-{
-    push_str("/");
-    fword("find-device");
-    fword("new-device");
-    push_str("pci");
-    fword("device-name");
-    push_str("pci");
-    fword("device-type");
-    feval("\" pci\" eval-fcode-module");
-    fword("finish-device");
-}
 #endif
 
 static void init_memory(void)
@@ -106,111 +92,8 @@ arch_init( void )
 	modules_init();
 #ifdef CONFIG_DRIVER_PCI
 	arch = &default_pci_host;
-
-	push_str("/");
-	fword("find-device");
-	feval("\" /\" open-dev to my-self");
-
-	x86_pci_init();
-
-	feval("0 to my-self");
 #endif
-#ifdef CONFIG_DRIVER_IDE
-	{
-		phandle_t ide_parent;
-		const char *dev_name =
-#ifdef CONFIG_IDE_DEV_NAME
-			CONFIG_IDE_DEV_NAME;
-#else
-			"ide";
-#endif
-		const char *dev_type =
-#ifdef CONFIG_IDE_DEV_TYPE
-			CONFIG_IDE_DEV_TYPE;
-#else
-			"ide";
-#endif
-		int first_unit =
-#ifdef CONFIG_IDE_FIRST_UNIT
-			CONFIG_IDE_FIRST_UNIT;
-#else
-			0;
-#endif
-
-		if (find_dev("/pci/isa")) {
-			push_str("/pci/isa");
-		} else {
-			push_str("/");
-		}
-		fword("find-device");
-		ide_parent = get_cur_dev();
-
-		fword("new-device");
-		set_int_property(get_cur_dev(), "io-base", 0x40);
-		set_int_property(get_cur_dev(), "system-clock?", 1);
-		feval("\" timer\" eval-fcode-module");
-		fword("finish-device");
-
-		feval("\" (ide-probe-bus)\" $find if drop else 2drop "
-		      "\" /packages\" find-device new-device "
-		      "\" ide\" eval-fcode-module finish-device then");
-		PUSH(ide_parent);
-		fword("active-package!");
-		PUSH(0x1f0);
-		PUSH(0x3f6);
-		PUSH(0x170);
-		PUSH(0x376);
-		push_str(dev_name);
-		push_str(dev_type);
-		PUSH(first_unit);
-		PUSH(1);
-		fword("(ide-probe-bus)");
-	}
-#endif
-#ifdef CONFIG_DRIVER_FLOPPY
-	{
-		phandle_t aliases;
-		int created_isa = 0;
-
-		if (find_dev("/isa")) {
-			push_str("/isa");
-			fword("find-device");
-		} else {
-			push_str("/");
-			fword("find-device");
-			fword("new-device");
-			push_str("isa");
-			fword("device-name");
-			created_isa = 1;
-		}
-		fword("new-device");
-		push_str("floppy0");
-		fword("device-name");
-		push_str("block");
-		fword("device-type");
-		PUSH(0);
-		fword("encode-int");
-		PUSH(0);
-		fword("encode-int");
-		fword("encode+");
-		PUSH(0);
-		fword("encode-int");
-		fword("encode+");
-		push_str("reg");
-		fword("property");
-		set_int_property(get_cur_dev(), "io-base", 0x3f0);
-		set_int_property(get_cur_dev(), "mmio?", 0);
-		fword("is-deblocker");
-		feval("\" floppy\" eval-fcode-module");
-		fword("finish-device");
-		if (created_isa)
-			fword("finish-device");
-
-		aliases = find_dev("/aliases");
-		set_property(aliases, "floppy", "/isa/floppy0",
-			     strlen("/isa/floppy0") + 1);
-	}
-#endif
+	fword("x86-probe-devices");
 #ifdef CONFIG_XBOX
 	/* Force video to 32-bit depth */
 	feval("setup-video d# 32 to depth-bits openbios-video-width 4 * to line-bytes");
