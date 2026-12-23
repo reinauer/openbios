@@ -9,11 +9,8 @@ endif
 ifeq ($(CONFIG_SPARC64),y)
 include $(SRCDIR)/arch/sparc64/Makefile.mk
 endif
-ifeq ($(CONFIG_X86),y)
+ifneq ($(filter y,$(CONFIG_X86) $(CONFIG_AMD64)),)
 include $(SRCDIR)/arch/x86/Makefile.mk
-endif
-ifeq ($(CONFIG_AMD64),y)
-include $(SRCDIR)/arch/amd64/Makefile.mk
 endif
 ifeq ($(CONFIG_RISCV64),y)
 include $(SRCDIR)/arch/riscv64/Makefile.mk
