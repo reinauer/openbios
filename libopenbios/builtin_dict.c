@@ -1,6 +1,6 @@
-/* tag: openbios forth starter for builtin dictionary for sparc32
+/* tag: shared embedded Forth dictionary loader
  *
- * Copyright (C) 2003 Stefan Reinauer
+ * Copyright (C) 2003-2026 Stefan Reinauer
  *
  * See the file "COPYING" for further information about
  * the copyright and warranty status of this work.
@@ -11,13 +11,19 @@
 #include "libc/string.h"
 #include "libopenbios/sys_info.h"
 
-/*
- * wrap an array around the hex'ed dictionary file
- */
+#ifndef CONFIG_DICTIONARY_SIZE
+#if defined(CONFIG_SPARC32)
+#define CONFIG_DICTIONARY_SIZE (448 * 1024)
+#elif defined(CONFIG_SPARC64)
+#define CONFIG_DICTIONARY_SIZE (1280 * 1024)
+#else
+#define CONFIG_DICTIONARY_SIZE (640 * 1024)
+#endif
+#endif
 
-/* 448K runtime dictionary in BSS; only the static snapshot lives in .rodata
- * so openbios-builtin.elf stays well below the 512K PROM limit and 1M MemSiz. */
-#define DICTIONARY_SIZE (448 * 1024 / sizeof(ucell))
+/* Keep the writable dictionary in .bss and only the initial snapshot in
+ * .rodata so ROM images stay compact without zero-padded .data tails. */
+#define DICTIONARY_SIZE (CONFIG_DICTIONARY_SIZE / sizeof(ucell))
 #define DICTIONARY_BASE ((ucell)((char *)&forth_dictionary))
 
 static ucell forth_dictionary[DICTIONARY_SIZE];
