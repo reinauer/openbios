@@ -46,6 +46,12 @@ static inline void io_barrier(void)
 	__asm__ __volatile__("membar #Sync" ::: "memory");
 #elif defined(__sparc__)
 	__asm__ __volatile__("stbar" ::: "memory");
+#elif defined(__riscv)
+	__asm__ __volatile__("fence iorw, iorw" ::: "memory");
+#elif defined(__aarch64__)
+	__asm__ __volatile__("dsb sy" ::: "memory");
+#elif defined(__arm__)
+	__asm__ __volatile__("dsb" ::: "memory");
 #else
 	__asm__ __volatile__("" ::: "memory");
 #endif
@@ -186,6 +192,19 @@ forth_flush_icache_range(void)
 #ifdef CONFIG_PPC
 	flush_icache_range((char *)cell2pointer(addr),
 			   (char *)cell2pointer(addr + len));
+#elif defined(__riscv)
+	(void)addr;
+	(void)len;
+	__asm__ __volatile__("fence.i" ::: "memory");
+#elif defined(__aarch64__)
+	(void)addr;
+	(void)len;
+	__asm__ __volatile__("dsb sy\n\tic iallu\n\tdsb sy\n\tisb" ::: "memory");
+#elif defined(__arm__)
+	(void)addr;
+	(void)len;
+	__asm__ __volatile__("dsb\n\tmcr p15, 0, %0, c7, c5, 0\n\tdsb\n\tisb"
+			     :: "r"(0) : "memory");
 #else
 	(void)addr;
 	(void)len;

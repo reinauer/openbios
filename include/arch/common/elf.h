@@ -78,6 +78,8 @@
 #define EM_HUANY	81		/* Harvard University machine-independent object files */
 #define EM_PRISM	82		/* SiTera Prism */
 #define EM_AVR		83		/* Atmel AVR 8-bit microcontroller */
+#define EM_AARCH64	183		/* ARM 64-bit (AArch64) */
+#define EM_RISCV	243		/* RISC-V */
 #define EM_FR30		84		/* Fujitsu FR30 */
 #define EM_D10V		85		/* Mitsubishi D10V */
 #define EM_D30V		86		/* Mitsubishi D30V */

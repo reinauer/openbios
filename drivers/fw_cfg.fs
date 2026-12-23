@@ -441,12 +441,16 @@ headerless
     then
   then
 
-  \ Data register offset: default +2 for MMIO, +1 for PIO
-  " data-offset" prop-int? if
-    fw-ctl-addr + to fw-data-addr
+  \ Data register address: explicit data-address, data-offset, or default (+2 MMIO / +1 PIO)
+  " data-address" prop-int? if
+    to fw-data-addr
   else
-    fw-mmio? if 2 else 1 then
-    fw-ctl-addr + to fw-data-addr
+    " data-offset" prop-int? if
+      fw-ctl-addr + to fw-data-addr
+    else
+      fw-mmio? if 2 else 1 then
+      fw-ctl-addr + to fw-data-addr
+    then
   then
 
   \ DMA register offset: enabled only when explicit dma-offset is provided

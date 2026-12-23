@@ -15,6 +15,7 @@ drv-fcode-$(CONFIG_DRIVER_VGA)        += vga.fs:QEMU,VGA
 drv-fcode-$(CONFIG_DRIVER_FW_CFG)     += fw_cfg.fs:fw_cfg
 drv-fcode-$(CONFIG_DRIVER_IDE)        += timer.fs:timer
 drv-fcode-$(CONFIG_DRIVER_PC_SERIAL)  += pc-serial.fs:pc-serial
+drv-fcode-$(CONFIG_DRIVER_PL011)      += pl011.fs:pl011
 drv-fcode-$(CONFIG_DRIVER_ESCC)       += escc.fs:escc
 drv-fcode-$(CONFIG_DRIVER_PC_KBD)     += pc-kbd.fs:pc-kbd
 drv-fcode-$(CONFIG_OFMEM)             += m48t59.fs:m48t59
