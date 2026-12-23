@@ -821,22 +821,6 @@ static void kvm_of_init(void)
 }
 
 /*
- *  filll        ( addr bytes quad -- )
- */
-
-static void ffilll(void)
-{
-    const u32 longval = POP();
-    u32 bytes = POP();
-    u32 *laddr = (u32 *)cell2pointer(POP());
-    u32 len;
-    
-    for (len = 0; len < bytes / sizeof(u32); len++) {
-        *laddr++ = longval;
-    }   
-}
-
-/*
  * adler32        ( adler buf len -- checksum )
  *
  * Adapted from Mark Adler's original implementation (zlib license)
@@ -1335,9 +1319,6 @@ arch_of_init(void)
     fword("$setenv");
 
     device_end();
-
-    /* Implementation of filll word (required by BootX) */
-    bind_func("filll", ffilll);
 
     /* Implementation of adler32 word (required by OS 9, BootX) */
     bind_func("(adler32)", adler32);

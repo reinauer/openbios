@@ -146,5 +146,27 @@ include config.fs
 \ other
 \ -------------------------------------------------------------------------
 
+\ Fill bytes at addr with 32-bit quad value (IEEE 1275 / BootX)
+: filll ( addr bytes quad -- )
+  swap -4 and dup 0<= if
+    2drop drop exit
+  then
+  over dup 8 rshift xor h# ffffff and 0= if
+    swap h# ff and fill
+    exit
+  then
+  swap 2 pick l!
+  4 - 4
+  begin
+    over 0>
+  while
+    2dup min >r
+    2 pick dup 2 pick + r@ move
+    swap r@ -
+    swap r> +
+  repeat
+  3drop
+  ;
+
 \ Set by BootX when booting Mac OS X
 defer spin
