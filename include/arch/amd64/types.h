@@ -11,7 +11,30 @@
 #ifndef __TYPES_H
 #define __TYPES_H
 
+#ifdef BOOTSTRAP
 #include <inttypes.h>
+#else
+typedef unsigned char      uint8_t;
+typedef unsigned short     uint16_t;
+typedef unsigned int       uint32_t;
+typedef unsigned long      uint64_t;
+typedef unsigned long      uintptr_t;
+
+typedef signed char        int8_t;
+typedef short              int16_t;
+typedef int                int32_t;
+typedef long               int64_t;
+typedef long               intptr_t;
+
+#define PRId32 "d"
+#define PRIu32 "u"
+#define PRIx32 "x"
+#define PRIX32 "X"
+#define PRId64 "ld"
+#define PRIu64 "lu"
+#define PRIx64 "lx"
+#define PRIX64 "lX"
+#endif
 
 /* endianness */
 #include "autoconf.h"

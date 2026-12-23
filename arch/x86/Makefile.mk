@@ -12,6 +12,7 @@ ifeq ($(CONFIG_X86),y)
 
 x86-y := \
 	openbios.o \
+	hwinfo.o \
 	exception.o \
 	console.o \
 	lib.o \

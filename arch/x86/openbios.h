@@ -22,4 +22,7 @@ int openbios(void);
 /* entry.S */
 void init_exceptions(void);
 
+struct sys_info;
+void x86_hwinfo_dt_init(const struct sys_info *info);
+
 #endif   /* _H_OPENBIOS */

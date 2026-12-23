@@ -90,6 +90,7 @@ arch_init( void )
 #ifdef CONFIG_COREBOOT
 	coreboot_dt_init(&sys_info);
 #endif
+	x86_hwinfo_dt_init(&sys_info);
 #ifdef CONFIG_DRIVER_PCI
 	arch = &default_pci_host;
 #endif
