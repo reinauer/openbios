@@ -1,8 +1,0 @@
-
-config PKG_OBP_TFTP
-	bool "OBP-TFTP"
-	default y
-
-config PKG_TERMINAL_EMULATOR
-	bool "Terminal Emulator"
-	default y

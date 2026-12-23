@@ -1,0 +1,79 @@
+# Core OpenBIOS Forth dictionaries and binary ROM assets
+
+BOOTSTRAP_DICT_SRCS := forth/bootstrap/start.fs
+
+# Preserve exact Forth load order across subdirectories
+OPENBIOS_DICT_SRCS := \
+	forth/lib/rstack.fs \
+	forth/lib/vocabulary.fs \
+	forth/lib/string.fs \
+	forth/lib/preprocessor.fs \
+	forth/lib/preinclude.fs \
+	forth/lib/creation.fs \
+	forth/lib/split.fs \
+	forth/lib/lists.fs \
+	forth/lib/64bit.fs \
+	forth/lib/locals.fs \
+	forth/device/structures.fs \
+	forth/device/fcode.fs \
+	forth/device/property.fs \
+	forth/device/device.fs \
+	forth/device/package.fs \
+	forth/device/other.fs \
+	forth/device/pathres.fs \
+	forth/device/preof.fs \
+	forth/device/font.fs \
+	forth/device/logo.fs \
+	forth/device/display.fs \
+	forth/device/terminal.fs \
+	forth/device/extra.fs \
+	forth/device/feval.fs \
+	forth/device/table.fs \
+	forth/device/tree.fs \
+	forth/device/builtin.fs \
+	forth/debugging/client.fs
+
+ifeq ($(CONFIG_PPC),y)
+OPENBIOS_DICT_SRCS += forth/debugging/dis-ppc.fs
+endif
+ifeq ($(or $(CONFIG_SPARC32),$(CONFIG_SPARC64)),y)
+OPENBIOS_DICT_SRCS += forth/debugging/dis-sparc.fs
+endif
+ifeq ($(or $(CONFIG_X86),$(CONFIG_AMD64)),y)
+OPENBIOS_DICT_SRCS += forth/debugging/dis-x86.fs
+endif
+
+OPENBIOS_DICT_SRCS += \
+	forth/debugging/fcode.fs \
+	forth/debugging/firmware.fs \
+	forth/debugging/see.fs \
+	forth/admin/devices.fs \
+	forth/admin/nvram.fs \
+	forth/admin/callback.fs \
+	forth/admin/help.fs \
+	forth/admin/iocontrol.fs \
+	forth/admin/banner.fs \
+	forth/admin/reset.fs \
+	forth/admin/power.fs \
+	forth/admin/script.fs \
+	forth/admin/security.fs \
+	forth/admin/selftest.fs \
+	forth/admin/userboot.fs \
+	forth/util/util.fs \
+	forth/util/pci.fs \
+	forth/packages/packages.fs \
+	forth/packages/init.fs \
+	forth/packages/terminal-emulator.fs
+
+ifeq ($(CONFIG_OBP_TFTP),y)
+OPENBIOS_DICT_SRCS += forth/packages/obp-tftp.fs
+endif
+
+OPENBIOS_DICT_SRCS += \
+	forth/system/main.fs \
+	forth/system/ciface.fs
+
+# Embedded binary ROM assets (.rodata)
+$(eval $(call add-romasset,forth/device/font_8x8.bin,romfont-8x8))
+$(eval $(call add-romasset,forth/device/font_8x16.bin,romfont-8x16))
+$(eval $(call add-romasset,forth/device/logo-color.bin,romlogo-color))

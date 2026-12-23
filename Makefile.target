@@ -1,21 +1,21 @@
 #
-#  OpenBIOS Makefile
-# (C) 2004-2009 by the OpenBIOS team
+#  OpenBIOS target Makefile (non-recursive GNU Make)
+#  (C) 2004-2026 by the OpenBIOS team
 #
 
 include config.mak
+include auto.conf.mak
 
 ODIR := .
 HOSTCC := gcc
 
-HOSTCFLAGS+= -O2 -g -DFCOMPILER -DBOOTSTRAP $(CROSSCFLAGS)
-HOSTCFLAGS+= -Wall -Wredundant-decls -Wshadow -Wpointer-arith
-HOSTCFLAGS+= -Wstrict-prototypes -Wmissing-declarations -Wundef -Wendif-labels
-HOSTCFLAGS+= -Wstrict-aliasing -Wwrite-strings -Wmissing-prototypes -Wnested-externs
-HOSTCFLAGS+= -Wbuiltin-declaration-mismatch -Wimplicit-fallthrough -Woverride-init -Wno-maybe-uninitialized
-HOSTCFLAGS+= -W
-# Flags for dependency generation
-HOSTCFLAGS+= -MMD -MP -MT $@ -MF '$(*D)/$(*F).d'
+HOSTCFLAGS += -O2 -g -DFCOMPILER -DBOOTSTRAP $(CROSSCFLAGS)
+HOSTCFLAGS += -Wall -Wredundant-decls -Wshadow -Wpointer-arith
+HOSTCFLAGS += -Wstrict-prototypes -Wmissing-declarations -Wundef -Wendif-labels
+HOSTCFLAGS += -Wstrict-aliasing -Wwrite-strings -Wmissing-prototypes -Wnested-externs
+HOSTCFLAGS += -Wbuiltin-declaration-mismatch -Wimplicit-fallthrough -Woverride-init -Wno-maybe-uninitialized
+HOSTCFLAGS += -W
+HOSTCFLAGS += -MMD -MP -MT $@ -MF '$(@:.o=.d)'
 HOSTINCLUDES := -I$(SRCDIR)/include -I$(SRCDIR)/kernel -I$(SRCDIR)/kernel/include -iquote $(ODIR)/target/include
 
 CC     := $(TARGET)gcc
@@ -26,19 +26,17 @@ NM     := $(TARGET)nm
 STRIP  := $(TARGET)strip
 RANLIB := $(TARGET)ranlib
 
-CFLAGS+= -Os -g -DNATIVE_BITWIDTH_EQUALS_HOST_BITWIDTH -USWAP_ENDIANNESS
-CFLAGS+= -Wall -Wredundant-decls -Wshadow -Wpointer-arith
-CFLAGS+= -Wstrict-prototypes -Wmissing-declarations -Wundef -Wendif-labels
-CFLAGS+= -Wstrict-aliasing -Wwrite-strings -Wmissing-prototypes -Wnested-externs
-CFLAGS+= -Wbuiltin-declaration-mismatch -Wimplicit-fallthrough -Woverride-init -Wno-maybe-uninitialized
-CFLAGS+= -Werror
-# Flags for dependency generation
-CFLAGS+= -MMD -MP -MT $@ -MF '$(*D)/$(*F).d'
+CFLAGS += -Os -g -DNATIVE_BITWIDTH_EQUALS_HOST_BITWIDTH -USWAP_ENDIANNESS
+CFLAGS += -Wall -Wredundant-decls -Wshadow -Wpointer-arith
+CFLAGS += -Wstrict-prototypes -Wmissing-declarations -Wundef -Wendif-labels
+CFLAGS += -Wstrict-aliasing -Wwrite-strings -Wmissing-prototypes -Wnested-externs
+CFLAGS += -Wbuiltin-declaration-mismatch -Wimplicit-fallthrough -Woverride-init -Wno-maybe-uninitialized
+CFLAGS += -Werror
+CFLAGS += -MMD -MP -MT $@ -MF '$(@:.o=.d)'
 INCLUDES := -I$(SRCDIR)/include -I$(SRCDIR)/kernel/include -I$(ODIR)/target/include
-AS_FLAGS+= -g
+AS_FLAGS += -g
 
-# FCode tokeniser
-TOKE   := toke
+TOKE := toke
 
 quiet-command = $(if $(V),$1,$(if $(2),@echo $2 && $1, @$1))
 
@@ -46,11 +44,66 @@ VPATH_SUFFIXES = %.c %.h %.S %.fs
 set-vpath = $(if $1,$(foreach PATTERN,$(VPATH_SUFFIXES),$(eval vpath $(PATTERN) $1)))
 $(call set-vpath, $(SRCDIR))
 
+# Accumulators populated by component Makefile.mk files
+HOST_EXECUTABLES   :=
+TARGET_LIBS        :=
+TARGET_EXECUTABLES :=
+DICTIONARIES       :=
+FCODE_FILES        :=
+FCODE_MODULE_FILES :=
+FCODE_MODULE_SPECS :=
+
+FORTH_INCDIRS := \
+	$(SRCDIR)/forth/bootstrap \
+	$(SRCDIR)/forth/lib \
+	$(SRCDIR)/forth/device \
+	$(SRCDIR)/forth/debugging \
+	$(SRCDIR)/forth/admin \
+	$(SRCDIR)/forth/util \
+	$(SRCDIR)/forth/packages \
+	$(SRCDIR)/forth/system \
+	$(SRCDIR)/libopenbios \
+	$(SRCDIR) \
+	$(ODIR)/forth
+
 #
-# pre rules
+# Build helper macros
 #
 
-all: versions fcodes dictionaries host-libraries target-libraries host-executables target-executables
+define add-target-lib
+$(ODIR)/lib$(1).a: $(2)
+	$$(call quiet-command,$$(AR) rcs $$@ $$^,"  AR    $$(TARGET_DIR)$$@")
+TARGET_LIBS += $(ODIR)/lib$(1).a
+endef
+
+define add-fcode
+FCODE_FILES += $(ODIR)/$(2)
+FCODE_MODULE_FILES += $(ODIR)/$(2)
+FCODE_MODULE_SPECS += $(3)=$(ODIR)/$(2)
+$(ODIR)/$(2): $(SRCDIR)/$(1)
+	$$(call quiet-command,mkdir -p $$(dir $$@) && $$(TOKE) -o $$@ $$<,"  TOKE  $$(TARGET_DIR)$$@")
+endef
+
+define add-romasset
+FCODE_MODULE_FILES += $(SRCDIR)/$(1)
+FCODE_MODULE_SPECS += $(2)=$(SRCDIR)/$(1)
+endef
+
+define add-dict
+$(ODIR)/$(1).dict: $(addprefix $(SRCDIR)/,$(3)) $(ODIR)/forthstrap $(if $(2),$(ODIR)/$(2).dict) | $(ODIR)/forth/version.fs
+	$$(call quiet-command,$$(ODIR)/forthstrap $$(addprefix -I,$$(FORTH_INCDIRS)) -D $$@ -M $$@.d $(if $(2),-d $$(ODIR)/$(2).dict) -c $$@-console.log $(3),"  GEN   $$(TARGET_DIR)$$@")
+DICTIONARIES += $(ODIR)/$(1).dict
+endef
+
+#
+# Default top-level target
+#
+
+all: versions fcodes dictionaries host-executables target-libraries target-executables
+
+#
+# Version generation
+#
 
 versions: $(ODIR)/target/include/openbios-version.h $(ODIR)/forth/version.fs
 
@@ -98,25 +151,73 @@ endef
 
 $(ODIR)/forth/version.fs:
 	$(call quiet-command,true, "  GEN   $(TARGET_DIR)$@")
+	@mkdir -p $(dir $@)
 	@DATE="$(BUILD_DATE)" ; $(compute-build-version) ; \
 		( echo ": builddate \" $$DATE\" ; " ;     \
 		  echo ": version \" $$VER\" ; " ; ) \
-		  > $(dir $@)/version.fs
+		  > $@
 
 $(ODIR)/target/include/openbios-version.h:
 	$(call quiet-command,true, "  GEN   $(TARGET_DIR)$@")
+	@mkdir -p $(dir $@)
 	@DATE="$(BUILD_DATE)" ; $(compute-build-version) ; \
-          ( echo "#define OPENBIOS_BUILD_DATE \"$$DATE\"" ; \
-           echo "#define OPENBIOS_VERSION_STR \"$$VER\"" ; ) \
-         > $(dir $@)/openbios-version.h
+		( echo "#define OPENBIOS_BUILD_DATE \"$$DATE\"" ; \
+		  echo "#define OPENBIOS_VERSION_STR \"$$VER\"" ; ) \
+		  > $@
+
+#
+# Generic compile rules
+#
+
+$(ODIR)/host/%.o: $(SRCDIR)/%.c
+	@mkdir -p $(dir $@)
+	$(call quiet-command,$(HOSTCC) $(HOSTCFLAGS) $(HOSTINCLUDES) $(EXTRA_CFLAGS) -c -o $@ $<," HOSTCC $(TARGET_DIR)$@")
+
+$(ODIR)/target/%.o: $(SRCDIR)/%.c | $(ODIR)/target/include/openbios-version.h
+	@mkdir -p $(dir $@)
+	$(call quiet-command,$(CC) $$EXTRACFLAGS $(CFLAGS) $(INCLUDES) $(EXTRA_CFLAGS) -c -o $@ $<,"  CC    $(TARGET_DIR)$@")
+
+$(ODIR)/target/%.o: $(SRCDIR)/%.S | $(ODIR)/target/include/openbios-version.h
+	@mkdir -p $(dir $@)
+	$(call quiet-command,$(CC) $$EXTRACFLAGS $(CFLAGS) $(INCLUDES) $(EXTRA_CFLAGS) -c -o $@ $<,"  CC    $(TARGET_DIR)$@")
+
+#
+# Component build declarations (non-recursive)
+#
+
+include $(SRCDIR)/kernel/Makefile.mk
+include $(SRCDIR)/forth/Makefile.mk
+include $(SRCDIR)/libc/Makefile.mk
+include $(SRCDIR)/libgcc/Makefile.mk
+include $(SRCDIR)/libopenbios/Makefile.mk
+include $(SRCDIR)/packages/Makefile.mk
+include $(SRCDIR)/drivers/Makefile.mk
+include $(SRCDIR)/arch/Makefile.mk
+
+# Core Forth dictionaries (after libopenbios adds clib.fs/helpers.fs)
+$(eval $(call add-dict,bootstrap,,$(BOOTSTRAP_DICT_SRCS)))
+$(eval $(call add-dict,openbios,bootstrap,$(OPENBIOS_DICT_SRCS)))
+
+# Generated FCode/asset module table
+$(ODIR)/target/include/fcode-modules.h: $(FCODE_MODULE_FILES) $(SRCDIR)/config/scripts/gen-fcode-modules
+	$(call quiet-command,sh $(SRCDIR)/config/scripts/gen-fcode-modules $@ $(FCODE_MODULE_SPECS),"  GEN   $(TARGET_DIR)$@")
+
+$(ODIR)/target/libopenbios/fcode_modules.o: $(ODIR)/target/include/fcode-modules.h
+
+# Aggregate phony targets
+fcodes: $(FCODE_FILES)
+dictionaries: $(DICTIONARIES)
+host-executables: $(HOST_EXECUTABLES)
+target-libraries: $(TARGET_LIBS)
+target-executables: $(TARGET_EXECUTABLES)
 
 info:
 	@echo "Building OpenBIOS on $(HOSTARCH) for $(ARCH)"
 
 clean:
 	@printf "Cleaning up for $(ARCH)..."
-	@rm -rf forth.dict.core forthstrap *.dict openbios-*
-	@rm -f $(ODIR)/target/include/openbios-version.h $(ODIR)/target/include/fcode-modules.h $(ODIR)/forth/version.fs
+	@rm -rf forth.dict.core forthstrap *.dict openbios-* fcode *.bin *.syms
+	@rm -f $(ODIR)/target/include/openbios-version.h $(ODIR)/target/include/fcode-modules.h $(ODIR)/target/include/static-dict.h $(ODIR)/target/include/qemu-dict.h $(ODIR)/forth/version.fs
 	@find . -type f \( -name "*~" -o -name '*.o' -o -name '*.d' -o -name '*.a' \) -exec rm \{\} \;
 	@echo " ok"
 
@@ -124,7 +225,7 @@ build-verbose: info build
 
 build: all
 
-include rules.mak
+.PHONY: all versions fcodes dictionaries host-executables target-libraries target-executables info clean build build-verbose
 
-# Include automatically generated dependency files
+# Automatically generated C and Forth dependency files
 -include $(wildcard $(ODIR)/*.d $(ODIR)/host/kernel/*.d $(ODIR)/target/*/*.d $(ODIR)/target/*/*/*.d $(ODIR)/target/*/*/*/*.d)
