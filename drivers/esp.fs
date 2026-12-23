@@ -807,6 +807,12 @@ headerless
     esp-off esp-slot esp-prop-size encode-phys encode-int encode+
     " reg" property
   then
+  " #address-cells" has-prop? 0= if
+    2 encode-int " #address-cells" property
+  then
+  " #size-cells" has-prop? 0= if
+    0 encode-int " #size-cells" property
+  then
 ;
 
 : esp-scan-children ( -- )

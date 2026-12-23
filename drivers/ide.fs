@@ -196,6 +196,8 @@ d# 17 cells constant drv-rec-size
 : drv-addr-mode   ( -- n )  cur-drv off-addr-mode   + @ ;
 : drv-bs          ( -- n )  cur-drv off-bs          + @ ;
 : drv-max-sec     ( -- n )  cur-drv off-max-sec     + @ ;
+: drv-sectors-lo  ( -- n )  cur-drv off-sectors-lo  + @ ;
+: drv-sectors-hi  ( -- n )  cur-drv off-sectors-hi  + @ ;
 : drv-heads       ( -- n )  cur-drv off-heads       + @ ;
 : drv-spt         ( -- n )  cur-drv off-spt         + @ ;
 
@@ -742,6 +744,24 @@ false value pio-write?
   r> to cur-drv
 ;
 
+: (ide-#blocks) ( drv -- u )
+  cur-drv >r to cur-drv
+  drv-present? 0= if
+    -1
+  else
+    drv-sectors-hi 0<> if
+      0 1- h# ffff h# ffff wljoin u> if
+        drv-sectors-lo drv-sectors-hi d# 16 lshift d# 16 lshift or
+      else
+        -1
+      then
+    else
+      drv-sectors-lo
+    then
+  then
+  r> to cur-drv
+;
+
 : (ide-max-xfer) ( drv -- n )
   cur-drv >r to cur-drv
   drv-max-sec drv-bs *
@@ -868,6 +888,7 @@ false value pio-write?
   " 0 instance value deblk-ih" ide-eval
   " external" ide-eval
   " : block-size ide-drv (ide-bs) ;" ide-eval
+  " : #blocks ide-drv (ide-#blocks) ;" ide-eval
   " : max-transfer ide-drv (ide-max-xfer) ;" ide-eval
   " : read-blocks ide-drv (ide-rd-blks) ;" ide-eval
   " : write-blocks ide-drv (ide-wr-blks) ;" ide-eval
@@ -877,6 +898,7 @@ false value pio-write?
   " : write deblk-ih (ide-write) ;" ide-eval
   " : seek deblk-ih (ide-seek) ;" ide-eval
   " : tell deblk-ih (ide-tell) ;" ide-eval
+  " : load "(22 20)(load-dev)"(22) $find if my-self swap execute else 2drop drop 0 then ;" ide-eval
   " : quiesce ide-drv (ide-quiesce) ;" ide-eval
 ;
 
@@ -1124,6 +1146,7 @@ false value pio-write?
 : ide-register-globals ( -- )
   is-user-word-xt ?dup if
     " (ide-bs)"        ['] (ide-bs)        3 pick execute
+    " (ide-#blocks)"   ['] (ide-#blocks)   3 pick execute
     " (ide-max-xfer)"  ['] (ide-max-xfer)  3 pick execute
     " (ide-rd-blks)"   ['] (ide-rd-blks)   3 pick execute
     " (ide-wr-blks)"   ['] (ide-wr-blks)   3 pick execute

@@ -456,6 +456,8 @@ lsi-targets d# 32 cells 0 fill
 \ Public IEEE 1275 LSI SCSI HBA & child-support methods
 \ -------------------------------------------------------------------------
 
+create lsi-unit-buf d# 32 allot
+
 external
 
 : open ( -- flag )
@@ -465,32 +467,20 @@ external
 : close ( -- )
 ;
 
-: decode-unit ( str len -- id )
+: decode-unit ( str len -- lun target )
   base @ >r hex
-  0 -rot bounds ?do
-    i c@
-    dup h# 30 >= over h# 39 <= and if
-      h# 30 -
-    else
-      dup h# 41 >= over h# 46 <= and if
-        h# 37 -
-      else
-        dup h# 61 >= over h# 66 <= and if
-          h# 57 -
-        else
-          drop leave
-        then
-      then
-    then
-    swap d# 16 * +
-  loop
+  parse-2int
   r> base !
 ;
 
-: encode-unit ( id -- str len )
+: encode-unit ( lun target -- str len )
   base @ >r hex
-  <# u#s u#>
+  swap
+  <# u#s drop h# 2c hold u#s u#>
   r> base !
+  d# 31 min
+  tuck lsi-unit-buf swap move
+  lsi-unit-buf swap
 ;
 
 overload
@@ -731,7 +721,7 @@ headerless
     " scsi" device-type
   then
   " #address-cells" has-prop? 0= if
-    1 encode-int " #address-cells" property
+    2 encode-int " #address-cells" property
   then
   " #size-cells" has-prop? 0= if
     0 encode-int " #size-cells" property

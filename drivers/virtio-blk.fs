@@ -78,6 +78,7 @@ headerless
 " (property)"       (find-xt) value (property)-xt
 " QUIESCE-add"      (find-xt) value quiesce-add-xt
 " is-user-word"     (find-xt) value is-user-word-xt
+" (load-dev)"       (find-xt) value (load-dev)-xt
 
 : host-bigendian? ( -- flag )
   2 alloc-mem
@@ -250,33 +251,33 @@ host-bigendian? constant cpu-be?
 ;
 
 \ -------------------------------------------------------------------------
-\ Per-instance virtio-blk state
+\ Virtio-blk controller & per-instance state
 \ -------------------------------------------------------------------------
 
-0 instance value v-common-cfg
-0 instance value v-device-cfg
-0 instance value v-notify-base
-4 instance value v-notify-mult
-false instance value v-configured?
-false instance value v-iommu?
+0 value v-common-cfg
+0 value v-device-cfg
+0 value v-notify-base
+4 value v-notify-mult
+false value v-configured?
+false value v-iommu?
 
-0 instance value vq-num
-0 instance value vq-desc
-0 instance value vq-avail
-0 instance value vq-used
-0 instance value vq-ring-mem
-0 instance value vq-alloc-mem
-0 instance value vq-ring-sz
-0 instance value vq-ring-iova
-0 instance value vq-next-idx
-0 instance value vq-used-idx
+0 value vq-num
+0 value vq-desc
+0 value vq-avail
+0 value vq-used
+0 value vq-ring-mem
+0 value vq-alloc-mem
+0 value vq-ring-sz
+0 value vq-ring-iova
+0 value vq-next-idx
+0 value vq-used-idx
 
-0 instance value v-cap-lo
-0 instance value v-cap-hi
-vblk-sector-size instance value v-blk-size
+0 value v-cap-lo
+0 value v-cap-hi
+vblk-sector-size value v-blk-size
 
-0 instance value v-req-buf              \ 32B DMA scratch: 16B out_hdr + 1B status
-0 instance value v-req-iova
+0 value v-req-buf              \ 32B DMA scratch: 16B out_hdr + 1B status
+0 value v-req-iova
 0 instance value deblk-ih
 
 0 instance value sb-desc
@@ -515,6 +516,19 @@ external
   v-blk-size
 ;
 
+: #blocks ( -- u )
+  vblk-configure 0= if -1 exit then
+  v-cap-hi 0<> if
+    0 1- u32-mask u> if
+      v-cap-lo v-cap-hi d# 16 lshift d# 16 lshift or
+    else
+      -1
+    then
+  else
+    v-cap-lo
+  then
+;
+
 : max-transfer ( -- n )
   vblk-max-xfer
 ;
@@ -601,6 +615,14 @@ external
   then
 ;
 
+: load ( addr -- size )
+  (load-dev)-xt ?dup if
+    my-self swap execute
+  else
+    drop 0
+  then
+;
+
 : quiesce ( -- )
   v-configured? if
     0 v-common-cfg vpci-status + rb!
@@ -655,6 +677,16 @@ headerless
   d# 12 min to va-dlen
   va-buf 6 + va-dlen move
   2dup encode-string va-buf va-dlen 6 + va-aph (property)-xt execute
+  " hd" va-aph get-package-property if
+    2dup encode-string " hd" va-aph (property)-xt execute
+  else
+    2drop
+  then
+  " disk" va-aph get-package-property if
+    2dup encode-string " disk" va-aph (property)-xt execute
+  else
+    2drop
+  then
   2drop
   va-buf d# 20 free-mem
 ;
@@ -664,6 +696,7 @@ headerless
     " disk" device-name
   then
   " block" device-type
+  vblk-read-props
   quiesce-add-xt ?dup if
     cur-phandle ?dup if swap execute else drop then
   then

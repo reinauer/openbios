@@ -96,9 +96,11 @@ headerless
   $find if exit then 2drop 0
 ;
 
-" ioc@" (find-xt) value ioc@-xt
-" ioc!" (find-xt) value ioc!-xt
+" ioc@"           (find-xt) value ioc@-xt
+" ioc!"           (find-xt) value ioc!-xt
 " active-package" (find-xt) value active-pkg-xt
+" QUIESCE-add"    (find-xt) value quiesce-add-xt
+" (load-dev)"     (find-xt) value (load-dev)-xt
 
 : do-ioc@ ( port -- val )  ioc@-xt ?dup if execute else drop 0 then ;
 : do-ioc! ( val port -- )  ioc!-xt ?dup if execute else 2drop then ;
@@ -126,22 +128,22 @@ headerless
 ;
 
 \ -------------------------------------------------------------------------
-\ Per-instance FDC & drive state
+\ FDC controller & per-instance drive state
 \ -------------------------------------------------------------------------
 
-def-fd-iobase instance value fdc-base
-false         instance value fdc-mmio?
-0             instance value fdc-shift
-0             instance value fd-drive
-false         instance value fdc-init?
+def-fd-iobase value fdc-base
+false         value fdc-mmio?
+0             value fdc-shift
+0             value fd-drive
+false         value fdc-init?
 
-false         instance value fdc-in-sync?
--1            instance value fdc-spec1
--1            instance value fdc-spec2
--1            instance value fdc-dtr
-dor-no-reset  instance value fdc-dor
-fdc-unknown   instance value fdc-version
-0             instance value fd-track
+false         value fdc-in-sync?
+-1            value fdc-spec1
+-1            value fdc-spec2
+-1            value fdc-dtr
+dor-no-reset  value fdc-dor
+fdc-unknown   value fdc-version
+0             value fd-track
 0             instance value deblk-ih
 
 d# 16 buffer: fd-reply
@@ -603,6 +605,10 @@ external
   fd-blk-size
 ;
 
+: #blocks ( -- u )
+  disk-h1440-size
+;
+
 : max-transfer ( -- n )
   fd-max-xfer
 ;
@@ -662,6 +668,14 @@ external
   then
 ;
 
+: load ( addr -- size )
+  (load-dev)-xt ?dup if
+    my-self swap execute
+  else
+    drop 0
+  then
+;
+
 : quiesce ( -- )
   fdc-init? if
     fd-drive floppy-motor-off
@@ -680,6 +694,9 @@ headerless
   then
   " device_type" has-prop? 0= if
     " block" device-type
+  then
+  quiesce-add-xt ?dup if
+    cur-phandle ?dup if swap execute else drop then
   then
   floppy-configure
 ;

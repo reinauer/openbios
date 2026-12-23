@@ -59,6 +59,7 @@ h# 10 constant cfg-bar0    \ Framebuffer BAR
 h# 18 constant cfg-bar2    \ QEMU MMIO ioport BAR
 -1 value fb-addr
 -1 value mmio-addr
+0  value open-count
 
 \
 \ VGA registers
@@ -212,16 +213,32 @@ headerless
 
 : qemu-vga-driver-install ( -- )
   mmio-addr -1 = if
-    map-mmio vbe-init
+    map-mmio
   then
   fb-addr -1 = if
-    map-fb fb-addr to frame-buffer-adr
-    default-font set-font
+    map-fb
+    fb-addr -1 <> if
+      fb-addr encode-int " address" property
+    then
+  then
+  open-count 0= if
+    mmio-addr -1 <> if
+      vbe-init
+    then
+    fb-addr -1 <> if
+      fb-addr to frame-buffer-adr
+      default-font set-font
+      openbios-video-width openbios-video-height over char-width / over char-height /
+      fb8-install
+    then
+  then
+  open-count 1+ to open-count
+;
 
-    frame-buffer-adr encode-int " address" property
-
-    openbios-video-width openbios-video-height over char-width / over char-height /
-    fb8-install
+: qemu-vga-driver-remove ( -- )
+  open-count 1- 0 max to open-count
+  open-count 0= mmio-addr -1 <> and if
+    vbe-deinit
   then
 ;
 
@@ -243,6 +260,7 @@ headerless
   then
 
   ['] qemu-vga-driver-install is-install
+  ['] qemu-vga-driver-remove is-remove
 ;
 
 qemu-vga-driver-init
