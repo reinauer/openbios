@@ -33,8 +33,16 @@ d# 15  constant hist-mask
 " (to)"         find-xt value to-xt
 " last"         find-xt value last-xt
 " forth-last"   find-xt value forth-last-xt
+" get-order"    find-xt value get-order-xt
 " lfa2name"     find-xt value lfa2name-xt
 " comp-nocase"  find-xt value comp-nocase-xt
+" hdr-flags"    find-xt value hdr-flags-xt
+" flg-smudge"   find-xt value flg-smudge-xt
+" active-package" find-xt value active-pkg-xt
+" find-dev"     find-xt value find-dev-xt
+" pnodename"    find-xt value pnodename-xt
+
+d# 16 constant max-wids
 
 \ Per-instance editor state (isolated for nested/subordinate interpreters)
 0 instance value line-buf
@@ -52,9 +60,17 @@ d# 15  constant hist-mask
 0 instance value user-self
 0 instance value need-prompt?
 0 instance value done?
+0 instance value tab-pending?
 0 instance value comp-buf
 0 instance value comp-len
 0 instance value comp-cnt
+0 instance value comp-trail
+0 instance value comp-cur-trail
+0 instance value comp-allow-list?
+0 instance value comp-col
+0 instance value comp-list?
+0 instance value comp-wids
+0 instance value comp-nwids
 0 instance value comp-np
 0 instance value comp-nl
 
@@ -287,15 +303,6 @@ d# 15  constant hist-mask
   loop
 ;
 
-: do-tab ( -- )
-  bl insert-char
-  begin
-    cur-pos 3 and 0<> line-len max-col < and
-  while
-    bl insert-char
-  repeat
-;
-
 : do-redraw ( -- )
   cr do-print-prompt
   line-buf line-len type
@@ -314,11 +321,60 @@ d# 15  constant hist-mask
   dup line-buf + swap cur-pos swap -
 ;
 
-: match-word? ( pfx pfx-len name name-len -- flag )
+: prev-word ( tok-addr -- addr len )
+  line-buf -
+  begin dup 0> dup if drop line-buf over 1- + c@ bl = then while
+    1-
+  repeat
+  dup
+  begin dup 0> dup if drop line-buf over 1- + c@ bl <> then while
+    1-
+  repeat
+  ( end start )
+  dup line-buf + -rot -
+;
+
+: str-ieq? ( a1 l1 a2 l2 -- flag )
+  rot over <> if 3drop false exit then
+  comp-nocase-xt execute 0=
+;
+
+: dev-cmd? ( addr len -- flag )
+  dup 0<= if 2drop false exit then
+  2dup " dev"          str-ieq? if 2drop true exit then
+  2dup " cd"           str-ieq? if 2drop true exit then
+  2dup " find-dev"     str-ieq? if 2drop true exit then
+  2dup " find-device"  str-ieq? if 2drop true exit then
+  2dup " show-devs"    str-ieq? if 2drop true exit then
+  2dup " select-dev"   str-ieq? if 2drop true exit then
+  2dup " open-dev"     str-ieq? if 2drop true exit then
+  2dup " devalias"     str-ieq? if 2drop true exit then
+  2dup " boot"         str-ieq? if 2drop true exit then
+  2dup " load"         str-ieq? if 2drop true exit then
+  2dup " dir"          str-ieq? if 2drop true exit then
+  2dup " probe-scsi"   str-ieq? if 2drop true exit then
+  2drop false
+;
+
+: last-slash ( addr len -- idx | -1 )
+  begin dup 0> while
+    1- 2dup + c@ h# 2f = if nip exit then
+  repeat
+  2drop -1
+;
+
+: dev-mode? ( tok-addr tok-len -- flag )
+  2dup last-slash 0>= if 2drop true exit then
+  drop prev-word dev-cmd?
+;
+
+: match-prefix? ( pfx pfx-len name name-len -- flag )
+  dup 0<= if 2drop 2drop false exit then
   >r swap r>
-  over 0<= if 2drop 2drop false exit then
+  ( pfx name pfx-len name-len )
+  over 0<= if 2drop 2drop true exit then
   over < if drop 2drop false exit then
-  comp-nocase-xt execute
+  comp-nocase-xt execute 0=
 ;
 
 : common-len ( s1 l1 s2 l2 -- len )
@@ -335,48 +391,187 @@ d# 15  constant hist-mask
   nip nip nip
 ;
 
-: scan-wid-complete ( pfx pfx-len wid -- )
-  ?dup 0= if 2drop exit then
-  @ begin ?dup while
-    >r 2dup
-    r@ lfa2name-xt execute
-    2dup to comp-nl to comp-np
-    match-word? if
-      comp-np comp-nl
-      comp-cnt 0= if
-        max-col min dup to comp-len
-        comp-buf swap move
-      else
-        comp-buf comp-len 2swap common-len to comp-len
+: comp-consider ( pfx pfx-len name name-len trail-ch -- )
+  to comp-cur-trail
+  2dup to comp-nl to comp-np
+  match-prefix? if
+    comp-cnt 0= if
+      comp-np comp-nl max-col min dup to comp-len
+      comp-buf swap move
+      comp-cur-trail to comp-trail
+      1 to comp-cnt
+    else
+      \ Ignore shadowed duplicate with identical name
+      comp-cnt 1 = comp-nl comp-len = and if
+        comp-buf comp-np comp-len comp-nocase-xt execute 0= if
+          exit
+        then
       then
+      comp-buf comp-len comp-np comp-nl common-len to comp-len
       comp-cnt 1+ to comp-cnt
     then
-    r> @
+  then
+;
+
+: list-consider ( pfx pfx-len name name-len trail-ch -- )
+  to comp-cur-trail
+  2dup to comp-nl to comp-np
+  match-prefix? if
+    comp-nl comp-cur-trail h# 2f = if 1+ then
+    dup 2 + comp-col + d# 78 > if
+      cr 0 to comp-col
+    then
+    comp-np comp-nl type
+    comp-cur-trail h# 2f = if h# 2f emit then
+    bl emit bl emit
+    2 + comp-col + to comp-col
+    comp-cnt 1+ to comp-cnt
+  then
+;
+
+: wid-add-unique ( wid -- )
+  ?dup 0= if exit then
+  comp-nwids max-wids >= if drop exit then
+  comp-nwids 0 ?do
+    comp-wids i cells + @ over = if drop unloop exit then
+  loop
+  comp-wids comp-nwids cells + !
+  comp-nwids 1+ to comp-nwids
+;
+
+: collect-wids ( -- )
+  0 to comp-nwids
+  get-order-xt ?dup if
+    execute
+    0 ?do wid-add-unique loop
+  then
+  last-xt ?dup if execute wid-add-unique then
+  forth-last-xt ?dup if execute wid-add-unique then
+;
+
+: hdr-smudged? ( hdr -- flag )
+  hdr-flags-xt 0= flg-smudge-xt 0= or if drop false exit then
+  hdr-flags-xt execute + @ flg-smudge-xt execute and 0<>
+;
+
+: consider-cand ( pfx pfx-len name name-len trail-ch -- )
+  comp-list? if list-consider else comp-consider then
+;
+
+: scan-wid ( pfx pfx-len wid -- )
+  ?dup 0= if 2drop exit then
+  @ begin ?dup while
+    dup hdr-smudged? 0= if
+      >r 2dup
+      r@ lfa2name-xt execute bl consider-cand
+      r>
+    then
+    @
   repeat
   2drop
 ;
 
-: do-complete ( -- )
-  comp-nocase-xt 0= last-xt 0= or lfa2name-xt 0= or if
-    h# 07 emit exit
+: scan-words ( pfx pfx-len -- )
+  collect-wids
+  comp-nwids 0 ?do
+    2dup comp-wids i cells + @ scan-wid
+  loop
+  2drop
+;
+
+: find-dev-safe ( addr len -- phandle | 0 )
+  find-dev-xt ?dup 0= if 2drop 0 exit then
+  execute 0= if 0 then
+;
+
+: resolve-dev-dir ( tok-addr tok-len -- leaf-addr leaf-len phandle aliases? )
+  2dup last-slash dup 0>= if
+    >r
+    over r@ + 1+ over r@ - 1-
+    2swap drop r@
+    r> 0= if 2drop " /" then
+    find-dev-safe false
+  else
+    drop
+    active-pkg-xt ?dup if execute else 0 then
+    ?dup 0= if " /" find-dev-safe then
+    true
   then
-  word-prefix dup 0<= if 2drop h# 07 emit exit then
-  max-col alloc-mem dup 0= if drop 2drop exit then
-  to comp-buf
-  0 to comp-len
-  0 to comp-cnt
-  2dup last-xt execute scan-wid-complete
-  forth-last-xt ?dup if
-    execute dup last-xt execute <> if
-      >r 2dup r> scan-wid-complete
-    else
-      drop
+;
+
+: scan-dev-children ( leaf leaf-len phandle -- )
+  ?dup 0= if 2drop exit then
+  pnodename-xt 0= if drop 2drop exit then
+  child begin ?dup while
+    >r 2dup
+    r@ pnodename-xt execute
+    r@ child if h# 2f else bl then
+    consider-cand
+    r> peer
+  repeat
+  2drop
+;
+
+: scan-dev-aliases ( leaf leaf-len -- )
+  " /aliases" find-dev-safe ?dup 0= if 2drop exit then
+  >r 0 0
+  begin r@ next-property while
+    2dup " name" str-ieq? 0= if
+      2over 2over bl consider-cand
     then
+  repeat
+  r> drop 2drop
+;
+
+: run-scan ( tok-addr tok-len dev? list? -- leaf-len )
+  to comp-list?
+  0 to comp-cnt
+  0 to comp-len
+  0 to comp-col
+  bl to comp-trail
+  if
+    resolve-dev-dir >r >r
+    2dup r> scan-dev-children
+    r> if 2dup scan-dev-aliases then
+    nip
+  else
+    dup >r scan-words r>
   then
-  nip
-  ( pfx-len )
+;
+
+: do-list-matches ( -- )
+  comp-nocase-xt 0= lfa2name-xt 0= or if h# 07 emit exit then
+  word-prefix 2dup dev-mode?
+  dup 0= if
+    over 0<= if drop 2drop h# 07 emit exit then
+  then
+  cr true run-scan drop
+  comp-cnt 0= if h# 07 emit then
+  do-redraw
+  false to tab-pending?
+;
+
+: maybe-insert-trail ( -- )
+  cur-pos line-len = dup 0= if
+    drop line-buf cur-pos + c@ comp-trail <>
+  then
+  if comp-trail insert-char then
+;
+
+: do-complete-core ( allow-list? -- )
+  to comp-allow-list?
+  comp-nocase-xt 0= lfa2name-xt 0= or if h# 07 emit exit then
+  word-prefix 2dup dev-mode?
+  dup 0= if
+    over 0<= if drop 2drop h# 07 emit exit then
+  then
+  max-col alloc-mem dup 0= if drop 2drop drop exit then
+  to comp-buf
+  false run-scan
   comp-cnt 0= if
-    drop h# 07 emit
+    drop
+    false to tab-pending?
+    h# 07 emit
   else
     comp-len over > if
       comp-len over ?do
@@ -384,54 +579,38 @@ d# 15  constant hist-mask
       loop
       drop
       comp-cnt 1 = if
-        cur-pos line-len = dup 0= if
-          drop line-buf cur-pos + c@ bl <>
-        then
-        if bl insert-char then
+        maybe-insert-trail
+        false to tab-pending?
+      else
+        true to tab-pending?
       then
     else
-      drop h# 07 emit
+      drop
+      comp-cnt 1 = if
+        maybe-insert-trail
+        false to tab-pending?
+      else
+        comp-allow-list? tab-pending? and if
+          comp-buf max-col free-mem 0 to comp-buf
+          do-list-matches
+          exit
+        else
+          true to tab-pending?
+          comp-allow-list? 0= if h# 07 emit then
+        then
+      then
     then
   then
   comp-buf max-col free-mem
   0 to comp-buf
 ;
 
-: scan-wid-list ( pfx pfx-len col wid -- col' )
-  ?dup 0= if >r 2drop r> exit then
-  @ begin ?dup while
-    >r
-    2 pick 2 pick r@ lfa2name-xt execute
-    2dup to comp-nl to comp-np
-    match-word? if
-      comp-np comp-nl
-      dup 1+ 2 pick + d# 78 > if
-        cr rot drop 0 -rot
-      then
-      dup 1+ >r type bl emit
-      r> +
-    then
-    r> @
-  repeat
-  >r 2drop r>
+: do-complete ( -- )
+  false do-complete-core
 ;
 
-: do-list-matches ( -- )
-  comp-nocase-xt 0= last-xt 0= or lfa2name-xt 0= or if
-    h# 07 emit exit
-  then
-  word-prefix dup 0<= if 2drop h# 07 emit exit then
-  cr 0
-  2 pick 2 pick rot last-xt execute scan-wid-list
-  forth-last-xt ?dup if
-    execute dup last-xt execute <> if
-      >r 2 pick 2 pick rot r> scan-wid-list
-    else
-      drop
-    then
-  then
-  drop 2drop
-  do-redraw
+: do-tab ( -- )
+  true do-complete-core
 ;
 
 : handle-csi ( -- )
@@ -502,6 +681,7 @@ d# 15  constant hist-mask
 ;
 
 : handle-key ( ch -- )
+  dup h# 09 <> if false to tab-pending? then
   case
     h# 00 of do-complete endof         \ ^Space
     h# 1b of handle-esc endof          \ ESC
@@ -557,6 +737,14 @@ external
     hist-buf max-hist max-col * free-mem 0 to hist-buf
     exit
   then to hist-lens
+  max-wids cells alloc-mem dup 0= if
+    line-buf max-col free-mem 0 to line-buf
+    kill-buf max-col free-mem 0 to kill-buf
+    saved-buf max-col free-mem 0 to saved-buf
+    hist-buf max-hist max-col * free-mem 0 to hist-buf
+    hist-lens max-hist cells free-mem 0 to hist-lens
+    exit
+  then to comp-wids
 
   0 to kill-len
   0 to saved-len
@@ -566,6 +754,7 @@ external
   0 to cur-pos
   0 to line-len
   0 to user-self
+  false to tab-pending?
   true
 ;
 
@@ -575,6 +764,7 @@ external
   saved-buf ?dup if max-col free-mem 0 to saved-buf then
   hist-buf  ?dup if max-hist max-col * free-mem 0 to hist-buf then
   hist-lens ?dup if max-hist cells free-mem 0 to hist-lens then
+  comp-wids ?dup if max-wids cells free-mem 0 to comp-wids then
 ;
 
 : cmdline ( -- )
