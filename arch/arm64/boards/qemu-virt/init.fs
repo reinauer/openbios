@@ -57,8 +57,23 @@ include config.fs
     1 encode-int " sel-be?" property
     h# 09020008 encode-int " address" property
     h# 09020000 encode-int " data-address" property
+    8 encode-int " dma-offset" property
     " fw_cfg" eval-fcode-module
   finish-device
+
+[IFDEF] CONFIG_DRIVER_RAMFB
+  " fw-cfg-find-file" $find if
+    >r " etc/ramfb" r> execute if
+      2drop
+      " /" find-device
+      new-device
+        " ramfb" eval-fcode-module
+      finish-device
+    then
+  else
+    2drop
+  then
+[THEN]
 
   \ Populate /memory:reg from QEMU fw_cfg RAM size (fallback 128 MiB at 0x40000000)
   0 0
@@ -90,6 +105,21 @@ include config.fs
     drop
     " /serial" " input-device" $setenv
     " /serial" " output-device" $setenv
+  then
+  " /ramfb" find-dev if
+    drop
+    " /aliases" find-device
+    " /ramfb" encode-string " screen" property
+    device-end
+    0
+    " fw-cfg-read-i16" $find if
+      >r drop h# 04 r> execute
+    else
+      2drop
+    then
+    0= if
+      " screen" " output-device" $setenv
+    then
   then
 ; SYSTEM-initializer
 

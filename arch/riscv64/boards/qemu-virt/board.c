@@ -27,7 +27,7 @@
 #define SIFIVE_TEST_FINISHER_PASS  0x5555U
 #define SIFIVE_TEST_FINISHER_RESET 0x7777U
 
-#define FIRMWARE_HEAP_SIZE     (4 * 1024 * 1024)
+#define FIRMWARE_HEAP_SIZE     (8 * 1024 * 1024)
 
 static int early_uart_putchar(int c)
 {

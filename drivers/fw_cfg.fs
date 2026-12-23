@@ -264,27 +264,27 @@ external
   swap d# 16 rshift d# 16 rshift
 ;
 
-: fw-cfg-dma-read ( cmd buf len -- ok? )
+: (fw-cfg-dma-xfer) ( cmd buf len ctl-bit -- ok? )
   fw-dma? 0= fw-dma-addr 0= or if
-    3drop false exit
+    2drop 2drop false exit
   then
-  dup 0<= if
-    3drop true exit
+  over 0<= if
+    2drop 2drop true exit
   then
-  over 0= if
-    3drop false exit
+  2 pick 0= if
+    2drop 2drop false exit
   then
 
   \ Allocate 16-byte FWCfgDmaAccess structure (control, length, address)
   h# 10 alloc-mem dup 0= if
-    drop 3drop false exit
+    drop 2drop 2drop false exit
   then
-  >r                                   ( cmd buf len  R: dma-desc )
+  >r                                   ( cmd buf len ctl-bit  R: dma-desc )
 
-  \ control = (cmd << 16) | SELECT | READ
-  rot d# 16 lshift
+  \ control = (cmd << 16) | SELECT | ctl-bit
+  >r rot d# 16 lshift
   fw-cfg-dma-select-bit or
-  fw-cfg-dma-read-bit or
+  r> or
   r@ buf-be-l!                         ( buf len  R: dma-desc )
 
   \ length
@@ -313,6 +313,14 @@ external
 
   r@ buf-be-l@ 0=                      ( ok?  R: dma-desc )
   r> h# 10 free-mem
+;
+
+: fw-cfg-dma-read ( cmd buf len -- ok? )
+  fw-cfg-dma-read-bit (fw-cfg-dma-xfer)
+;
+
+: fw-cfg-dma-write ( cmd buf len -- ok? )
+  fw-cfg-dma-write-bit (fw-cfg-dma-xfer)
 ;
 
 0 value ff-entry
@@ -471,6 +479,7 @@ headerless
   " fw-cfg-find-file" ['] fw-cfg-find-file (is-user-word)
   " fw-cfg-read-file" ['] fw-cfg-read-file (is-user-word)
   " fw-cfg-dma-read"  ['] fw-cfg-dma-read  (is-user-word)
+  " fw-cfg-dma-write" ['] fw-cfg-dma-write (is-user-word)
 ;
 
 : fw-cfg-init ( -- )

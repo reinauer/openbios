@@ -12,6 +12,7 @@ drv-fcode-$(CONFIG_DRIVER_LSI_53C810) += lsi.fs:lsi
 drv-fcode-$(CONFIG_DRIVER_SBUS)       += tcx.fs:QEMU,tcx
 drv-fcode-$(CONFIG_DRIVER_SBUS)       += cgthree.fs:QEMU,cgthree
 drv-fcode-$(CONFIG_DRIVER_VGA)        += vga.fs:QEMU,VGA
+drv-fcode-$(CONFIG_DRIVER_RAMFB)      += ramfb.fs:ramfb
 drv-fcode-$(CONFIG_DRIVER_FW_CFG)     += fw_cfg.fs:fw_cfg
 drv-fcode-$(CONFIG_DRIVER_IDE)        += timer.fs:timer
 drv-fcode-$(CONFIG_DRIVER_PC_SERIAL)  += pc-serial.fs:pc-serial

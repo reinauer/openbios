@@ -24,7 +24,7 @@
 #define PSCI_SYSTEM_OFF        0x84000008UL
 #define PSCI_SYSTEM_RESET      0x84000009UL
 
-#define FIRMWARE_HEAP_SIZE     (4 * 1024 * 1024)
+#define FIRMWARE_HEAP_SIZE     (8 * 1024 * 1024)
 
 static int early_pl011_putchar(int c)
 {
