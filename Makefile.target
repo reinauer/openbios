@@ -216,7 +216,7 @@ info:
 
 clean:
 	@printf "Cleaning up for $(ARCH)..."
-	@rm -rf forth.dict.core forthstrap *.dict openbios-* fcode *.bin *.syms
+	@rm -rf forth.dict.core forthstrap *.dict openbios-* fcode *.syms
 	@rm -f $(ODIR)/target/include/openbios-version.h $(ODIR)/target/include/fcode-modules.h $(ODIR)/target/include/static-dict.h $(ODIR)/target/include/qemu-dict.h $(ODIR)/forth/version.fs
 	@find . -type f \( -name "*~" -o -name '*.o' -o -name '*.d' -o -name '*.a' \) -exec rm \{\} \;
 	@echo " ok"
