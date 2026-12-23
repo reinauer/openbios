@@ -22,9 +22,12 @@ fcode-version3
 : ioc!                  ( val port -- ) tokenizer[ h# 06 emit-byte h# 08 emit-byte ]tokenizer ;
 : iow!                  ( val port -- ) tokenizer[ h# 06 emit-byte h# 09 emit-byte ]tokenizer ;
 
+create (vga-end-chk) 1 w,
+(vga-end-chk) c@ 0= constant cpu-be?
+
 : le-w!  ( w addr -- )
-  over h# ff and over rb!
-  swap d# 8 rshift swap 1+ rb!
+  cpu-be? if swap wbflip swap then
+  rw!
 ;
 
 \
@@ -76,7 +79,7 @@ defer vga-ioc!
 ;
 
 : vga-mmio-ioc!  ( val addr )
-  h# 3c0 - h# 400 + mmio-addr + c!
+  h# 3c0 - h# 400 + mmio-addr + rb!
 ;
 
 : vga-color!  ( r g b index -- )
@@ -105,6 +108,7 @@ h# a constant VBE_DISPI_INDEX_NB
 
 h# 0 constant VBE_DISPI_DISABLED
 h# 1 constant VBE_DISPI_ENABLED
+h# 40 constant VBE_DISPI_LFB_ENABLED
 
 \
 \ Bochs VBE register writes
@@ -126,6 +130,9 @@ defer vbe-iow!
 \
 
 : vbe-init  ( -- )
+  \ Enable color VGA register mapping (0x3da) and RAM access via MSR (0x3c2)
+  h# 67 h# 3c2 vga-ioc!
+  mmio-addr -1 <> if mmio-addr h# 41a + rb@ drop then
   h# 0 vga-addr vga-ioc!    \ Enable blanking
   VBE_DISPI_DISABLED VBE_DISPI_INDEX_ENABLE vbe-iow!
   h# 0 VBE_DISPI_INDEX_X_OFFSET vbe-iow!
@@ -133,8 +140,8 @@ defer vbe-iow!
   openbios-video-width VBE_DISPI_INDEX_XRES vbe-iow!
   openbios-video-height VBE_DISPI_INDEX_YRES vbe-iow!
   depth-bits VBE_DISPI_INDEX_BPP vbe-iow!
-  VBE_DISPI_ENABLED VBE_DISPI_INDEX_ENABLE vbe-iow!
-  h# 0 vga-addr vga-ioc!
+  VBE_DISPI_ENABLED VBE_DISPI_LFB_ENABLED or VBE_DISPI_INDEX_ENABLE vbe-iow!
+  mmio-addr -1 <> if mmio-addr h# 41a + rb@ drop then
   h# 20 vga-addr vga-ioc!   \ Disable blanking
 ;
 
@@ -233,6 +240,8 @@ headerless
   then
   open-count 0= if
     mmio-addr -1 <> if
+      ['] vga-mmio-ioc! to vga-ioc!
+      ['] vbe-mmio-iow! to vbe-iow!
       vbe-init
     then
     fb-addr -1 <> if
