@@ -563,6 +563,36 @@ overload
   rb-cnt
 ;
 
+: show-children ( -- )
+  lsi-configure 0= if exit then
+  7 0 do
+    i lsi-inquiry if
+      ."   Target " i . ." Unit 0   "
+      lsi-buf lsi-off-data + c@ h# 1f and case
+        scsi-type-disk of ." Disk     " endof
+        1              of ." Tape     " endof
+        scsi-type-rom  of ." CDROM    " endof
+        ." Device   " swap
+      endcase
+      lsi-buf lsi-off-data + 8 + d# 28 bounds do
+        i c@ dup bl < over h# 7e > or if drop bl then emit
+      loop
+      cr
+    then
+  loop
+;
+
+: selftest ( -- fail-code )
+  lsi-configure 0= if 1 exit then
+  lsi-istat0 lsi-rb@ h# ff = if 2 exit then
+  0
+  7 0 do
+    i sd-present@ if
+      i lsi-inquiry 0= if drop 3 leave then
+    then
+  loop
+;
+
 headerless
 
 \ -------------------------------------------------------------------------
@@ -691,6 +721,7 @@ headerless
   " : max-transfer "(22 20)(sd-max-transfer)"(22) $call-parent ;" lsi-eval
   " : read-blocks lsi-unit "(22 20)(sd-read-blocks)"(22) $call-parent ;" lsi-eval
   " : load "(22 20)(load-dev)"(22) $find if my-self swap execute else 2drop drop 0 then ;" lsi-eval
+  " : selftest lsi-unit "(22 20)(sd-probe-unit)"(22) $call-parent if 0 else 1 then ;" lsi-eval
   " : close close-deblocker ;" lsi-eval
   " : open lsi-unit "(22 20)(sd-probe-unit)"(22) $call-parent 0= if false exit then open-deblocker "(22 20)disk-label"(22) find-package if my-args rot interpose then true ;" lsi-eval
 ;

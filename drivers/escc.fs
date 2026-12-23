@@ -572,6 +572,20 @@ external
   0 to abort-scc-ctrl
 ;
 
+: selftest ( -- fail-code )
+  escc-configure
+  scc-ctrl 0= scc-data 0= or if 1 exit then
+  ctrl-c@ h# ff = if 2 exit then
+  scc-sun-kbd? 0= if
+    false
+    h# 10000 0 do
+      ctrl-c@ rr0-tx-empty and if drop true leave then
+    loop
+    0= if 3 exit then
+  then
+  0
+;
+
 headerless
 
 \ -------------------------------------------------------------------------

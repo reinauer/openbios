@@ -337,6 +337,19 @@ external
   0 to abort-uart-base
 ;
 
+: selftest ( -- fail-code )
+  uart-configure
+  uart-base 0= if 1 exit then
+  ser-lsr uart-reg@ h# ff = if 2 exit then
+  ser-scr uart-reg@ >r
+  h# 55 ser-scr uart-reg!
+  ser-scr uart-reg@ h# 55 =
+  h# aa ser-scr uart-reg!
+  ser-scr uart-reg@ h# aa = and
+  r> ser-scr uart-reg!
+  if 0 else 3 then
+;
+
 headerless
 
 \ -------------------------------------------------------------------------

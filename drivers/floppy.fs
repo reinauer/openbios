@@ -676,6 +676,20 @@ external
   then
 ;
 
+: eject ( -- )
+  floppy-configure
+  fd-drive floppy-motor-off
+  false to fdc-in-sync?
+;
+
+: selftest ( -- fail-code )
+  floppy-configure
+  false to fdc-init?
+  floppy-hw-init 0= if 1 exit then
+  fd-status fdc-b@ status-ready and 0= if 2 exit then
+  0
+;
+
 : quiesce ( -- )
   fdc-init? if
     fd-drive floppy-motor-off

@@ -623,6 +623,15 @@ external
   then
 ;
 
+: selftest ( -- fail-code )
+  vblk-configure 0= if 1 exit then
+  v-cap-lo 0= v-cap-hi 0= and if 2 exit then
+  v-blk-size alloc-mem dup 0= if drop 3 exit then
+  dup 0 1 vblk-read-one
+  swap v-blk-size free-mem
+  if 0 else 4 then
+;
+
 : quiesce ( -- )
   v-configured? if
     0 v-common-cfg vpci-status + rb!

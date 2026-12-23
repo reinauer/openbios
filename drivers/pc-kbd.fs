@@ -475,6 +475,27 @@ external
 : remove-abort ( -- )
 ;
 
+: selftest ( -- fail-code )
+  kbd-configure
+  kbd-base 0= if 1 exit then
+  kbd-stat@ h# ff = if 2 exit then
+  d# 16 0 do
+    kbd-stat@ kbd-stat-obf and 0= if leave then
+    kbd-data@ drop
+  loop
+  kbd-wait-ibf
+  h# aa kbd-stat!
+  kbd-wait-ibf
+  0
+  d# 1000 0 do
+    kbd-stat@ kbd-stat-obf and if
+      drop kbd-data@ leave
+    then
+  loop
+  h# ae kbd-stat!
+  h# 55 = if 0 else 3 then
+;
+
 \ 8042 parent bus unit helpers
 : decode-unit ( str len -- unit )
   0 -rot bounds ?do

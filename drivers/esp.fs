@@ -57,6 +57,7 @@ h# 00000200 constant dma-enable
 
 h# 00       constant scsi-tur
 h# 12       constant scsi-inquiry
+h# 1b       constant scsi-start-stop
 h# 25       constant scsi-read-cap
 h# 28       constant scsi-read-10
 
@@ -586,6 +587,45 @@ overload
   rb-cnt
 ;
 
+: (sd-eject) ( id -- )
+  to probe-id
+  esp-buf 7 0 fill
+  h# 80 esp-buf c!
+  scsi-start-stop esp-buf 1+ c!
+  2 esp-buf 5 + c!                     \ LoEj=1, Start=0
+  7 0 probe-id esp-do-cmd drop
+;
+
+: show-children ( -- )
+  esp-buf 0= if exit then
+  7 0 do
+    i esp-inquiry if
+      ."   Target " i . ." Unit 0   "
+      esp-buf c@ h# 1f and case
+        scsi-type-disk of ." Disk     " endof
+        scsi-type-tape of ." Tape     " endof
+        scsi-type-rom  of ." CDROM    " endof
+        ." Device   " swap
+      endcase
+      esp-buf 8 + d# 28 bounds do
+        i c@ dup bl < over h# 7e > or if drop bl then emit
+      loop
+      cr
+    then
+  loop
+;
+
+: selftest ( -- fail-code )
+  esp-regs 0= dma-regs 0= esp-buf 0= or or if 1 exit then
+  esp-status esp-reg@ h# ff = if 2 exit then
+  0
+  7 0 do
+    i sd-present@ if
+      i esp-inquiry 0= if drop 3 leave then
+    then
+  loop
+;
+
 headerless
 
 \ -------------------------------------------------------------------------
@@ -641,6 +681,7 @@ headerless
   " : max-transfer "(22 20)(sd-max-transfer)"(22) $call-parent ;" evaluate
   " : read-blocks my-unit nip "(22 20)(sd-read-blocks)"(22) $call-parent ;" evaluate
   " : load "(22 20)(load-dev)"(22) $find if my-self swap execute else 2drop drop 0 then ;" evaluate
+  " : selftest my-unit nip "(22 20)(sd-probe-unit)"(22) $call-parent if 0 else 1 then ;" evaluate
   " : close close-deblocker ;" evaluate
   " : open my-unit nip "(22 20)(sd-probe-unit)"(22) $call-parent 0= if false exit then open-deblocker "(22 20)disk-label"(22) find-package if my-args rot interpose then true ;" evaluate
 ;
@@ -851,6 +892,9 @@ headerless
             i encode-int 0 encode-int encode+ " reg" property
             install-child-dma
             install-sd-methods
+            i sd-media@ scsi-type-rom = if
+              " : eject my-unit nip "(22 20)(sd-eject)"(22) $call-parent ;" evaluate
+            then
             finish-device
           then
           i i " sd" build-child-path add-sd-aliases

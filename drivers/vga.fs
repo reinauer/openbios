@@ -194,6 +194,16 @@ external
   openbios-video-height
 ;
 
+: selftest  ( -- fail-code )
+  fb-addr -1 = if 1 exit then
+  openbios-video-width 0<= openbios-video-height 0<= or if 2 exit then
+  fb-addr rb@ >r
+  h# a5 fb-addr rb!
+  fb-addr rb@
+  r> fb-addr rb!
+  h# a5 = if 0 else 3 then
+;
+
 \
 \ Cancel Bochs VBE mode
 \

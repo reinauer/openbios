@@ -874,47 +874,82 @@ headerless
   pop-sbus-context
 ;
 
-: sbus-probe-ss5 ( -- )
-  6 0 do
-    i sbus-probe-slot-rom
-    sbus-probe-fcode? 0= if
-      i case
-        3 of 3 sbus-probe-display-fallback endof
-        4 of 4 sbus-cs4231-init 4 apc-offset sbus-apc-init endof
-        5 of 5 h# 08000000 sbus-macio-init endof
+0 value sbus-probed-mask
+0 value sbus-pl-ok?
+
+: sbus-hex-digit ( ch -- n true | false )
+  dup h# 30 >= over h# 39 <= and if h# 30 - true exit then
+  dup h# 41 >= over h# 46 <= and if h# 37 - true exit then
+  dup h# 61 >= over h# 66 <= and if h# 57 - true exit then
+  drop false
+;
+
+: sbus-probe-slot ( slot -- )
+  dup 0< over sbus-slots >= or if drop exit then
+  1 over lshift
+  sbus-probed-mask over and if 2drop exit then
+  sbus-probed-mask or to sbus-probed-mask
+
+  dup sbus-probe-slot-rom
+  sbus-probe-fcode? 0= if
+    sbus-mach-id d# 66 = if
+      case
+        2 of 2 sbus-probe-display-fallback endof
+        h# f of
+          h# f ss600mp-esp ss600mp-espdma sbus-setup-esp
+          h# f ss600mp-le  ss600mp-ledma  sbus-setup-le
+          h# f apc-offset sbus-apc-init
+        endof
       endcase
+    else
+      sbus-mach-id d# 64 = sbus-mach-id d# 65 = or if
+        case
+          2 of 2 sbus-probe-display-fallback endof
+          h# f of h# f 0 sbus-macio-init h# f apc-offset sbus-apc-init endof
+        endcase
+      else
+        case
+          3 of 3 sbus-probe-display-fallback endof
+          4 of 4 sbus-cs4231-init 4 apc-offset sbus-apc-init endof
+          5 of 5 h# 08000000 sbus-macio-init endof
+        endcase
+      then
     then
-  loop
-;
-
-: sbus-probe-ss10 ( -- )
-  0 sbus-probe-slot-rom
-  1 sbus-probe-slot-rom
-  2 sbus-probe-slot-rom
-  sbus-probe-fcode? 0= if
-    2 sbus-probe-display-fallback
-  then
-  3 sbus-probe-slot-rom
-  h# f sbus-probe-slot-rom
-  sbus-probe-fcode? 0= if
-    h# f 0 sbus-macio-init
-    h# f apc-offset sbus-apc-init
+  else
+    drop
   then
 ;
 
-: sbus-probe-ss600mp ( -- )
-  0 sbus-probe-slot-rom
-  1 sbus-probe-slot-rom
-  2 sbus-probe-slot-rom
-  sbus-probe-fcode? 0= if
-    2 sbus-probe-display-fallback
+: sbus-probe-slots ( -- )
+  0 to sbus-probed-mask
+  false to sbus-pl-ok?
+  " sbus-probe-list" $find if
+    execute
+    dup 0> if
+      true to sbus-pl-ok?
+      bounds ?do
+        i c@ sbus-hex-digit if
+          sbus-probe-slot
+        then
+      loop
+    else
+      2drop
+    then
+  else
+    2drop
   then
-  3 sbus-probe-slot-rom
-  h# f sbus-probe-slot-rom
-  sbus-probe-fcode? 0= if
-    h# f ss600mp-esp ss600mp-espdma sbus-setup-esp
-    h# f ss600mp-le  ss600mp-ledma  sbus-setup-le
-    h# f apc-offset sbus-apc-init
+  sbus-pl-ok? 0= if
+    0 sbus-probe-slot
+    1 sbus-probe-slot
+    2 sbus-probe-slot
+    3 sbus-probe-slot
+  then
+  \ Probe built-in motherboard slots if not already covered by sbus-probe-list
+  sbus-mach-id d# 64 >= if
+    h# f sbus-probe-slot
+  else
+    4 sbus-probe-slot
+    5 sbus-probe-slot
   then
 ;
 
@@ -939,12 +974,7 @@ headerless
   sbus-init-controller
   sbus-install-compat-words
 
-  sbus-mach-id case
-    d# 66 of sbus-probe-ss600mp endof
-    d# 64 of sbus-probe-ss10 endof
-    d# 65 of sbus-probe-ss10 endof
-    sbus-probe-ss5
-  endcase
+  sbus-probe-slots
   sbus-init-saved-pkg set-active-pkg
 ;
 

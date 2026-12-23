@@ -851,6 +851,34 @@ false value pio-write?
   r> to cur-drv
 ;
 
+: (ide-eject) ( drv -- )
+  cur-drv >r to cur-drv
+  drv-present? drv-type type-atapi = and if
+    d# 12 alloc-mem >r
+    r@ d# 12 0 fill
+    atapi-start-stop r@ c!
+    2 r@ 4 + c!                        \ LoEj=1, Start=0
+    r@ 0 0 false ide-atapi-packet drop
+    r> d# 12 free-mem
+  then
+  r> to cur-drv
+;
+
+: (ide-selftest) ( drv -- fail-code )
+  cur-drv >r to cur-drv
+  drv-present? if
+    drv-bs alloc-mem ?dup if
+      dup 0 1 (ide-rd-blks-cur) 1 = if 0 else 3 then
+      swap drv-bs free-mem
+    else
+      2
+    then
+  else
+    1
+  then
+  r> to cur-drv
+;
+
 : (ide-read) ( addr len deblk-ih -- actual )
   ?dup if " read" rot $call-method else 2drop -1 then
 ;
@@ -900,6 +928,10 @@ false value pio-write?
   " : tell deblk-ih (ide-tell) ;" ide-eval
   " : load "(22 20)(load-dev)"(22) $find if my-self swap execute else 2drop drop 0 then ;" ide-eval
   " : quiesce ide-drv (ide-quiesce) ;" ide-eval
+  " : selftest ide-drv (ide-selftest) ;" ide-eval
+  drv-type type-atapi = if
+    " : eject ide-drv (ide-eject) ;" ide-eval
+  then
 ;
 
 \ -------------------------------------------------------------------------
@@ -1152,6 +1184,8 @@ false value pio-write?
     " (ide-wr-blks)"   ['] (ide-wr-blks)   3 pick execute
     " (ide-open)"      ['] (ide-open)      3 pick execute
     " (ide-quiesce)"   ['] (ide-quiesce)   3 pick execute
+    " (ide-eject)"     ['] (ide-eject)     3 pick execute
+    " (ide-selftest)"  ['] (ide-selftest)  3 pick execute
     " (ide-read)"      ['] (ide-read)      3 pick execute
     " (ide-write)"     ['] (ide-write)     3 pick execute
     " (ide-seek)"      ['] (ide-seek)      3 pick execute
