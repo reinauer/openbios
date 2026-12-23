@@ -196,11 +196,11 @@ forth_flush_icache_range(void)
 	(void)addr;
 	(void)len;
 	__asm__ __volatile__("fence.i" ::: "memory");
-#elif defined(__aarch64__)
+#elif defined(__aarch64__) && !defined(CONFIG_HOST_UNIX)
 	(void)addr;
 	(void)len;
 	__asm__ __volatile__("dsb sy\n\tic iallu\n\tdsb sy\n\tisb" ::: "memory");
-#elif defined(__arm__)
+#elif defined(__arm__) && !defined(CONFIG_HOST_UNIX)
 	(void)addr;
 	(void)len;
 	__asm__ __volatile__("dsb\n\tmcr p15, 0, %0, c7, c5, 0\n\tdsb\n\tisb"

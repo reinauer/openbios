@@ -4,16 +4,15 @@ libopenbios-y := \
 	bindings.o \
 	client.o \
 	console.o \
-	elf_info.o \
 	fcode_modules.o \
 	init.o \
 	ipchecksum.o
 
 libopenbios-$(CONFIG_DRIVER_FW_CFG) += fw_cfg.o
-libopenbios-$(CONFIG_COREBOOT)      += coreboot_info.o
 libopenbios-$(CONFIG_OFMEM)         += ofmem_common.o
 ifeq ($(CONFIG_HOST_UNIX),)
-libopenbios-y                       += heap.o
+libopenbios-y                       += elf_info.o heap.o
+libopenbios-$(CONFIG_COREBOOT)      += coreboot_info.o
 endif
 
 LIBOPENBIOS_OBJS := $(addprefix $(ODIR)/target/libopenbios/,$(libopenbios-y))

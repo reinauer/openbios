@@ -711,7 +711,7 @@ int main(int argc, char *argv[])
 			if (optind + 1 != argc)
 				printk("Warning: only first dictionary used.\n");
 
-			printk("dictionary loaded (%d bytes).\n", dicthead);
+			printk("dictionary loaded (" FMT_cell " bytes).\n", dicthead);
 			printk("Initializing memory...");
 		}
 		init_memory();
