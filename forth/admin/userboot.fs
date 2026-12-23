@@ -57,6 +57,6 @@ create (boot-cmd-buf) d# 256 allot
   (find-bootdevice)	\ Setup bootargs
   $load			\ load program
   r> 0= if
-    go
+    ?go
   then
 ;

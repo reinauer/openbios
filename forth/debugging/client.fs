@@ -276,13 +276,18 @@ variable loader-list
 ;
 
 : $load ( devstr len )
+  0 state-valid !
+  dup 0= if
+    2drop
+    exit
+  then
   open-dev ( ihandle )
   dup 0= if
     drop
+    ." Can't open boot device" cr
     exit
   then
   dup >r
-  0 state-valid !
   0 load-state >ls.file-size !
   -1 load-state >ls.file-type !
   " load-base" evaluate swap ( load-base ihandle )
