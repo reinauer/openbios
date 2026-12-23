@@ -428,8 +428,8 @@ d# 13 cells constant intrq-struct-sz
         dq-td 8 + buf-le-l@ to dq-next
         0 dq-td 8 + buf-le-l!
         \ Push onto temporary reverse list using SW cell at td+20
-        dq-rev dq-td d# 20 + !
-        dq-q   dq-td d# 24 + !
+        dq-rev dq-td d# 24 + !
+        dq-q   dq-td d# 32 + !
         dq-td  to dq-rev
         dq-next to dq-phys
       else
@@ -442,11 +442,11 @@ d# 13 cells constant intrq-struct-sz
   \ Drain reversed list into each queue's FIFO in chronological order
   begin dq-rev 0<> while
     dq-rev to dq-td
-    dq-td d# 20 + @ to dq-rev
-    dq-td d# 24 + @ to dq-q
-    0 dq-td d# 20 + !
+    dq-td d# 24 + @ to dq-rev
+    dq-td d# 32 + @ to dq-q
+    0 dq-td d# 24 + !
     dq-q q-ready-tail @ ?dup if
-      dq-td swap d# 20 + !
+      dq-td swap d# 24 + !
       dq-td dq-q q-ready-tail !
     else
       dq-td dq-q q-ready-head !
@@ -661,7 +661,7 @@ d# 13 cells constant intrq-struct-sz
 
 : fill-intr-td ( td-virt data-virt data-phys reqsize q-dir -- )
   to ft-dir to ft-rsz to ft-dp to ft-dv
-  dup d# 32 0 fill
+  dup d# 40 0 fill
   ft-dv over d# 16 + !
   td-qtype-intr
   ft-dir if td-pid-in else td-pid-out then or
@@ -802,7 +802,7 @@ d# 13 cells constant intrq-struct-sz
   to pq-td
 
   \ Unlink from ready FIFO
-  pq-td d# 20 + @ dup pq-q q-ready-head !
+  pq-td d# 24 + @ dup pq-q q-ready-head !
   0= if 0 pq-q q-ready-tail ! then
 
   \ Copy payload to bounce buffer before requeueing TD
@@ -817,7 +817,7 @@ d# 13 cells constant intrq-struct-sz
   pq-dv pq-q q-dma-virt @ - pq-q q-dma-phys @ +     ( data-phys )
   pq-dum-v pq-dv rot pq-q q-reqsize @ true fill-intr-td
 
-  pq-td d# 32 0 fill
+  pq-td d# 40 0 fill
   pq-td pq-q q-dma-virt @ - pq-q q-dma-phys @ +     ( new-dummy-p )
   dup pq-dum-v 8 + buf-le-l!
   pq-q q-dma-virt @ 4 + buf-le-l!
