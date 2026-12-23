@@ -23,11 +23,11 @@
 
 #define debug printk
 
-#ifdef CONFIG_PPC_64BITSUPPORT
+#if defined(CONFIG_PPC_64BITSUPPORT) || defined(CONFIG_PPC64)
   #ifdef __powerpc64__
     #define ULONG_SIZE 8
     #define STACKFRAME_MINSIZE 48
-    #define STKOFF STACKFRAME_MINSIZE
+    #define STKOFF 16
     #define SAVE_SPACE 320
   #else
     #define ULONG_SIZE 4

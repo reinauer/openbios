@@ -12,5 +12,5 @@ include config.fs
 ;
 
 :noname
-  ['] (arm64-get-msecs) to get-msecs
+  ['] (arm64-get-msecs) to (get-msecs)
 ; POST-initializer

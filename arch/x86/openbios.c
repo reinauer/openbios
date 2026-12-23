@@ -12,7 +12,6 @@
 #include "libopenbios/console.h"
 #include "libopenbios/heap.h"
 #include "asm/types.h"
-#include "dict.h"
 #include "kernel/kernel.h"
 #include "kernel/stack.h"
 #include "drivers/drivers.h"
@@ -41,10 +40,40 @@ static const pci_arch_t default_pci_host = {
 
 static void init_memory(void)
 {
-	/* Add the 576K low-RAM region (0x10000..0x9ffff) to the unified
-	 * C/Forth firmware heap and bind Forth alloc-mem/free-mem. */
-	heap_add_region((void *)0x10000, 0x90000);
-	heap_bind_forth();
+	/* Carve an 8 MiB firmware heap right below relocated OpenBIOS if RAM allows,
+	 * plus the low-RAM region for small allocations. */
+	unsigned long prog_phys = virt_to_phys(&_start);
+	unsigned long heap_size = 8 * 1024 * 1024;
+	int added = 0;
+
+	for (int i = 0; i < sys_info.n_memranges; i++) {
+		unsigned long long base = sys_info.memrange[i].base;
+		unsigned long long end = base + sys_info.memrange[i].size;
+		if (base >= (1ULL << 32))
+			continue;
+		if (end > (1ULL << 32))
+			end = (1ULL << 32);
+		if (prog_phys > base + heap_size && prog_phys <= end) {
+			/* Avoid crossing 32-bit virtual address 0x00000000 wrap-around
+			 * when subtracting virt_offset in phys_to_virt(). */
+			unsigned long hp = (prog_phys - heap_size) & ~0xfffUL;
+			unsigned long v = (unsigned long)phys_to_virt(hp);
+			if (v + heap_size < v) {
+				unsigned long wrap_phys = (0UL - 0x100000UL + virt_offset) & ~0xfffUL;
+				if (wrap_phys >= heap_size)
+					hp = (wrap_phys - heap_size) & ~0xfffUL;
+			}
+			v = (unsigned long)phys_to_virt(hp);
+			if (hp >= base && hp >= 0x400000UL && hp + heap_size <= prog_phys &&
+			    v + heap_size > v) {
+				heap_add_region((void *)v, heap_size);
+				added = 1;
+				break;
+			}
+		}
+	}
+	if (!added)
+		heap_add_region((void *)0x10000, 0x90000);
 }
 
 extern void x86_arch_peek(void);
@@ -121,17 +150,9 @@ int openbios(void)
 
         collect_sys_info(&sys_info);
 
-        dict = (unsigned char *)sys_info.dict_start;
-        dicthead = (cell)sys_info.dict_end;
-        last = sys_info.dict_last;
-        dictlimit = sys_info.dict_limit;
-
-	forth_init();
-
 	relocate(&sys_info);
 
 #ifdef CONFIG_DEBUG_BOOT
-	printk("forth started.\n");
 	printk("initializing memory...");
 #endif
 
@@ -141,17 +162,30 @@ int openbios(void)
 	printk("done\n");
 #endif
 
-	PUSH_xt( bind_noname_func(arch_init) );
-	fword("PREPOST-initializer");
-
-	PC = (ucell)findword("initialize-of");
-
+	{
+		const char *dict_ptr = (const char *)sys_info.dict_start;
+		ucell dict_len = (ucell)((uintptr_t)sys_info.dict_end -
+					 (uintptr_t)sys_info.dict_start);
+		if (sys_info.boot_type == 0x2BADB002)
+			dict_ptr = (const char *)phys_to_virt((unsigned long)sys_info.dict_start);
+		PC = load_dictionary(dict_ptr, dict_len);
+	}
 	if (!PC) {
 		printk("panic: no dictionary entry point.\n");
 		return -1;
 	}
+
+	forth_init();
+	heap_bind_forth();
+
+#ifdef CONFIG_DEBUG_BOOT
+	printk("forth started.\n");
+#endif
+
+	PUSH_xt( bind_noname_func(arch_init) );
+	fword("PREPOST-initializer");
+
 #ifdef CONFIG_DEBUG_DICTIONARY
-	printk("done (%d bytes).\n", dicthead);
 	printk("Jumping to dictionary...\n");
 #endif
 

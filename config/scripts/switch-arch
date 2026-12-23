@@ -299,7 +299,7 @@ for ARCH in $arch_list; do
             AS_FLAGS=
         else
             select_prefix aarch64 arm64
-            CFLAGS="-mgeneral-regs-only -fno-builtin -fno-stack-protector -fno-pic"
+            CFLAGS="-mgeneral-regs-only -mstrict-align -fno-builtin -fno-stack-protector -fno-pic"
             AS_FLAGS=
         fi
         ;;

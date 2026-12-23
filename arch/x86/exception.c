@@ -2,15 +2,7 @@
 #include "libopenbios/bindings.h"
 #include "kernel/stack.h"
 #include "asm/types.h"
-
-
-
-/* program counter */
-extern ucell            PC;
-
-extern unsigned char    *dict;
-extern cell             dicthead;
-extern ucell            *last;
+#include "../../kernel/vtf_image.h"
 
 
 
@@ -130,8 +122,7 @@ void x86_exception(struct eregs *info)
 		(unsigned long)info->edi, (unsigned long)info->esi,
 		(unsigned long)info->ebp, (unsigned long)info->esp);
 
-        printk("\ndict=0x%x here=0x%x(dict+0x%x) pc=0x%x(dict+0x%x)\n",
-               (ucell)dict, (ucell)dict + dicthead, dicthead, PC, PC - (ucell) dict);
+	vtf_dump_state(0, (uintptr_t)info->eip, 0);
         printk("dstackcnt=%d rstackcnt=%d\n",
                dstackcnt, rstackcnt);
 

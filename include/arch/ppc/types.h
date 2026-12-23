@@ -49,7 +49,28 @@ typedef uint32_t phys_addr_t;
 #endif
 
 /* cell based types */
+#if defined(__powerpc64__)
+typedef int64_t		cell;
+typedef uint64_t	ucell;
+#ifdef NEED_FAKE_INT128_T
+typedef struct {
+    uint64_t hi;
+    uint64_t lo;
+} blob_128_t;
+typedef blob_128_t	dcell;
+typedef blob_128_t	ducell;
+#else
+typedef __int128_t	dcell;
+typedef __uint128_t	ducell;
+#endif
 
+#define FMT_cell    "%" PRId64
+#define FMT_ucell   "%" PRIu64
+#define FMT_ucellx  "%016" PRIx64
+#define FMT_ucellX  "%016" PRIX64
+
+#define BITS		64
+#else
 typedef int32_t		cell;
 typedef uint32_t	ucell;
 typedef int64_t		dcell;
@@ -59,6 +80,9 @@ typedef uint64_t	ducell;
 #define FMT_ucell   "%" PRIu32
 #define FMT_ucellx  "%08" PRIx32
 #define FMT_ucellX  "%08" PRIX32
+
+#define BITS		32
+#endif
 
 typedef int32_t         prom_arg_t;
 typedef uint32_t        prom_uarg_t;
@@ -76,8 +100,6 @@ typedef uint32_t        prom_uarg_t;
 
 #define bitspercell	(sizeof(cell)<<3)
 #define bitsperdcell	(sizeof(dcell)<<3)
-
-#define BITS		32
 
 #define PAGE_SHIFT	12
 

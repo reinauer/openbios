@@ -51,8 +51,8 @@ TARGET_EXECUTABLES += $(ODIR)/openbios-plain.elf
 endif
 
 ifeq ($(CONFIG_IMAGE_ELF_EMBEDDED),y)
-$(ODIR)/target/include/static-dict.h: $(ODIR)/openbios-x86.dict $(ODIR)/forthstrap
-	$(call quiet-command,$(ODIR)/forthstrap -x -D $@ -d $< </dev/null,"  GEN   $(TARGET_DIR)$@")
+$(ODIR)/target/include/static-dict.h: $(ODIR)/openbios-x86.dict $(GEN_FORTH_BUNDLE)
+	$(call quiet-command,$(GEN_FORTH_BUNDLE) --bin-to-c openbios_dict_data --compress -o $@ $<,"  GEN   $(TARGET_DIR)$@")
 
 $(ODIR)/target/lib/builtin_dict.o: $(ODIR)/target/include/static-dict.h
 

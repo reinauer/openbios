@@ -3,11 +3,11 @@
 #include "asm/processor.h"
 
 
-#ifdef CONFIG_PPC_64BITSUPPORT
+#if defined(CONFIG_PPC_64BITSUPPORT) || defined(CONFIG_PPC64)
   #ifdef __powerpc64__
     #define ULONG_SIZE 8
     #define STACKFRAME_MINSIZE 48
-    #define STKOFF STACKFRAME_MINSIZE
+    #define STKOFF 16
     #define SAVE_SPACE 320
   #else
     #define ULONG_SIZE 4
@@ -152,7 +152,11 @@ __set_context:
 	PPC_LL  r1,  STKOFF(r4)
 	PPC_LL  r4,  (STKOFF + 9 * ULONG_SIZE)(r4)
 	
+#ifdef CONFIG_PPC64
+	LOAD_REG_IMMEDIATE(r0, MSR_SF | MSR_FP | MSR_ME | MSR_DR | MSR_IR)
+#else
 	LOAD_REG_IMMEDIATE(r0, MSR_FP | MSR_ME | MSR_DR | MSR_IR)
+#endif
 	MTMSRD(r0)
 	
 	blrl

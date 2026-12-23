@@ -13,7 +13,7 @@
 #include "context.h"
 #include "libopenbios/initprogram.h"
 #include "drivers/drivers.h"
-#include "dict.h"
+#include "kernel/kernel.h"
 #include "libopenbios/sys_info.h"
 #include "openbios.h"
 #include "drivers/pci.h"
@@ -33,7 +33,7 @@
 #define APB_SPECIAL_BASE     0x1fe00000000ULL
 #define APB_MEM_BASE         0x1ff00000000ULL
 
-#define MEMORY_SIZE     (512*1024)      /* 512K ram for hosted system */
+#define MEMORY_SIZE     (8*1024*1024)   /* 8M ram for hosted system */
 
 // XXX
 #define NVRAM_BASE       0x2000
@@ -801,20 +801,20 @@ static void init_memory(void)
     phys_addr_t phys;
     ucell virt;
 
-    /* Claim a 512K locked-TTE reserved slab from OFMEM for the unified C/Forth heap */
-    phys = ofmem_claim_phys(-1, MEMORY_SIZE, PAGE_SIZE_512K);
+    /* Claim a 4M-aligned locked-TTE reserved slab from OFMEM for the unified C/Forth heap */
+    phys = ofmem_claim_phys(-1, MEMORY_SIZE, PAGE_SIZE_4M);
     if (!phys)
         printk("panic: not enough physical memory on host system.\n");
 
-    virt = ofmem_claim_virt(-1, MEMORY_SIZE, PAGE_SIZE_512K);
+    virt = ofmem_claim_virt(-1, MEMORY_SIZE, PAGE_SIZE_4M);
     if (!virt)
         printk("panic: not enough virtual memory on host system.\n");
 
-    ofmem_map(phys, virt, MEMORY_SIZE, ofmem_arch_default_translation_mode(phys) | SPITFIRE_TTE_LOCKED);
+    ofmem_map(phys, virt, MEMORY_SIZE,
+              ofmem_arch_default_translation_mode(phys) | SPITFIRE_TTE_LOCKED);
 
     sparc64_register_heap_slab(virt, phys, MEMORY_SIZE);
     heap_add_region(cell2pointer(virt), MEMORY_SIZE);
-    heap_bind_forth();
 }
 
 /* ( size -- virt ) */
@@ -1019,15 +1019,7 @@ int openbios(void)
 
         collect_sys_info(&sys_info);
 
-        dict = (unsigned char *)sys_info.dict_start;
-        dicthead = (cell)sys_info.dict_end;
-        last = sys_info.dict_last;
-        dictlimit = sys_info.dict_limit;
-
-	forth_init();
-
 #ifdef CONFIG_DEBUG_BOOT
-	printk("forth started.\n");
 	printk("initializing memory...");
 #endif
 
@@ -1037,22 +1029,29 @@ int openbios(void)
 	printk("done\n");
 #endif
 
-	PUSH_xt( bind_noname_func(arch_init) );
-	fword("PREPOST-initializer");
-
-	PC = (ucell)findword("initialize-of");
-
+	PC = load_dictionary((const char *)sys_info.dict_start,
+			     (ucell)((uintptr_t)sys_info.dict_end -
+				     (uintptr_t)sys_info.dict_start));
 	if (!PC) {
 		printk("panic: no dictionary entry point.\n");
 		return -1;
 	}
+
+	forth_init();
+	heap_bind_forth();
+
+#ifdef CONFIG_DEBUG_BOOT
+	printk("forth started.\n");
+#endif
+
+	PUSH_xt( bind_noname_func(arch_init) );
+	fword("PREPOST-initializer");
+
 #ifdef CONFIG_DEBUG_DICTIONARY
-	printk("done (%d bytes).\n", dicthead);
 	printk("Jumping to dictionary...\n");
 #endif
 
 	enterforth((xt_t)PC);
         printk("falling off...\n");
-        free(dict);
 	return 0;
 }

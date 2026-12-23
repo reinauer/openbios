@@ -24,6 +24,10 @@ _start:
 	/* Set up firmware stack (16-byte aligned) */
 	la	sp, _stack_top
 
+	/* Install minimal M-mode trap handler for crash diagnostics */
+	la	t0, riscv64_trap_entry
+	csrw	mtvec, t0
+
 	/* Zero .bss */
 	la	t0, _bss
 	la	t1, _ebss
@@ -43,6 +47,15 @@ _start:
 
 .Lpark:
 	wfi
+	j	.Lpark
+
+	.align 4
+riscv64_trap_entry:
+	csrr	a0, mcause
+	csrr	a1, mepc
+	csrr	a2, mtval
+	mv	a3, ra
+	call	riscv64_trap_handler
 	j	.Lpark
 
 	.section .bss

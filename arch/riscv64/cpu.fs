@@ -12,5 +12,5 @@ include config.fs
 ;
 
 :noname
-  ['] (riscv-get-msecs) to get-msecs
+  ['] (riscv-get-msecs) to (get-msecs)
 ; POST-initializer

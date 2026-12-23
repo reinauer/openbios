@@ -22,6 +22,10 @@
 #include <time.h>
 #include <sys/time.h>
 #include <sys/select.h>
+#ifdef __APPLE__
+#define _DARWIN_C_SOURCE
+#include <sys/ucontext.h>
+#endif
 
 #ifdef __GLIBC__
 #define _GNU_SOURCE
@@ -32,7 +36,6 @@
 #include "mconfig.h"
 #include "config.h"
 #include "kernel/kernel.h"
-#include "dict.h"
 #include "kernel/stack.h"
 #include "arch/unix/plugins.h"
 #include "libopenbios/bindings.h"
@@ -44,7 +47,6 @@
 #include "libopenbios/ofmem.h"
 
 #define MEMORY_SIZE	(4*1024*1024)	/* 4M ram for hosted system */
-#define DICTIONARY_SIZE	(1024*1024)	/* 1M for the dictionary   */
 
 #if defined(_FILE_OFFSET_BITS) && (_FILE_OFFSET_BITS==64)
 #define lseek lseek64
@@ -365,12 +367,13 @@ static void exit_terminal(void)
  *  segmentation fault handler. linux specific?
  */
 
+extern void vtf_dump_state(uintptr_t fault_addr, uintptr_t pc, uintptr_t lr);
+
 static void
 segv_handler(int signo __attribute__ ((unused)),
-	     siginfo_t * si, void *context __attribute__ ((unused)))
+	     siginfo_t * si, void *context)
 {
 	static int count = 0;
-	ucell addr = 0xdeadbeef;
 
 	if (unix_peek_active) {
 		unix_peek_active = 0;
@@ -384,26 +387,24 @@ segv_handler(int signo __attribute__ ((unused)),
 
 	count++;
 
-	if (PC >= (ucell) dict && PC <= (ucell) dict + dicthead)
-		addr = *(ucell *) PC;
-
 	printk("panic: segmentation violation at " FMT_ucellx "\n", (ucell)(uintptr_t)si->si_addr);
-	printk("dict=0x" FMT_ucellx " here=0x" FMT_ucellx "(dict+0x" FMT_ucellx
-	       ") pc=0x" FMT_ucellx "(dict+0x" FMT_ucellx ")\n",
-	       (ucell)(uintptr_t)dict, (ucell)(uintptr_t)dict + dicthead,
-	       (ucell)dicthead, PC, PC - (ucell)(uintptr_t)dict);
-	printk("dstackcnt=%d rstackcnt=%d instruction=" FMT_ucellx "\n",
-	       dstackcnt, rstackcnt, addr);
+#if defined(__APPLE__) && defined(__aarch64__)
+	if (context) {
+		ucontext_t *uc = (ucontext_t *)context;
+		vtf_dump_state((uintptr_t)si->si_addr,
+			       (uintptr_t)uc->uc_mcontext->__ss.__pc,
+			       (uintptr_t)uc->uc_mcontext->__ss.__lr);
+	}
+#else
+	(void)context;
+#endif
+	printk("dstackcnt=%d rstackcnt=%d\n", dstackcnt, rstackcnt);
 
 #ifdef CONFIG_DEBUG_DSTACK
 	printdstack();
 #endif
 #ifdef CONFIG_DEBUG_RSTACK
 	printrstack();
-#endif
-#if 0
-	printk("Writing dictionary core file\n");
-	write_dictionary("forth.dict.core");
 #endif
 
       out:
@@ -696,10 +697,12 @@ read_from_disk( int channel, int unit, int blk, unsigned long mphys, int size )
 
 #define USAGE   "usage: %s [options] [dictionary file|source file]\n\n"
 
+static xt_t entry_xt = 0;
+
 static void run_forth_entry(void *arg)
 {
 	(void)arg;
-	enterforth((xt_t)PC);
+	enterforth(entry_xt);
 }
 
 int main(int argc, char *argv[])
@@ -789,14 +792,6 @@ int main(int argc, char *argv[])
 	/* Initialise console */
 	init_console(unix_console_ops);
 
-	if ((dict = (unsigned char *) malloc(DICTIONARY_SIZE)) == NULL) {
-		printk("panic: not enough memory.\n");
-		return 1;
-	}
-
-	dictlimit = DICTIONARY_SIZE;
-	memset(dict, 0, DICTIONARY_SIZE);
-
 	if (!segfault) {
 		if (verbose)
 			printk("Installing SIGSEGV handler...");
@@ -825,19 +820,18 @@ int main(int argc, char *argv[])
         if (verbose)
             printk("done.\n");
 
-	read_dictionary(argv[optind]);
+	entry_xt = (xt_t)read_dictionary(argv[optind]);
 	forth_init();
 
-	PUSH_xt( bind_noname_func(arch_init) );
-	fword("PREPOST-initializer");
+	if (entry_xt) {
+		PUSH_xt( bind_noname_func(arch_init) );
+		fword("PREPOST-initializer");
 
-	PC = (cell)findword("initialize-of");
-	if (PC) {
 		if (verbose) {
 			if (optind + 1 != argc)
 				printk("Warning: only first dictionary used.\n");
 
-			printk("dictionary loaded (" FMT_cell " bytes).\n", dicthead);
+			printk("dictionary loaded.\n");
 			printk("Initializing memory...");
 		}
 		init_memory();
@@ -854,10 +848,6 @@ int main(int argc, char *argv[])
 		else
 #endif
 			run_forth_entry(NULL);
-#if 0
-		if (dictname != NULL)
-			write_dictionary(dictname);
-#endif
 
 		free(memory);
 
@@ -869,7 +859,6 @@ int main(int argc, char *argv[])
 	if (diskemu!=-1)
 		close(diskemu);
 
-	free(dict);
 	return 0;
 }
 

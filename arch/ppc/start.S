@@ -495,13 +495,22 @@ real_entry:
 	LOAD_REG_IMMEDIATE(r4, __context)
 	PPC_LL  r4, 0(r4)
 	PPC_STL r1, (2 * ULONG_SIZE)(r4)
+#ifdef __powerpc64__
+	/* On ELFv1 PPC64, main_ctx.pc holds the OPD pointer for start_main;
+	 * resolve its code entry address and TOC pointer before switching. */
+	ld      r5, (3 * ULONG_SIZE)(r4)
+	ld      r6, 0(r5)
+	std     r6, (3 * ULONG_SIZE)(r4)
+	ld      r6, 8(r5)
+	std     r6, (6 * ULONG_SIZE)(r4)
+#endif
 
 	bl	BRANCH_LABEL(__switch_context_nosave)
 1:	nop
 	b	1b
 
         .data
-_GLOBAL(saved_stack):
+GLOBL(saved_stack):
         DATA_LONG(0)
         
         .previous

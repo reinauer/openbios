@@ -66,7 +66,7 @@ volatile int ppc_peek_fault = 0;
 #define HASH_BITS		15
 #endif
 #define HASH_SIZE		(2 << HASH_BITS)
-#define OFMEM_SIZE		(1 * 1024 * 1024 + 512 * 1024)
+#define OFMEM_SIZE		(8 * 1024 * 1024)
 
 #define	SEGR_USER		BIT(2)
 #define SEGR_BASE		0x0400

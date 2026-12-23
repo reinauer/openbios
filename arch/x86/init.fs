@@ -24,6 +24,8 @@ new-device
   : decode-unit parse-hex ;
 finish-device
 
+device-end
+
 : make-openable ( path )
   find-dev if
     begin ?dup while
@@ -45,8 +47,18 @@ finish-device
   device-end
 ;
 
-\ Probe PCI, ISA timer, IDE, and floppy device-tree nodes in Forth
+\ Probe ISA timer, PCI, serial, IDE, and floppy device-tree nodes in Forth
 : x86-probe-devices ( -- )
+[IFDEF] CONFIG_DRIVER_IDE
+  \ Initialize 8254 PIT system clock before PCI/IDE probing uses ms
+  " /" find-device
+  new-device
+    h# 40 encode-int " io-base" property
+    1 encode-int " system-clock?" property
+    " timer" eval-fcode-module
+  finish-device
+[THEN]
+
 [IFDEF] CONFIG_DRIVER_PCI
   " /" find-device
   " /" open-dev to my-self
@@ -58,6 +70,29 @@ finish-device
   0 to my-self
 [THEN]
 
+[IFDEF] CONFIG_DRIVER_PC_SERIAL
+  " ttya" find-dev if
+    drop
+  else
+    " /pci/isa" find-dev if
+      active-package!
+    else
+      " /" find-device
+    then
+    new-device
+      " serial" device-name
+      " serial" device-type
+      h# 3f8 encode-int 8 encode-int encode+ " reg" property
+      h# 3f8 encode-int " address" property
+      0 encode-int " mmio?" property
+      " pc-serial" eval-fcode-module
+      active-package get-package-path
+    finish-device
+    " /aliases" find-device
+    encode-string " ttya" property
+  then
+[THEN]
+
 [IFDEF] CONFIG_DRIVER_IDE
   " /pci/isa" find-dev if
     active-package!
@@ -65,11 +100,6 @@ finish-device
     " /" find-device
   then
   active-package >r
-  new-device
-    h# 40 encode-int " io-base" property
-    1 encode-int " system-clock?" property
-    " timer" eval-fcode-module
-  finish-device
   " (ide-probe-bus)" $find if
     drop
   else
@@ -122,14 +152,27 @@ finish-device
   " stdin" " /builtin/console" preopen
 ; SYSTEM-initializer
 
-\ use the tty interface if available
+\ use ttya (FCode pc-serial) if available, else fall back to /builtin/console
 :noname
-  " /builtin/console" find-dev if drop
-    " /builtin/console" " input-device" $setenv
-    " /builtin/console" " output-device" $setenv
+  " ttya" find-dev if drop
+    " ttya" " input-device" $setenv
+    " ttya" " output-device" $setenv
+  else
+    " /builtin/console" find-dev if drop
+      " /builtin/console" " input-device" $setenv
+      " /builtin/console" " output-device" $setenv
+    then
   then
 ; SYSTEM-initializer
 
 :noname
+  " ttya" output
+; CONSOLE-OUT-initializer
+
+:noname
   " keyboard" input
+; CONSOLE-IN-initializer
+
+:noname
+  " ttya" input
 ; CONSOLE-IN-initializer

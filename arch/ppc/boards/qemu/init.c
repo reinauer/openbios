@@ -809,7 +809,7 @@ static void kvm_of_init(void)
 static void adler32(void)
 {
     uint32_t len = (uint32_t)POP();
-    char *buf = (char *)POP();
+    char *buf = (char *)cell2pointer(POP());
     uint32_t adler = (uint32_t)POP();
 
     if (buf == NULL) {

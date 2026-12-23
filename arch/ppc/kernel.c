@@ -5,7 +5,7 @@
  *	<kernel.c>
  *
  *   Copyright (C) 2003, 2004 Samuel Rydh (samuel@ibrium.se)
- *   Copyright (C) 2003, 2004 Stefan Reinauer
+ *   Copyright (C) 2003-2026 Stefan Reinauer
  *
  *   Based upon unix.c (from OpenBIOS):
  *
@@ -18,27 +18,14 @@
  */
 
 #include "config.h"
-#include "dict.h"
 #include "libopenbios/bindings.h"
 #include "libopenbios/heap.h"
 #include "kernel/stack.h"
 #include "kernel/kernel.h"
 #include "libc/string.h"
 #include "kernel.h"
-
-/* 688K for the dictionary  */
-#define DICTIONARY_SIZE (688 * 1024 / sizeof(ucell))
-#ifdef __powerpc64__
-#define DICTIONARY_BASE 0xfff08000 /* this must match the value in ldscript! */
-#define DICTIONARY_SECTION __attribute__((section(".data.dict")))
-#else
-#define DICTIONARY_BASE ((ucell)((char *)&forth_dictionary))
-#define DICTIONARY_SECTION
-#endif
-
-static ucell forth_dictionary[DICTIONARY_SIZE] DICTIONARY_SECTION = {
+#include "../../kernel/vtf_image.h"
 #include "qemu-dict.h"
-};
 
 /************************************************************************/
 /*	F U N C T I O N S						*/
@@ -47,17 +34,9 @@ static ucell forth_dictionary[DICTIONARY_SIZE] DICTIONARY_SECTION = {
 int
 forth_segv_handler( char *segv_addr )
 {
-	ucell addr = 0xdeadbeef;
-
-	if( PC >= pointer2cell(dict) && PC <= pointer2cell(dict) + dicthead )
-		addr = *(ucell *)cell2pointer(PC);
-
 	printk("panic: segmentation violation at 0x%p\n", segv_addr);
-	printk("dict=0x%p here=0x%p(dict+0x%x) pc=0x%x(dict+0x%x)\n",
-	       dict, (char*)dict + dicthead, dicthead,
-	       PC, PC - pointer2cell(dict));
-	printk("dstackcnt=%d rstackcnt=%d instruction=%x\n",
-	       dstackcnt, rstackcnt, addr);
+	vtf_dump_state((uintptr_t)segv_addr, (uintptr_t)PC, 0);
+	printk("dstackcnt=%d rstackcnt=%d\n", dstackcnt, rstackcnt);
 
 #ifdef DEBUG_DSTACK
 	printdstack();
@@ -68,10 +47,6 @@ forth_segv_handler( char *segv_addr )
 	return -1;
 }
 
-/*
- * allocate memory and prepare engine for memory management.
- */
-
 static void
 init_memory( void )
 {
@@ -81,21 +56,19 @@ init_memory( void )
 int
 initialize_forth( void )
 {
-        dict = (unsigned char *)forth_dictionary;
-        dicthead = (ucell)FORTH_DICTIONARY_END;
-        last = (ucell *)((unsigned char *)forth_dictionary +
-                         FORTH_DICTIONARY_LAST);
-        dictlimit = sizeof(forth_dictionary);
+	PC = load_dictionary((const char *)openbios_dict_data,
+			     (ucell)openbios_dict_data_len);
+	if (!PC) {
+		printk("panic: no dictionary entry point.\n");
+		return -1;
+	}
 
 	forth_init();
 
 	PUSH_xt( bind_noname_func(arch_of_init) );
 	fword("PREPOST-initializer");
 
-	PC = (ucell)findword("initialize-of");
-	if( PC ) {
-		init_memory();
-		enterforth((xt_t)PC);
-	}
+	init_memory();
+	enterforth((xt_t)PC);
 	return 0;
 }

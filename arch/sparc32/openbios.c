@@ -12,7 +12,6 @@
 #include "libopenbios/console.h"
 #include "drivers/drivers.h"
 #include "asm/types.h"
-#include "dict.h"
 #include "kernel/kernel.h"
 #include "kernel/stack.h"
 #include "drivers/timer.h"
@@ -28,7 +27,7 @@
 #include "libopenbios/heap.h"
 #include "iommu.h"
 
-#define MEMORY_SIZE     (256*1024)       /* 256K dynamically claimed unified heap slab */
+#define MEMORY_SIZE     (8*1024*1024)    /* 8M dynamically claimed unified heap slab */
 #define UUID_FMT "%02x%02x%02x%02x-%02x%02x-%02x%02x-%02x%02x-%02x%02x%02x%02x%02x%02x"
 #define FW_CFG_SUN4M_DEPTH   (FW_CFG_ARCH_LOCAL + 0x00)
 
@@ -802,7 +801,6 @@ static void init_memory(void)
 
     sparc32_register_heap_slab(virt, phys, MEMORY_SIZE);
     heap_add_region(cell2pointer(virt), MEMORY_SIZE);
-    heap_bind_forth();
 }
 
 /* ( size -- virt ) */
@@ -1100,15 +1098,7 @@ int openbios(void)
 
         collect_sys_info(&sys_info);
 
-        dict = (unsigned char *)sys_info.dict_start;
-        dicthead = (cell)sys_info.dict_end;
-        last = sys_info.dict_last;
-        dictlimit = sys_info.dict_limit;
-
-	forth_init();
-
 #ifdef CONFIG_DEBUG_BOOT
-	printk("forth started.\n");
 	printk("initializing memory...");
 #endif
 
@@ -1118,22 +1108,29 @@ int openbios(void)
 	printk("done\n");
 #endif
 
-	PUSH_xt( bind_noname_func(arch_init) );
-	fword("PREPOST-initializer");
-
-	PC = (ucell)findword("initialize-of");
-
+	PC = load_dictionary((const char *)sys_info.dict_start,
+			     (ucell)((uintptr_t)sys_info.dict_end -
+				     (uintptr_t)sys_info.dict_start));
 	if (!PC) {
 		printk("panic: no dictionary entry point.\n");
 		return -1;
 	}
+
+	forth_init();
+	heap_bind_forth();
+
+#ifdef CONFIG_DEBUG_BOOT
+	printk("forth started.\n");
+#endif
+
+	PUSH_xt( bind_noname_func(arch_init) );
+	fword("PREPOST-initializer");
+
 #ifdef CONFIG_DEBUG_DICTIONARY
-	printk("done (%d bytes).\n", dicthead);
 	printk("Jumping to dictionary...\n");
 #endif
 
 	enterforth((xt_t)PC);
 
-        free(dict);
 	return 0;
 }

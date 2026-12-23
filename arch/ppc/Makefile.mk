@@ -11,8 +11,8 @@ OPENBIOS_QEMU_DICT_SRCS := \
 
 $(eval $(call add-dict,openbios-qemu,openbios,$(OPENBIOS_QEMU_DICT_SRCS)))
 
-$(ODIR)/target/include/qemu-dict.h: $(ODIR)/openbios-qemu.dict $(ODIR)/forthstrap
-	$(call quiet-command,$(ODIR)/forthstrap -x -D $@ -d $< </dev/null,"  GEN   $(TARGET_DIR)$@")
+$(ODIR)/target/include/qemu-dict.h: $(ODIR)/openbios-qemu.dict $(GEN_FORTH_BUNDLE)
+	$(call quiet-command,$(GEN_FORTH_BUNDLE) --bin-to-c openbios_dict_data --compress -o $@ $<,"  GEN   $(TARGET_DIR)$@")
 
 $(ODIR)/target/arch/ppc/kernel.o: $(ODIR)/target/include/qemu-dict.h
 $(ODIR)/target/arch/ppc/%.o: EXTRA_CFLAGS := -I$(SRCDIR)/arch/ppc

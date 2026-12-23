@@ -11,7 +11,6 @@
 #include "config.h"
 #include "asm/types.h"
 #include "asm/io.h"
-#include "dict.h"
 #include "kernel/kernel.h"
 #include "kernel/stack.h"
 #include "libc/stdlib.h"
@@ -139,22 +138,19 @@ int openbios(void)
 	collect_coreboot_info(&sys_info);
 #endif
 
-	dict = (unsigned char *)sys_info.dict_start;
-	dicthead = (cell)sys_info.dict_end;
-	last = sys_info.dict_last;
-	dictlimit = sys_info.dict_limit;
+	PC = load_dictionary((const char *)sys_info.dict_start,
+			     (ucell)((uintptr_t)sys_info.dict_end -
+				     (uintptr_t)sys_info.dict_start));
+	if (!PC) {
+		printk("panic: no dictionary entry point.\n");
+		return -1;
+	}
 
 	forth_init();
 	heap_bind_forth();
 
 	PUSH_xt(bind_noname_func(arch_init));
 	fword("PREPOST-initializer");
-
-	PC = (ucell)findword("initialize-of");
-	if (!PC) {
-		printk("panic: no dictionary entry point.\n");
-		return -1;
-	}
 
 	enterforth((xt_t)PC);
 	return 0;

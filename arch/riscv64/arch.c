@@ -11,7 +11,6 @@
 #include "config.h"
 #include "asm/types.h"
 #include "asm/io.h"
-#include "dict.h"
 #include "kernel/kernel.h"
 #include "kernel/stack.h"
 #include "libc/stdlib.h"
@@ -24,10 +23,22 @@
 #include "libopenbios/openbios.h"
 #include "libopenbios/sys_info.h"
 #include "arch.h"
+#include "../../kernel/vtf_image.h"
 
 unsigned long virt_offset;
 unsigned long riscv64_boot_hartid;
 unsigned long riscv64_boot_arg;
+
+void riscv64_trap_handler(unsigned long mcause, unsigned long mepc,
+			  unsigned long mtval, unsigned long ra);
+void riscv64_trap_handler(unsigned long mcause, unsigned long mepc,
+			  unsigned long mtval, unsigned long ra)
+{
+	printk("\nRISC-V trap: mcause=0x%lx mepc=0x%lx mtval=0x%lx ra=0x%lx\n",
+	       mcause, mepc, mtval, ra);
+	vtf_dump_state(mtval, mepc, ra);
+	board_power_off();
+}
 
 struct context * volatile __context;
 
@@ -133,22 +144,19 @@ int openbios(void)
 	collect_coreboot_info(&sys_info);
 #endif
 
-	dict = (unsigned char *)sys_info.dict_start;
-	dicthead = (cell)sys_info.dict_end;
-	last = sys_info.dict_last;
-	dictlimit = sys_info.dict_limit;
+	PC = load_dictionary((const char *)sys_info.dict_start,
+			     (ucell)((uintptr_t)sys_info.dict_end -
+				     (uintptr_t)sys_info.dict_start));
+	if (!PC) {
+		printk("panic: no dictionary entry point.\n");
+		return -1;
+	}
 
 	forth_init();
 	heap_bind_forth();
 
 	PUSH_xt(bind_noname_func(arch_init));
 	fword("PREPOST-initializer");
-
-	PC = (ucell)findword("initialize-of");
-	if (!PC) {
-		printk("panic: no dictionary entry point.\n");
-		return -1;
-	}
 
 	enterforth((xt_t)PC);
 	return 0;
