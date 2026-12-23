@@ -32,19 +32,20 @@ new-device
   true encode-int
   " iso6429-1983-colors" property
 
-  : qt-open
-    \ [..]
-    ." opening framebuffer device." cr
+  d# 640 encode-int " width" property
+  d# 480 encode-int " height" property
+  d# 8   encode-int " depth" property
+  d# 640 encode-int " linebytes" property
+
+  : qt-open ( -- )
     10 10 " pci-l@" evaluate
     /n 8 = if
       10 14 " pci-l@" evaluate
       20 << or
     then
-    ." framebuffer pointer is at 0x" dup . cr
     to frame-buffer-adr
     default-font set-font
     d# 640 d# 480 d# 80 d# 30 fb8-install
-    true
     ;
 
   : qt-close
@@ -57,11 +58,17 @@ new-device
     0
     ;
 
+  external
+
+  : color! ( r g b index -- )
+    " (qt-color!)" $find if execute else 2drop 2drop 2drop then
+    ;
+
+  headerless
+
   ['] qt-open     is-install
   ['] qt-close    is-remove
   ['] qt-selftest is-selftest
-
-  external
 
 \ the following words will be defined by fb8-install
 \ 

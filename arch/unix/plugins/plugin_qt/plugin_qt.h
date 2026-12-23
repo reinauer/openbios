@@ -22,7 +22,11 @@
 class FrameBufferWidget : public QWidget {
 	Q_OBJECT
 public:
-	explicit FrameBufferWidget(QWidget *parent = nullptr);
+	static constexpr int kWidth = 640;
+	static constexpr int kHeight = 480;
+
+	explicit FrameBufferWidget(unsigned char *external_fb,
+				   QWidget *parent = nullptr);
 	unsigned char *getFrameBuffer();
 
 public slots:
@@ -38,6 +42,10 @@ private:
 protected:
 	void paintEvent(QPaintEvent *event) override;
 	void keyPressEvent(QKeyEvent *event) override;
+	void closeEvent(QCloseEvent *event) override;
 };
+
+void plugin_qt_set_palette_entry(uint8_t idx, uint8_t r, uint8_t g, uint8_t b);
+int plugin_qt_poll_key(void);
 
 #endif /* OPENBIOS_PLUGIN_QT_H */

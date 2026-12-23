@@ -43,6 +43,50 @@ struct plugin {
 };
 
 static plugin_t *plugins = NULL;
+static gui_mainloop_fn registered_gui_mainloop = NULL;
+static gui_set_color_fn registered_gui_color_cb = NULL;
+static gui_poll_key_fn registered_gui_key_cb = NULL;
+
+void register_gui_mainloop(gui_mainloop_fn fn)
+{
+	registered_gui_mainloop = fn;
+}
+
+int has_gui_mainloop(void)
+{
+	return registered_gui_mainloop != NULL;
+}
+
+int run_gui_mainloop(void (*forth_entry)(void *), void *arg)
+{
+	if (registered_gui_mainloop)
+		return registered_gui_mainloop(forth_entry, arg);
+	forth_entry(arg);
+	return 0;
+}
+
+void register_gui_color_cb(gui_set_color_fn fn)
+{
+	registered_gui_color_cb = fn;
+}
+
+void gui_set_color(uint8_t index, uint8_t r, uint8_t g, uint8_t b)
+{
+	if (registered_gui_color_cb)
+		registered_gui_color_cb(index, r, g, b);
+}
+
+void register_gui_key_cb(gui_poll_key_fn fn)
+{
+	registered_gui_key_cb = fn;
+}
+
+int gui_poll_key(void)
+{
+	if (registered_gui_key_cb)
+		return registered_gui_key_cb();
+	return -1;
+}
 
 io_ops_t *find_iorange(uint32_t reg)
 {
@@ -125,6 +169,11 @@ int load_plugin(const char *plugin_name)
 	snprintf(path, sizeof(path), "%s/plugin_%s%s",
 		 plugindir, plugin_name, PLUGIN_EXT);
 	handle = dlopen(path, RTLD_LAZY | RTLD_GLOBAL);
+	if (!handle) {
+		snprintf(path, sizeof(path), "%s/libplugin_%s%s",
+			 plugindir, plugin_name, PLUGIN_EXT);
+		handle = dlopen(path, RTLD_LAZY | RTLD_GLOBAL);
+	}
 #ifdef __APPLE__
 	if (!handle) {
 		snprintf(path, sizeof(path), "%s/plugin_%s.so",

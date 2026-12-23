@@ -63,5 +63,16 @@ plugin-qt: $(ODIR)/plugins/qt/qbuild/fcode.h
 	@mkdir -p $(ODIR)/plugins/qt/qbuild
 	TOPDIR="$(SRCDIR)" ABSOINC="$(abspath $(ODIR)/target/include)" $(QMAKE) -o $(ODIR)/plugins/qt/Makefile.qmake $(SRCDIR)/arch/unix/plugins/plugin_qt/plugin_qt.pro
 	$(MAKE) -C $(ODIR)/plugins/qt -f Makefile.qmake
+	@mkdir -p $(ODIR)/plugins
+	@rm -f "$(ODIR)/plugins/plugin_qt$(PLUGIN_EXT)"
+	@if [ -f "$(ODIR)/plugins/qt/qbuild/libplugin_qt$(PLUGIN_EXT)" ]; then \
+		cp -f "$(ODIR)/plugins/qt/qbuild/libplugin_qt$(PLUGIN_EXT)" "$(ODIR)/plugins/plugin_qt$(PLUGIN_EXT)"; \
+	elif [ -f "$(ODIR)/plugins/qt/libplugin_qt.1.0.0$(PLUGIN_EXT)" ]; then \
+		cp -f "$(ODIR)/plugins/qt/libplugin_qt.1.0.0$(PLUGIN_EXT)" "$(ODIR)/plugins/plugin_qt$(PLUGIN_EXT)"; \
+	elif [ -f "$(ODIR)/plugins/qt/libplugin_qt$(PLUGIN_EXT)" ]; then \
+		cp -f "$(ODIR)/plugins/qt/libplugin_qt$(PLUGIN_EXT)" "$(ODIR)/plugins/plugin_qt$(PLUGIN_EXT)"; \
+	elif [ -f "$(ODIR)/plugins/qt/qbuild/libplugin_qt.so.1.0.0" ]; then \
+		cp -f "$(ODIR)/plugins/qt/qbuild/libplugin_qt.so.1.0.0" "$(ODIR)/plugins/plugin_qt$(PLUGIN_EXT)"; \
+	fi
 
 .PHONY: plugin-qt

@@ -21,6 +21,7 @@
 #include <setjmp.h>
 #include <time.h>
 #include <sys/time.h>
+#include <sys/select.h>
 
 #ifdef __GLIBC__
 #define _GNU_SOURCE
@@ -183,18 +184,49 @@ static ucell read_dictionary(char *fil)
  * functions used by primitives
  */
 
+static int unix_key_pending = -1;
+
+static int stdin_ready(void)
+{
+	fd_set rfds;
+	struct timeval tv;
+
+	FD_ZERO(&rfds);
+	FD_SET(STDIN_FILENO, &rfds);
+	tv.tv_sec = 0;
+	tv.tv_usec = 0;
+	return select(STDIN_FILENO + 1, &rfds, NULL, NULL, &tv) > 0;
+}
+
 static int unix_availchar(void)
 {
-	int tmp = getc(stdin);
-	if (tmp != EOF) {
-		ungetc(tmp, stdin);
+	unsigned char ch;
+	ssize_t n;
+
+	if (unix_key_pending >= 0)
 		return -1;
+#ifdef CONFIG_PLUGINS
+	{
+		int tmp = gui_poll_key();
+		if (tmp >= 0) {
+			unix_key_pending = tmp;
+			return -1;
+		}
 	}
-	if (feof(stdin)) {
-		fflush(stdout);
-		exit_terminal();
-		exit(0);
+#endif
+	if (stdin_ready()) {
+		n = read(STDIN_FILENO, &ch, 1);
+		if (n == 1) {
+			unix_key_pending = ch;
+			return -1;
+		}
+		if (n == 0) {
+			fflush(stdout);
+			exit_terminal();
+			exit(0);
+		}
 	}
+	usleep(2000);
 	return 0;
 }
 
@@ -207,12 +239,15 @@ static int unix_putchar(int c)
 
 static int unix_getchar(void)
 {
-	int c = getc(stdin);
+	int c;
 
-	if (c == EOF) {
-		exit_terminal();
-		exit(0);
+	while (unix_key_pending < 0) {
+		if (interruptforth)
+			return 0;
+		unix_availchar();
 	}
+	c = unix_key_pending;
+	unix_key_pending = -1;
 	return c;
 }
 
@@ -258,7 +293,7 @@ u32 inl(u32 reg)
 	return 0xffffffff;
 }
 
-void outb(u32 reg, u8 val)
+void outb(u8 val, u32 reg)
 {
 #ifdef CONFIG_PLUGINS
 	io_ops_t *ior = find_iorange(reg);
@@ -271,7 +306,7 @@ void outb(u32 reg, u8 val)
 	printk("TRAP: io byte write 0x%x -> 0x%x", val, reg);
 }
 
-void outw(u32 reg, u16 val)
+void outw(u16 val, u32 reg)
 {
 #ifdef CONFIG_PLUGINS
 	io_ops_t *ior = find_iorange(reg);
@@ -283,7 +318,7 @@ void outw(u32 reg, u16 val)
 	printk("TRAP: io word write 0x%x -> 0x%x", val, reg);
 }
 
-void outl(u32 reg, u32 val)
+void outl(u32 val, u32 reg)
 {
 #ifdef CONFIG_PLUGINS
 	io_ops_t *ior = find_iorange(reg);
@@ -521,6 +556,88 @@ unix_get_msecs(void)
 	PUSH((ucell)(now_ms - start_ms));
 }
 
+#ifdef CONFIG_PLUGINS
+static void
+unix_gui_color_store(void)
+{
+	u8 idx = (u8)POP();
+	u8 b = (u8)POP();
+	u8 g = (u8)POP();
+	u8 r = (u8)POP();
+
+	gui_set_color(idx, r, g, b);
+}
+
+static void
+unix_probe_pci(void)
+{
+	unsigned int dev;
+
+	if (!find_iorange(0xcf8))
+		return;
+
+	bind_func("(qt-color!)", unix_gui_color_store);
+
+	/* Ensure /pci container node exists and is openable */
+	push_str("/");
+	fword("find-device");
+	fword("new-device");
+	push_str("pci");
+	fword("device-name");
+	push_str("pci");
+	fword("device-type");
+	feval("external : open true ; : close ;");
+	fword("finish-device");
+	device_end();
+
+	/* Scan virtual PCI bus 0 for plugin devices with FCode expansion ROMs */
+	for (dev = 0; dev < 32; dev++) {
+		u32 base = 0x80000000U | (dev << 11);
+		u32 vid_did, rom_lo, rom_hi;
+		uintptr_t rom_addr;
+		const unsigned char *rom;
+		u16 pcir_off, fcode_off;
+
+		outl(base | 0x00U, 0xcf8);
+		vid_did = inl(0xcfc);
+		if (vid_did == 0xffffffffU || vid_did == 0)
+			continue;
+
+		outl(base | 0x30U, 0xcf8);
+		rom_lo = inl(0xcfc);
+		outl(base | 0x34U, 0xcf8);
+		rom_hi = inl(0xcfc);
+#if BITS == 64
+		rom_addr = ((uintptr_t)rom_hi << 32) | (uintptr_t)rom_lo;
+#else
+		(void)rom_hi;
+		rom_addr = (uintptr_t)rom_lo;
+#endif
+		if (!rom_addr)
+			continue;
+
+		rom = (const unsigned char *)rom_addr;
+		if (rom[0] != 0x55 || rom[1] != 0xaa)
+			continue;
+
+		pcir_off = (u16)(rom[0x18] | ((u16)rom[0x19] << 8));
+		if (memcmp(rom + pcir_off, "PCIR", 4) != 0)
+			continue;
+		if (rom[pcir_off + 0x14] != 0x01)
+			continue;
+
+		fcode_off = (u16)(rom[2] | ((u16)rom[3] << 8));
+		feval("setup-video d# 640 to openbios-video-width "
+		      "d# 480 to openbios-video-height d# 8 to depth-bits "
+		      "d# 640 to line-bytes");
+		PUSH(pointer2cell(rom + fcode_off));
+		PUSH(1);
+		fword("byte-load");
+		device_end();
+	}
+}
+#endif
+
 static void
 arch_init( void )
 {
@@ -528,6 +645,9 @@ arch_init( void )
 	modules_init();
 	if(diskemu!=-1)
 		blk_init();
+#ifdef CONFIG_PLUGINS
+	unix_probe_pci();
+#endif
 
 	device_end();
 	bind_func("(unix-peek)", unix_arch_peek);
@@ -575,6 +695,12 @@ read_from_disk( int channel, int unit, int blk, unsigned long mphys, int size )
 
 
 #define USAGE   "usage: %s [options] [dictionary file|source file]\n\n"
+
+static void run_forth_entry(void *arg)
+{
+	(void)arg;
+	enterforth((xt_t)PC);
+}
 
 int main(int argc, char *argv[])
 {
@@ -722,7 +848,12 @@ int main(int argc, char *argv[])
 			printk("Jumping to dictionary...");
 		}
 
-		enterforth((xt_t)PC);
+#ifdef CONFIG_PLUGINS
+		if (has_gui_mainloop())
+			run_gui_mainloop(run_forth_entry, NULL);
+		else
+#endif
+			run_forth_entry(NULL);
 #if 0
 		if (dictname != NULL)
 			write_dictionary(dictname);

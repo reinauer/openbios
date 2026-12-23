@@ -17,7 +17,7 @@ extern unsigned long virt_offset;
 #define phys_to_virt(phys) ((void *)((uintptr_t)(phys) - virt_offset))
 #define virt_to_phys(virt) ((uintptr_t)(virt) + virt_offset)
 
-#ifndef BOOTSTRAP
+#if !defined(BOOTSTRAP) && !defined(CONFIG_HOST_UNIX)
 static inline u8 inb(unsigned long addr)
 {
 	return *(volatile u8 *)(uintptr_t)addr;
@@ -47,22 +47,22 @@ static inline void outl(u32 val, unsigned long addr)
 {
 	*(volatile u32 *)(uintptr_t)addr = val;
 }
-#else /* BOOTSTRAP */
+#else /* BOOTSTRAP || CONFIG_HOST_UNIX */
 #ifdef FCOMPILER
 #define inb(reg) ((u8)0xff)
 #define inw(reg) ((u16)0xffff)
 #define inl(reg) ((u32)0xffffffff)
-#define outb(reg, val) do {} while (0)
-#define outw(reg, val) do {} while (0)
-#define outl(reg, val) do {} while (0)
+#define outb(val, reg) do {} while (0)
+#define outw(val, reg) do {} while (0)
+#define outl(val, reg) do {} while (0)
 #else
 extern u8 inb(u32 reg);
 extern u16 inw(u32 reg);
 extern u32 inl(u32 reg);
 extern void insw(u32 reg, void *addr, unsigned long count);
-extern void outb(u32 reg, u8 val);
-extern void outw(u32 reg, u16 val);
-extern void outl(u32 reg, u32 val);
+extern void outb(u8 val, u32 reg);
+extern void outw(u16 val, u32 reg);
+extern void outl(u32 val, u32 reg);
 extern void outsw(u32 reg, const void *addr, unsigned long count);
 #endif
 #endif

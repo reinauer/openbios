@@ -49,7 +49,7 @@ finish-device
  
 :noname
   set-defaults
-; SYSTEM-initializer
+; PREPOST-initializer
   
 
 \ preopen device nodes (and store the ihandles under /chosen)
@@ -61,11 +61,15 @@ finish-device
   device-end
 ; SYSTEM-initializer
 
-\ use the tty interface if available
+\ use display device if a graphics plugin (e.g. qt) was loaded, else tty
 :noname
   " /builtin/console" find-dev if drop
     " /builtin/console" " input-device" $setenv
     " /builtin/console" " output-device" $setenv
+  then
+  0 " display" iterate-device-type ?dup if
+    drop
+    " screen" " output-device" $setenv
   then
 ; SYSTEM-initializer
 	    

@@ -368,6 +368,7 @@ for ARCH in $arch_list; do
         fi
         if [ "$unix" = "yes" ]; then
             config_set_y CONFIG_HOST_UNIX
+            config_set_y CONFIG_PLUGINS
         fi
     } > "$ODIR/.config"
 
