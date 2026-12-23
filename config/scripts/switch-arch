@@ -306,7 +306,7 @@ for ARCH in $arch_list; do
 
         arm)
         select_prefix arm
-        CFLAGS="-mcpu=cortex-a15 -marm -mfloat-abi=soft -fno-builtin -fno-stack-protector -fno-pic"
+        CFLAGS="-mcpu=cortex-a15 -marm -mfloat-abi=soft -mno-unaligned-access -fno-builtin -fno-stack-protector -fno-pic"
         AS_FLAGS=
         ;;
     esac

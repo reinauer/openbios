@@ -130,6 +130,18 @@ static void vtf_icache_flush(void *addr, uintptr_t len)
 			__asm__ __volatile__("ic ivau, %0" :: "r"(p) : "memory");
 		__asm__ __volatile__("dsb ish\n\tisb" ::: "memory");
 	}
+#elif defined(__arm__)
+	{
+		uintptr_t p = (uintptr_t)addr & ~(uintptr_t)31;
+		uintptr_t end = (uintptr_t)addr + len;
+		for (; p < end; p += 32)
+			__asm__ __volatile__("mcr p15, 0, %0, c7, c11, 1" :: "r"(p) : "memory");
+		__asm__ __volatile__("dsb" ::: "memory");
+		p = (uintptr_t)addr & ~(uintptr_t)31;
+		for (; p < end; p += 32)
+			__asm__ __volatile__("mcr p15, 0, %0, c7, c5, 1" :: "r"(p) : "memory");
+		__asm__ __volatile__("dsb\n\tisb" ::: "memory");
+	}
 #elif defined(__powerpc__) || defined(__powerpc64__)
 	{
 		uintptr_t p = (uintptr_t)addr & ~(uintptr_t)31;
