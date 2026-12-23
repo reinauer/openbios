@@ -7,7 +7,7 @@ if [ x"$1" = x -o "$1" = "-help" ]; then
   printf "Add \"unix-\" prefix to compile openbios-unix executable (native only)\n"
   printf "Add \"builtin-\" prefix to compile openbios-builtin executables\n\n"
   printf "Without prefixes, builtin and unix targets are selected\n\n"
-  printf "Special targets: qemu-ppc qemu-ppc64 xbox-x86\n\n"
+  printf "Special targets: qemu-ppc qemu-ppc64 xbox-x86 riscv-server-ref\n\n"
   printf "Example: $0 builtin-sparc32 unix-amd64 builtin-amd64\n"
   exit 0
 fi
@@ -35,7 +35,7 @@ longbits()
         -o "$cpu" = "powerpc64" -o "$cpu" = "ppc64" \
         -o "$cpu" = "ppc64le" -o "$cpu" = "alpha" \
         -o "$cpu" = "aarch64" -o "$cpu" = "arm64" \
-        -o "$cpu" = "riscv64" ; then
+        -o "$cpu" = "riscv64" -o "$cpu" = "riscv-server-ref" ; then
         echo 64
     else
         echo 32
@@ -48,6 +48,9 @@ basearch()
     case $arch in
     powerpc|ppc64|powerpc64)
         echo ppc
+        ;;
+    riscv-server-ref)
+        echo riscv64
         ;;
     *)
         echo $arch
@@ -82,7 +85,8 @@ crosscflags()
 
     if test "$target" = "sparc64" \
          -o "$target" = "amd64" -o "$target" = "x86_64" \
-         -o "$target" = "riscv64" -o "$target" = "arm64" \
+         -o "$target" = "riscv64" -o "$target" = "riscv-server-ref" \
+         -o "$target" = "arm64" \
          -o "$target" = "alpha"; then
         if test "$host" = "x86"; then
             cflags="$cflags -DNEED_FAKE_INT128_T"
@@ -132,7 +136,7 @@ select_prefix()
 
 config_set_y()
 {
-    option=`echo "$1" | tr a-z A-Z`
+    option=`echo "$1" | tr a-z- A-Z_`
     echo "${option}=y"
 }
 
@@ -165,7 +169,7 @@ fi
 target_list=""
 for target in $*; do
     case $target in
-        unix-*|builtin-*|plain-*|qemu-ppc|qemu-ppc64|xbox-x86)
+        unix-*|builtin-*|plain-*|qemu-ppc|qemu-ppc64|xbox-x86|riscv-server-ref)
         target_list="$target_list $target"
         ;;
         cross-*)
@@ -182,7 +186,11 @@ done
 
 arch_list=""
 for target in $target_list; do
-    arch=`echo $target | sed s/.*-//g`
+    if [ "$target" = "riscv-server-ref" ]; then
+        arch="riscv-server-ref"
+    else
+        arch=`echo $target | sed s/.*-//g`
+    fi
     if ! test -f $SRCDIR/configs/${arch}_defconfig; then
         echo "Cannot find $SRCDIR/configs/${arch}_defconfig" >&2
         exit 1
@@ -204,7 +212,7 @@ for ARCH in $arch_list; do
 
     for target in $target_list; do
         case $target in
-            *-$ARCH)
+            *-$ARCH|$ARCH)
             :
             ;;
             *)
@@ -213,6 +221,10 @@ for ARCH in $arch_list; do
         esac
         case $target in
             builtin-ppc|qemu-ppc|builtin-ppc64|qemu-ppc64)
+            qemu="yes"
+            ;;
+            riscv-server-ref)
+            builtin="yes"
             qemu="yes"
             ;;
             xbox-x86)
@@ -286,7 +298,7 @@ for ARCH in $arch_list; do
         AS_FLAGS="-Wa,-32"
         ;;
 
-        riscv64)
+        riscv64|riscv-server-ref)
         select_prefix riscv64
         CFLAGS="-march=rv64imac_zicsr_zifencei -mabi=lp64 -mcmodel=medany -fno-builtin -fno-stack-protector -fno-pic"
         AS_FLAGS=

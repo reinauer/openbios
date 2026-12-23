@@ -94,11 +94,13 @@ h# 80 constant pci-sub-other
 3 constant plat-mac99-u3
 4 constant plat-heathrow
 5 constant plat-sabre
+6 constant plat-gpex
 
 \ Config access modes
 0 constant cfg-mode-pio                \ 0xcf8 / 0xcfc x86 PIO
 1 constant cfg-mode-ind                \ indirect cfg-addr / cfg-data MMIO
 2 constant cfg-mode-mmio               \ direct physical MMIO (SPARC64 Sabre)
+3 constant cfg-mode-ecam               \ PCIe ECAM MMIO (GPEX)
 
 h# 0006 constant fw-cfg-machine-id
 h# 1d   constant asi-phys-le           \ SPARC64 ASI_PHYS_BYPASS_EC_E_L
@@ -376,6 +378,12 @@ create dev-sizes    d# 7 cells allot
   3 and
 ;
 
+: cfg-ecam-addr ( cfg-addr -- phys )
+  dup h# ffff00 and 4 lshift
+  swap h# ff and or
+  pci-cfg-addr +
+;
+
 : cfg-b@ ( cfg-addr -- b )
   pci-cfg-mode case
     cfg-mode-pio of
@@ -391,6 +399,9 @@ create dev-sizes    d# 7 cells allot
       else
         rb@
       then
+    endof
+    cfg-mode-ecam of
+      cfg-ecam-addr rb@
     endof
     drop 0 swap
   endcase
@@ -413,6 +424,9 @@ create dev-sizes    d# 7 cells allot
         le-rw@
       then
     endof
+    cfg-mode-ecam of
+      cfg-ecam-addr le-rw@
+    endof
     drop 0 swap
   endcase
   h# ffff and
@@ -433,6 +447,9 @@ create dev-sizes    d# 7 cells allot
       else
         le-rl@
       then
+    endof
+    cfg-mode-ecam of
+      cfg-ecam-addr le-rl@
     endof
     drop 0 swap
   endcase
@@ -455,6 +472,9 @@ create dev-sizes    d# 7 cells allot
         rb!
       then
     endof
+    cfg-mode-ecam of
+      cfg-ecam-addr rb!
+    endof
     2drop
   endcase
 ;
@@ -475,6 +495,9 @@ create dev-sizes    d# 7 cells allot
         le-rw!
       then
     endof
+    cfg-mode-ecam of
+      cfg-ecam-addr le-rw!
+    endof
     2drop
   endcase
 ;
@@ -494,6 +517,9 @@ create dev-sizes    d# 7 cells allot
       else
         le-rl!
       then
+    endof
+    cfg-mode-ecam of
+      cfg-ecam-addr le-rl!
     endof
     2drop
   endcase
@@ -572,7 +598,11 @@ h# fe800000 value pci-iova-cursor
   case
     pci-space-cfg of
       nip nip                          ( hi )
-      h# ffffff and pci-cfg-base +
+      pci-cfg-mode cfg-mode-ecam = if
+        cfg-ecam-addr
+      else
+        h# ffffff and pci-cfg-base +
+      then
     endof
     pci-space-io of
       2drop                            ( lo )
@@ -2729,6 +2759,29 @@ defer scan-pci-bus-vec
   h# 1f encode-int " upa-portid" property
 ;
 
+: set-host-ranges-gpex ( -- )
+  0 to prop-acc-len
+  \ I/O space: child 0 -> parent pci-io-base
+  0 pci-space-io 0 0 0 encode-pci-phys
+  pci-io-base " #address-cells" root-int? encode-host-cell encode+
+  pci-io-limit encode-pci-size64 encode+
+  append-prop
+
+  \ 32-bit MMIO window: child pci-mem-cursor -> parent pci-mem-cursor
+  0 pci-space-mem32 0 0 pci-mem-cursor encode-pci-phys
+  pci-mem-cursor " #address-cells" root-int? encode-host-cell encode+
+  pci-mem-limit pci-mem-cursor - encode-pci-size64 encode+
+  append-prop
+
+  prop-acc-addr prop-acc-len " ranges" property
+
+  pci-cfg-base " #address-cells" root-int? encode-host-cell
+  pci-cfg-len  " #size-cells"    root-int? encode-host-cell encode+
+  " reg" property
+
+  " pci-host-ecam-generic" encode-string " compatible" property
+;
+
 : set-host-available ( -- )
   0 to prop-acc-len
   0 pci-space-mem32 0 0 pci-mem-cursor encode-pci-phys
@@ -2765,7 +2818,8 @@ defer scan-pci-bus-vec
 0 value imap-bdf
 
 : build-host-interrupt-map ( -- )
-  pci-plat plat-heathrow = pci-plat plat-sabre = or pci-plat plat-x86 = or if
+  pci-plat plat-heathrow = pci-plat plat-sabre = or
+  pci-plat plat-x86 = or pci-plat plat-gpex = or if
     exit
   then
 
@@ -2825,6 +2879,9 @@ defer scan-pci-bus-vec
 : detect-pci-platform ( -- )
   " sun4u" root-has-compat? if
     plat-sabre to pci-plat exit
+  then
+  " qemu,riscv-server-ref" root-has-compat? if
+    plat-gpex to pci-plat exit
   then
   fw-cfg-i16-xt ?dup if
     fw-cfg-machine-id swap execute
@@ -2924,6 +2981,21 @@ defer scan-pci-bus-vec
       0 pci-irq-map ! 1 pci-irq-map 1 cells + !
       2 pci-irq-map 2 cells + ! 3 pci-irq-map 3 cells + !
     endof
+    plat-gpex of
+      cfg-mode-ecam to pci-cfg-mode
+      h# 30000000             to pci-cfg-addr
+      0                       to pci-cfg-data
+      h# 30000000             to pci-cfg-base
+      h# 10000000             to pci-cfg-len
+      0                       to pci-host-mem-off
+      h# 40000000             to pci-mem-cursor
+      h# 80000000 u32         to pci-mem-limit
+      h# 03000000             to pci-io-base
+      h# 00001000             to pci-io-cursor
+      h# 00010000             to pci-io-limit
+      h# 20 pci-irq-map ! h# 21 pci-irq-map 1 cells + !
+      h# 22 pci-irq-map 2 cells + ! h# 23 pci-irq-map 3 cells + !
+    endof
     \ plat-x86 (i440FX)
     cfg-mode-pio to pci-cfg-mode
     0               to pci-cfg-addr
@@ -2959,7 +3031,11 @@ defer scan-pci-bus-vec
     set-host-ranges-sabre
     0 scan-sabre-pci-bus
   else
-    set-host-ranges-ppc
+    pci-plat plat-gpex = if
+      set-host-ranges-gpex
+    else
+      set-host-ranges-ppc
+    then
     0 scan-pci-bus-vec
   then
 

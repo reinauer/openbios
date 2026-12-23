@@ -105,8 +105,12 @@ create (builtin-banner-buf) d# 128 allot
   0 begin " cpu" iterate-device-type ?dup while
     (bn-cpu-cnt) 1+ to (bn-cpu-cnt)
     (bn-cpu-cnt) 1 = if
-      dup " name" rot get-package-property 0= if
+      dup " model" rot get-package-property 0= if
         decode-string 2swap 2drop to (bn-cpu-nlen) to (bn-cpu-name)
+      else
+        dup " name" rot get-package-property 0= if
+          decode-string 2swap 2drop to (bn-cpu-nlen) to (bn-cpu-name)
+        then
       then
       dup " clock-frequency" rot get-package-property 0= if
         decode-int nip nip to (bn-cpu-freq)

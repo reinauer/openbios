@@ -1,6 +1,10 @@
 # RISC-V 64-bit architecture and board build rules
 
+ifeq ($(CONFIG_BOARD_RISCV_SERVER_REF),y)
+BOARD_DIR := arch/riscv64/boards/riscv-server-ref
+else
 BOARD_DIR := arch/riscv64/boards/qemu-virt
+endif
 
 FORTH_INCDIRS += $(SRCDIR)/arch/riscv64 $(SRCDIR)/$(BOARD_DIR)
 
