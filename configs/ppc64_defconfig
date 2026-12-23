@@ -51,7 +51,7 @@ CONFIG_NTFS=y
 # CONFIG_DEBUG_FS is not set
 
 # Miscellaneous
-# CONFIG_LINUXBIOS is not set
+# CONFIG_COREBOOT is not set
 # CONFIG_RTAS is not set
 
 # Drivers

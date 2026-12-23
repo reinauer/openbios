@@ -56,7 +56,7 @@ CONFIG_NTFS=y
 
 # Miscellaneous
 CONFIG_PPC_64BITSUPPORT=y
-# CONFIG_LINUXBIOS is not set
+# CONFIG_COREBOOT is not set
 # CONFIG_RTAS is not set
 CONFIG_LOCALS=y
 

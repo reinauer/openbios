@@ -90,6 +90,9 @@ arch_init( void )
 {
 	openbios_init();
 	modules_init();
+#ifdef CONFIG_COREBOOT
+	coreboot_dt_init(&sys_info);
+#endif
 #ifdef CONFIG_DRIVER_PCI
 	arch = &default_pci_host;
 #endif

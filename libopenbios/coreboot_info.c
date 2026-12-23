@@ -1,0 +1,468 @@
+/*
+ * Modern coreboot table parser and Open Firmware device-tree integration
+ *
+ * Copyright (C) 2026 Stefan Reinauer
+ *
+ * See the file "COPYING" for further information about
+ * the copyright and warranty status of this work.
+ */
+
+#include "config.h"
+#include "sysinclude.h"
+
+#ifndef offsetof
+#define offsetof(type, member) __builtin_offsetof(type, member)
+#endif
+#include "asm/types.h"
+#include "asm/io.h"
+#include "libc/string.h"
+#include "libc/vsprintf.h"
+#include "libopenbios/bindings.h"
+#include "libopenbios/coreboot_tables.h"
+#include "libopenbios/ipchecksum.h"
+#include "libopenbios/sys_info.h"
+
+#ifdef CONFIG_DEBUG_BOOT
+#define debug printk
+#else
+#define debug(x...)
+#endif
+
+#define CB_MAX_FORWARD_DEPTH 4
+
+static int validate_cb_header(const struct cb_header *head)
+{
+	const unsigned char *base = (const unsigned char *)head;
+	const unsigned char *rec_ptr, *rec_end;
+	uint32_t count = 0;
+
+	if (!head)
+		return 0;
+	if (head->signature[0] != 'L' || head->signature[1] != 'B' ||
+	    head->signature[2] != 'I' || head->signature[3] != 'O')
+		return 0;
+	if (head->header_bytes != sizeof(*head))
+		return 0;
+	if (ipchksum((const uint16_t *)head, sizeof(*head)) != 0)
+		return 0;
+	if (ipchksum((const uint16_t *)(base + sizeof(*head)),
+		     head->table_bytes) != head->table_checksum)
+		return 0;
+
+	rec_ptr = base + sizeof(*head);
+	rec_end = rec_ptr + head->table_bytes;
+	while (rec_ptr + sizeof(struct cb_record) <= rec_end) {
+		const struct cb_record *rec = (const struct cb_record *)rec_ptr;
+		if (rec->size < sizeof(struct cb_record))
+			return 0;
+		if (rec_ptr + rec->size > rec_end)
+			return 0;
+		count++;
+		rec_ptr += rec->size;
+	}
+	if (count != head->table_entries)
+		return 0;
+
+	return 1;
+}
+
+static void parse_cb_memory(const struct cb_memory *cbmem, struct sys_info *info)
+{
+	size_t body, count, i;
+
+	if (cbmem->size < sizeof(*cbmem))
+		return;
+	body = cbmem->size - sizeof(*cbmem);
+	count = body / sizeof(struct cb_memory_range);
+	if (!count)
+		return;
+
+	info->memrange = malloc(count * sizeof(struct memrange));
+	if (!info->memrange)
+		return;
+
+	info->n_memranges = 0;
+	for (i = 0; i < count; i++) {
+		debug("cb mem: %#016llx %#016llx type %u\n",
+		      (unsigned long long)cbmem->map[i].start,
+		      (unsigned long long)cbmem->map[i].size,
+		      (unsigned int)cbmem->map[i].type);
+		if (cbmem->map[i].type != CB_MEM_RAM)
+			continue;
+		info->memrange[info->n_memranges].base = cbmem->map[i].start;
+		info->memrange[info->n_memranges].size = cbmem->map[i].size;
+		info->n_memranges++;
+	}
+}
+
+static const char *copy_cb_cstr(const uint8_t *buf, size_t maxlen)
+{
+	size_t len = 0;
+	char *out;
+
+	while (len < maxlen && buf[len] != '\0')
+		len++;
+	out = malloc(len + 1);
+	if (!out)
+		return NULL;
+	memcpy(out, buf, len);
+	out[len] = '\0';
+	return out;
+}
+
+static int parse_cb_table_depth(const struct cb_header *head,
+				struct sys_info *info, int depth)
+{
+	const unsigned char *base, *rec_ptr, *rec_end;
+	struct coreboot_info *cb = &info->cb;
+
+	if (depth > CB_MAX_FORWARD_DEPTH || !validate_cb_header(head))
+		return 0;
+
+	base = (const unsigned char *)head;
+	rec_ptr = base + sizeof(*head);
+	rec_end = rec_ptr + head->table_bytes;
+
+	while (rec_ptr + sizeof(struct cb_record) <= rec_end) {
+		const struct cb_record *rec = (const struct cb_record *)rec_ptr;
+
+		switch (rec->tag) {
+		case CB_TAG_FORWARD:
+			if (rec->size >= sizeof(struct cb_forward)) {
+				const struct cb_forward *fwd =
+					(const struct cb_forward *)rec;
+				const void *target =
+					phys_to_virt((uintptr_t)fwd->forward);
+				debug("coreboot: following CB_TAG_FORWARD -> %#llx\n",
+				      (unsigned long long)fwd->forward);
+				return parse_cb_table_depth(
+					(const struct cb_header *)target,
+					info, depth + 1);
+			}
+			return 0;
+
+		case CB_TAG_MEMORY:
+			parse_cb_memory((const struct cb_memory *)rec, info);
+			break;
+
+		case CB_TAG_MAINBOARD:
+			if (rec->size > sizeof(struct cb_mainboard)) {
+				const struct cb_mainboard *mb =
+					(const struct cb_mainboard *)rec;
+				size_t slen = rec->size - sizeof(*mb);
+				if (mb->vendor_idx < slen)
+					cb->vendor = copy_cb_cstr(
+						mb->strings + mb->vendor_idx,
+						slen - mb->vendor_idx);
+				if (mb->part_number_idx < slen)
+					cb->part_number = copy_cb_cstr(
+						mb->strings + mb->part_number_idx,
+						slen - mb->part_number_idx);
+			}
+			break;
+
+		case CB_TAG_VERSION:
+			if (rec->size > sizeof(struct cb_string)) {
+				const struct cb_string *s =
+					(const struct cb_string *)rec;
+				cb->version = copy_cb_cstr(
+					s->string, rec->size - sizeof(*s));
+			}
+			break;
+
+		case CB_TAG_EXTRA_VERSION:
+			if (rec->size > sizeof(struct cb_string)) {
+				const struct cb_string *s =
+					(const struct cb_string *)rec;
+				cb->extra_version = copy_cb_cstr(
+					s->string, rec->size - sizeof(*s));
+			}
+			break;
+
+		case CB_TAG_SERIALNO:
+			if (rec->size > sizeof(struct cb_string)) {
+				const struct cb_string *s =
+					(const struct cb_string *)rec;
+				cb->serialno = copy_cb_cstr(
+					s->string, rec->size - sizeof(*s));
+			}
+			break;
+
+		case CB_TAG_SERIAL:
+			if (rec->size >= offsetof(struct cb_serial, baseaddr)) {
+				const struct cb_serial *ser =
+					(const struct cb_serial *)rec;
+				cb->has_serial = 1;
+				cb->serial_type = ser->type;
+				cb->serial_baud = ser->baud;
+				cb->serial_regwidth = ser->regwidth;
+				cb->serial_input_hertz = ser->input_hertz;
+				if (rec->size >= sizeof(struct cb_serial) &&
+				    ser->baseaddr)
+					cb->serial_base = ser->baseaddr;
+				else
+					cb->serial_base = ser->baseaddr_deprecated;
+			}
+			break;
+
+		case CB_TAG_FRAMEBUFFER:
+			if (rec->size >= offsetof(struct cb_framebuffer, orientation)) {
+				const struct cb_framebuffer *fb =
+					(const struct cb_framebuffer *)rec;
+				cb->has_fb = 1;
+				cb->fb_phys = fb->physical_address;
+				cb->fb_width = fb->x_resolution;
+				cb->fb_height = fb->y_resolution;
+				cb->fb_stride = fb->bytes_per_line;
+				cb->fb_bpp = fb->bits_per_pixel;
+				cb->fb_red_pos = fb->red_mask_pos;
+				cb->fb_red_size = fb->red_mask_size;
+				cb->fb_green_pos = fb->green_mask_pos;
+				cb->fb_green_size = fb->green_mask_size;
+				cb->fb_blue_pos = fb->blue_mask_pos;
+				cb->fb_blue_size = fb->blue_mask_size;
+			}
+			break;
+
+		case CB_TAG_CBMEM_CONSOLE:
+			if (rec->size >= sizeof(struct cb_cbmem_ref)) {
+				const struct cb_cbmem_ref *ref =
+					(const struct cb_cbmem_ref *)rec;
+				cb->cbmem_console = ref->cbmem_addr;
+			}
+			break;
+
+		case CB_TAG_ACPI_RSDP:
+			if (rec->size >= sizeof(struct cb_cbmem_ref)) {
+				const struct cb_cbmem_ref *ref =
+					(const struct cb_cbmem_ref *)rec;
+				cb->acpi_rsdp = ref->cbmem_addr;
+			}
+			break;
+
+		case CB_TAG_MAC_ADDRS:
+			if (rec->size >= sizeof(struct cb_macs) +
+					 sizeof(struct cb_mac_address)) {
+				const struct cb_macs *macs =
+					(const struct cb_macs *)rec;
+				if (macs->count > 0) {
+					cb->has_mac = 1;
+					memcpy(cb->mac_addr,
+					       macs->mac_addrs[0].mac_addr, 6);
+				}
+			}
+			break;
+
+		case CB_TAG_PCIE:
+			if (rec->size >= sizeof(struct cb_pcie)) {
+				const struct cb_pcie *pcie =
+					(const struct cb_pcie *)rec;
+				cb->pcie_ecam_base = pcie->ctrl_base;
+			}
+			break;
+
+		case CB_TAG_TSC_INFO:
+			if (rec->size >= sizeof(struct cb_tsc_info)) {
+				const struct cb_tsc_info *tsc =
+					(const struct cb_tsc_info *)rec;
+				cb->tsc_khz = tsc->freq_khz;
+			}
+			break;
+
+		default:
+			break;
+		}
+
+		rec_ptr += rec->size;
+	}
+
+	cb->present = 1;
+	info->firmware = "coreboot";
+	return 1;
+}
+
+int coreboot_parse_table(const void *table_addr, struct sys_info *info)
+{
+	return parse_cb_table_depth((const struct cb_header *)table_addr,
+				    info, 0);
+}
+
+static const struct cb_header *find_cb_table(const void *start, const void *end)
+{
+	const unsigned char *ptr;
+
+	for (ptr = (const unsigned char *)start;
+	     ptr + sizeof(struct cb_header) <= (const unsigned char *)end;
+	     ptr += 16) {
+		const struct cb_header *head = (const struct cb_header *)ptr;
+		if (validate_cb_header(head))
+			return head;
+	}
+	return NULL;
+}
+
+void collect_coreboot_info(struct sys_info *info)
+{
+	const struct cb_header *table = NULL;
+
+	debug("Searching for coreboot tables...\n");
+
+	/* Direct table pointer passed by bootloader/coreboot (ARM/RISC-V/etc.) */
+	if (info->boot_arg) {
+		const void *cand = phys_to_virt(info->boot_arg);
+		if (validate_cb_header((const struct cb_header *)cand))
+			table = (const struct cb_header *)cand;
+	}
+
+#if defined(CONFIG_X86) || defined(CONFIG_AMD64)
+	if (!table)
+		table = find_cb_table(phys_to_virt(0x00000),
+				      phys_to_virt(0x01000));
+	if (!table)
+		table = find_cb_table(phys_to_virt(0xf0000),
+				      phys_to_virt(0x100000));
+#endif
+
+	if (!table)
+		return;
+
+	debug("Found coreboot table at %p\n", table);
+	coreboot_parse_table(table, info);
+}
+
+void coreboot_dt_init(const struct sys_info *info)
+{
+	const struct coreboot_info *cb = &info->cb;
+	phandle_t root, openprom;
+	char buf[128];
+
+	if (!cb->present)
+		return;
+
+	root = find_dev("/");
+	if (root) {
+		if (cb->vendor && cb->part_number) {
+			snprintf(buf, sizeof(buf), "%s,%s",
+				 cb->vendor, cb->part_number);
+			set_property(root, "model", buf, strlen(buf) + 1);
+			snprintf(buf, sizeof(buf), "%s %s",
+				 cb->vendor, cb->part_number);
+			set_property(root, "banner-name", buf, strlen(buf) + 1);
+		}
+		if (cb->serialno)
+			set_property(root, "serial-number", cb->serialno,
+				     strlen(cb->serialno) + 1);
+		if (cb->has_mac)
+			set_property(root, "local-mac-address",
+				     (const char *)cb->mac_addr, 6);
+	}
+
+	openprom = find_dev("/openprom");
+	if (openprom && cb->version)
+		set_property(openprom, "coreboot-version", cb->version,
+			     strlen(cb->version) + 1);
+
+	/* Expose coreboot firmware handoff node */
+	push_str("/");
+	fword("find-device");
+	fword("new-device");
+	push_str("coreboot");
+	fword("device-name");
+	if (cb->cbmem_console)
+		set_int_property(get_cur_dev(), "cbmem-console",
+				 (ucell)cb->cbmem_console);
+	if (cb->acpi_rsdp)
+		set_int_property(get_cur_dev(), "acpi-rsdp",
+				 (ucell)cb->acpi_rsdp);
+	if (cb->pcie_ecam_base)
+		set_int_property(get_cur_dev(), "pcie-ecam",
+				 (ucell)cb->pcie_ecam_base);
+	if (cb->tsc_khz)
+		set_int_property(get_cur_dev(), "tsc-khz",
+				 (ucell)cb->tsc_khz);
+	fword("finish-device");
+
+	/* Wire coreboot linear framebuffer into Forth display stack */
+	if (cb->has_fb && cb->fb_phys && cb->fb_width && cb->fb_height) {
+		push_str("/");
+		fword("find-device");
+		fword("new-device");
+		push_str("coreboot-fb");
+		fword("device-name");
+		push_str("display");
+		fword("device-type");
+		set_int_property(get_cur_dev(), "width", cb->fb_width);
+		set_int_property(get_cur_dev(), "height", cb->fb_height);
+		set_int_property(get_cur_dev(), "depth", cb->fb_bpp);
+		set_int_property(get_cur_dev(), "linebytes", cb->fb_stride);
+		set_int_property(get_cur_dev(), "address", (ucell)cb->fb_phys);
+		fword("finish-device");
+
+		feval("\" setup-video\" $find");
+		if (POP()) {
+			ucell xt = POP();
+			PUSH((ucell)cb->fb_phys);
+			feval("to openbios-video-addr");
+			PUSH((ucell)cb->fb_width);
+			feval("to openbios-video-width");
+			PUSH((ucell)cb->fb_height);
+			feval("to openbios-video-height");
+			PUSH((ucell)cb->fb_bpp);
+			feval("to depth-bits");
+			PUSH((ucell)cb->fb_stride);
+			feval("to line-bytes");
+			PUSH(xt);
+			fword("execute");
+		} else {
+			POP();
+			POP();
+		}
+	}
+
+	/* Wire coreboot serial console into pc-serial FCode driver if available */
+	if (cb->has_serial && cb->serial_base) {
+		uint32_t shift = 0;
+
+		if (cb->serial_regwidth == 2)
+			shift = 1;
+		else if (cb->serial_regwidth >= 4)
+			shift = 2;
+
+		push_str("/");
+		fword("find-device");
+		fword("new-device");
+		push_str("serial");
+		fword("device-name");
+		push_str("serial");
+		fword("device-type");
+		set_int_property(get_cur_dev(), "mmio?",
+				 cb->serial_type == CB_SERIAL_TYPE_MEMORY_MAPPED ? 1 : 0);
+		if (cb->serial_type == CB_SERIAL_TYPE_MEMORY_MAPPED)
+			set_int_property(get_cur_dev(), "address",
+					 (ucell)cb->serial_base);
+		else
+			set_int_property(get_cur_dev(), "io-base",
+					 (ucell)cb->serial_base);
+		if (shift)
+			set_int_property(get_cur_dev(), "reg-shift", shift);
+		if (cb->serial_baud)
+			set_int_property(get_cur_dev(), "baud",
+					 cb->serial_baud);
+		if (cb->serial_input_hertz)
+			set_int_property(get_cur_dev(), "clock-frequency",
+					 cb->serial_input_hertz);
+		feval("\" eval-fcode-module\" $find");
+		if (POP()) {
+			ucell xt = POP();
+			push_str("pc-serial");
+			PUSH(xt);
+			fword("execute");
+		} else {
+			POP();
+			POP();
+		}
+		fword("finish-device");
+	}
+
+	device_end();
+}

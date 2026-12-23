@@ -49,7 +49,7 @@ CONFIG_NTFS=y
 # CONFIG_DEBUG_EXT2FS is not set
 
 # Miscellaneous
-# CONFIG_LINUXBIOS is not set
+# CONFIG_COREBOOT is not set
 
 # Drivers
 CONFIG_DRIVER_PCI=y

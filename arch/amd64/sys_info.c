@@ -28,8 +28,8 @@ void collect_sys_info(struct sys_info *info)
     debug("boot arg = %#lx\n", info->boot_arg);
 
     collect_elfboot_info(info);
-#ifdef CONFIG_LINUXBIOS
-    collect_linuxbios_info(info);
+#ifdef CONFIG_COREBOOT
+    collect_coreboot_info(info);
 #endif
 #ifdef CONFIG_IMAGE_ELF_MULTIBOOT
     collect_multiboot_info(info);

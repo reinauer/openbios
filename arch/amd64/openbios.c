@@ -39,6 +39,9 @@ arch_init( void )
 {
 	openbios_init();
 	modules_init();
+#ifdef CONFIG_COREBOOT
+	coreboot_dt_init(&sys_info);
+#endif
 	fword("x86-probe-devices");
 	device_end();
 	bind_func("platform-boot", boot );
