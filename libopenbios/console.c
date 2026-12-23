@@ -47,7 +47,9 @@ struct _console_ops console_ops = {
 
 void init_console(struct _console_ops ops)
 {
-    console_ops = ops;
+    console_ops.putchar = ops.putchar ? ops.putchar : dummy_putchar;
+    console_ops.availchar = ops.availchar ? ops.availchar : dummy_availchar;
+    console_ops.getchar = ops.getchar ? ops.getchar : dummy_getchar;
 }
 
 int putchar(int c)

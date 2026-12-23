@@ -223,13 +223,17 @@ static const struct linux_nodeops nodeops0 = {
 
 int obp_nbgetchar(void)
 {
-    return getchar();
+    fword("key?");
+    if (!POP())
+        return -1;
+    fword("key");
+    return (int)POP();
 }
 
 int obp_nbputchar(int ch)
 {
-    putchar(ch);
-
+    PUSH(ch);
+    fword("emit");
     return 0;
 }
 

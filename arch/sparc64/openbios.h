@@ -19,9 +19,4 @@
 
 int openbios(void);
 
-/* console.c */
-#ifdef CONFIG_DEBUG_CONSOLE
-extern void     video_init(void);
-#endif
-
 #endif   /* _H_OPENBIOS */

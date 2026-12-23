@@ -20,10 +20,6 @@ x86-y := \
 	sys_info.o \
 	entry.o
 
-x86-$(CONFIG_XBOX) += \
-	xbox/console.o \
-	xbox/methods.o
-
 X86_OBJS := $(addprefix $(ODIR)/target/arch/x86/,$(x86-y))
 
 $(eval $(call add-target-lib,x86,$(X86_OBJS)))

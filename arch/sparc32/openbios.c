@@ -1128,9 +1128,6 @@ int openbios(void)
 	escc_uart_init(hwdef->serial_base | (CONFIG_SERIAL_PORT? 0ULL: 4ULL),
                   CONFIG_SERIAL_SPEED);
 #endif
-#ifdef CONFIG_DEBUG_CONSOLE_VIDEO
-	kbd_init(hwdef->ms_kb_base);
-#endif
 #endif
 
         collect_sys_info(&sys_info);

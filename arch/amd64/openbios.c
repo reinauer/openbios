@@ -104,8 +104,6 @@ int openbios(void)
 #ifdef CONFIG_DEBUG_CONSOLE_SERIAL
 	uart_init(CONFIG_SERIAL_PORT, CONFIG_SERIAL_SPEED);
 #endif
-	/* Clear the screen.  */
-	cls();
 #endif
 
         collect_sys_info(&sys_info);
@@ -119,9 +117,6 @@ int openbios(void)
 
 	relocate(&sys_info);
 
-#ifdef CONFIG_DEBUG_CONSOLE
-	video_init();
-#endif
 #ifdef CONFIG_DEBUG_BOOT
 	printk("forth started.\n");
 	printk("initializing memory...");
