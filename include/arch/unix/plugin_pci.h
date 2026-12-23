@@ -9,6 +9,8 @@
 #ifndef __PLUGINS_PCI_H
 #define __PLUGINS_PCI_H
 
+#include <stdint.h>
+
 typedef struct pci_dev pci_dev_t;
 
 struct pci_dev {
@@ -16,10 +18,11 @@ struct pci_dev {
 	unsigned dev;
 	unsigned fn;
 
-	u8 *config;
+	uint8_t *config;
 	pci_dev_t *next;
 };
 
-int pci_register_device(unsigned bus, unsigned dev, unsigned fn, u8 *config);
+int pci_register_device(unsigned bus, unsigned dev, unsigned fn,
+			uint8_t *config);
 
 #endif

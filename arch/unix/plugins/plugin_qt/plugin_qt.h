@@ -1,44 +1,43 @@
-/* tag: qt plugin framebuffer class description
+/* tag: qt6 plugin framebuffer class description
  *
- * Copyright (C) 2003 Stefan Reinauer
+ * Copyright (C) 2003-2026 Stefan Reinauer
  *
  * See the file "COPYING" for further information about
  * the copyright and warranty status of this work.
  */
 
-#ifndef __framebufferwidget_h
-#define __framebufferwidget_h
+#ifndef OPENBIOS_PLUGIN_QT_H
+#define OPENBIOS_PLUGIN_QT_H
 
-#include <qapplication.h>
-#include <qwidget.h>
-#include <qimage.h>
-#include <qpainter.h>
-#include <qmenubar.h>
-#include <qpopupmenu.h>
-#include <qmessagebox.h>
-#include <qstatusbar.h>
-#include <qtimer.h>
+#include <QApplication>
+#include <QImage>
+#include <QKeyEvent>
+#include <QMenuBar>
+#include <QMessageBox>
+#include <QPainter>
+#include <QStatusBar>
+#include <QTimer>
+#include <QWidget>
 
 class FrameBufferWidget : public QWidget {
 	Q_OBJECT
-	public:
-		FrameBufferWidget(QWidget *parent=0, const char *name=0);
-		unsigned char *getFrameBuffer(void);
+public:
+	explicit FrameBufferWidget(QWidget *parent = nullptr);
+	unsigned char *getFrameBuffer();
 
-	public slots:
-		void quit();
-		void about();
-		void aboutQt();
-		void update();
+public slots:
+	void quit();
+	void about();
+	void aboutQt();
 
-	private:
-		QImage     buffer;
-		QMenuBar   *menu;
-		QStatusBar *status;
-		QTimer     *updatetimer;
-		void paintEvent ( QPaintEvent * );
-	protected:
-		void keyPressEvent(QKeyEvent * e);
+private:
+	QImage buffer;
+	QMenuBar *menu;
+	QTimer *updatetimer;
+
+protected:
+	void paintEvent(QPaintEvent *event) override;
+	void keyPressEvent(QKeyEvent *event) override;
 };
 
-#endif
+#endif /* OPENBIOS_PLUGIN_QT_H */

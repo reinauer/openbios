@@ -62,7 +62,7 @@ unsigned long virt_offset = 0;
 
 static ucell *memory;
 
-static int diskemu;
+static int diskemu = -1;
 
 static int segfault = 0;
 static int verbose = 0;
@@ -190,18 +190,30 @@ static int unix_availchar(void)
 		ungetc(tmp, stdin);
 		return -1;
 	}
+	if (feof(stdin)) {
+		fflush(stdout);
+		exit_terminal();
+		exit(0);
+	}
 	return 0;
 }
 
 static int unix_putchar(int c)
 {
 	putc(c, stdout);
+	fflush(stdout);
 	return c;
 }
 
 static int unix_getchar(void)
 {
-	return getc(stdin);
+	int c = getc(stdin);
+
+	if (c == EOF) {
+		exit_terminal();
+		exit(0);
+	}
+	return c;
 }
 
 static struct _console_ops unix_console_ops = {
@@ -288,22 +300,30 @@ void outl(u32 reg, u32 val)
  */
 
 static struct termios saved_termios;
+static int tty_saved = 0;
 
 static void init_terminal(void)
 {
 	struct termios termios;
 
-	tcgetattr(0, &saved_termios);
-	tcgetattr(0, &termios);
+	if (!isatty(STDIN_FILENO))
+		return;
+	if (tcgetattr(STDIN_FILENO, &saved_termios) < 0)
+		return;
+	tty_saved = 1;
+	termios = saved_termios;
 	termios.c_lflag &= ~(ICANON | ECHO);
-        termios.c_cc[VMIN] = 1;
-        termios.c_cc[VTIME] = 3; // 300 ms
-	tcsetattr(0, 0, &termios);
+	termios.c_cc[VMIN] = 1;
+	termios.c_cc[VTIME] = 3; // 300 ms
+	tcsetattr(STDIN_FILENO, TCSANOW, &termios);
 }
 
 static void exit_terminal(void)
 {
-	tcsetattr(0, 0, &saved_termios);
+	if (tty_saved) {
+		tcsetattr(STDIN_FILENO, TCSANOW, &saved_termios);
+		tty_saved = 0;
+	}
 }
 
 /*
@@ -332,10 +352,12 @@ segv_handler(int signo __attribute__ ((unused)),
 	if (PC >= (ucell) dict && PC <= (ucell) dict + dicthead)
 		addr = *(ucell *) PC;
 
-	printk("panic: segmentation violation at %x\n", (ucell)si->si_addr);
-	printk("dict=0x%x here=0x%x(dict+0x%x) pc=0x%x(dict+0x%x)\n",
-	       (ucell)dict, (ucell)dict + dicthead, dicthead, PC, PC - (ucell) dict);
-	printk("dstackcnt=%d rstackcnt=%d instruction=%x\n",
+	printk("panic: segmentation violation at " FMT_ucellx "\n", (ucell)(uintptr_t)si->si_addr);
+	printk("dict=0x" FMT_ucellx " here=0x" FMT_ucellx "(dict+0x" FMT_ucellx
+	       ") pc=0x" FMT_ucellx "(dict+0x" FMT_ucellx ")\n",
+	       (ucell)(uintptr_t)dict, (ucell)(uintptr_t)dict + dicthead,
+	       (ucell)dicthead, PC, PC - (ucell)(uintptr_t)dict);
+	printk("dstackcnt=%d rstackcnt=%d instruction=" FMT_ucellx "\n",
 	       dstackcnt, rstackcnt, addr);
 
 #ifdef CONFIG_DEBUG_DSTACK
@@ -524,17 +546,25 @@ arch_init( void )
 int
 read_from_disk( int channel, int unit, int blk, unsigned long mphys, int size )
 {
-	// channels and units not supported yet.
-	unsigned char *buf=(unsigned char *)mphys;
+	/* channels and units not supported yet */
+	unsigned char *buf = (unsigned char *)(uintptr_t)mphys;
+	ssize_t n, total = 0;
 
-	if(diskemu==-1)
+	(void)channel;
+	(void)unit;
+
+	if (diskemu < 0 || size < 0)
 		return -1;
 
-	//printk("read: ch=%d, unit=%d, blk=%ld, phys=%lx, size=%d\n",
-	//		channel, unit, blk, mphys, size);
+	if (lseek(diskemu, (off_t)blk * 512, SEEK_SET) == (off_t)-1)
+		return -1;
 
-	lseek(diskemu, (ducell)blk*512, SEEK_SET);
-	read(diskemu, buf, size);
+	while (total < size) {
+		n = read(diskemu, buf + total, (size_t)(size - total));
+		if (n <= 0)
+			return -1;
+		total += n;
+	}
 
 	return 0;
 }
@@ -573,7 +603,8 @@ int main(int argc, char *argv[])
 			{"plugin-path", 1, NULL, 'P'},
 			{"plugin", 1, NULL, 'p'},
 #endif
-			{"file", 1, NULL, 'f'}
+			{"file", 1, NULL, 'f'},
+			{NULL, 0, NULL, 0}
 		};
 
 		c = getopt_long(argc, argv, optstring, long_options,

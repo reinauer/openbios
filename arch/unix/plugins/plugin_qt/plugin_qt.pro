@@ -1,18 +1,23 @@
-# tag: qmake project file for OpenBIOS QT plugin
+# tag: qmake6 project file for OpenBIOS Qt 6 plugin
 #
-# Copyright (C) 2003 Stefan Reinauer
+# Copyright (C) 2003-2026 Stefan Reinauer
 #
 # See the file "COPYING" for further information about
 # the copyright and warranty status of this work.
-#
 
-TEMPLATE    = app
-CONFIG     += qt thread warn_on release
-LIBS	    = -shared
-INCLUDEPATH = qbuild $(ABSOINC) $(TOPDIR)/include $(PLUGINDIR)/plugin_pci
+TEMPLATE    = lib
+QT         += core gui widgets
+CONFIG     += plugin c++17 warn_on release
+TARGET      = plugin_qt
 DESTDIR     = qbuild
 OBJECTS_DIR = qbuild
 MOC_DIR     = qbuild
-TARGET      = plugin_qt.so
-HEADERS	    = $(PLUGINDIR)/plugin_qt/plugin_qt.h
-SOURCES	    = $(PLUGINDIR)/plugin_qt/plugin_qt.cpp $(PLUGINDIR)/plugin_qt/qt_main.cpp
+
+INCLUDEPATH += $$PWD $$OUT_PWD/qbuild $$(TOPDIR)/include $$(ABSOINC)
+
+macx {
+	QMAKE_LFLAGS_PLUGIN += -undefined dynamic_lookup
+}
+
+HEADERS = $$PWD/plugin_qt.h
+SOURCES = $$PWD/plugin_qt.cpp $$PWD/qt_main.cpp

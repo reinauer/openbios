@@ -1,7 +1,7 @@
 /* This logo was created by Stephan Lau,
  * created to xpm by Stefan Reinauer
  */
-static char *logo[] = {
+static const char *const logo[] = {
 /* columns rows colors chars-per-pixel */
 "300 80 44 1",
 "  c #010101",

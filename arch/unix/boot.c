@@ -9,9 +9,10 @@
 void boot(void);
 void *load_elf(char *spec);
 
-void
-*load_elf(char *spec)
+void *
+load_elf(char *spec)
 {
+	(void)spec;
 	return NULL;
 }
 

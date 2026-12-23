@@ -6,17 +6,18 @@
  * the copyright and warranty status of this work.
  */
 
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include "unix/plugins.h"
-#include "unix/plugin_pci.h"
+#include "arch/unix/plugins.h"
+#include "arch/unix/plugin_pci.h"
 
 #define DEBUG
 
-u32 pci_conf_addr = 0;
+uint32_t pci_conf_addr = 0;
 pci_dev_t *pci_devices = NULL;
 
-static pci_dev_t *find_device(u32 conf_addr)
+static pci_dev_t *find_device(uint32_t conf_addr)
 {
 	pci_dev_t *devs = pci_devices;
 	unsigned bus = (conf_addr >> 16) & 0xff;
@@ -38,10 +39,10 @@ static pci_dev_t *find_device(u32 conf_addr)
  * compatible interface to OpenBIOS' unix version of the kernel.
  */
 
-static u8 pci_inb(u32 reg)
+static uint8_t pci_inb(uint32_t reg)
 {
-	u32 basereg = (reg & 0xfffc);
-	u32 basepos = (reg & 0x03);
+	uint32_t basereg = (reg & 0xfffc);
+	uint32_t basepos = (reg & 0x03);
 	pci_dev_t *dev;
 
 	if (basereg == 0xcf8) {
@@ -56,10 +57,10 @@ static u8 pci_inb(u32 reg)
 	return dev->config[(pci_conf_addr + basepos) & 0xff];
 }
 
-static u16 pci_inw(u32 reg)
+static uint16_t pci_inw(uint32_t reg)
 {
-	u32 basereg = (reg & 0xfffc);
-	u32 basepos = (reg & 0x02);
+	uint32_t basereg = (reg & 0xfffc);
+	uint32_t basepos = (reg & 0x02);
 	pci_dev_t *dev;
 
 	if (basereg == 0xcf8) {
@@ -71,12 +72,12 @@ static u16 pci_inw(u32 reg)
 	if (!dev || !dev->config)
 		return 0xffff;
 
-	return *(u16 *) (dev->config + ((pci_conf_addr + basepos) & 0xff));
+	return *(uint16_t *) (dev->config + ((pci_conf_addr + basepos) & 0xff));
 }
 
-static u32 pci_inl(u32 reg)
+static uint32_t pci_inl(uint32_t reg)
 {
-	u32 basereg = (reg & 0xfffc);
+	uint32_t basereg = (reg & 0xfffc);
 	pci_dev_t *dev;
 
 	if (basereg == 0xcf8) {
@@ -88,13 +89,13 @@ static u32 pci_inl(u32 reg)
 	if (!dev || !dev->config)
 		return 0xffffffff;
 
-	return *(u32 *) (dev->config + (pci_conf_addr & 0xff));
+	return *(uint32_t *) (dev->config + (pci_conf_addr & 0xff));
 }
 
-static void pci_outb(u32 reg, u8 val)
+static void pci_outb(uint32_t reg, uint8_t val)
 {
-	u32 basereg = (reg & 0xfffc);
-	u32 basepos = (reg & 0x03);
+	uint32_t basereg = (reg & 0xfffc);
+	uint32_t basepos = (reg & 0x03);
 	pci_dev_t *dev;
 
 	if (basereg == 0xcf8) {
@@ -111,10 +112,10 @@ static void pci_outb(u32 reg, u8 val)
 	dev->config[pci_conf_addr & 0xff] = val;
 }
 
-static void pci_outw(u32 reg, u16 val)
+static void pci_outw(uint32_t reg, uint16_t val)
 {
-	u32 basereg = (reg & 0xfffc);
-	u32 basepos = (reg & 0x02);
+	uint32_t basereg = (reg & 0xfffc);
+	uint32_t basepos = (reg & 0x02);
 	pci_dev_t *dev;
 
 	if (basereg == 0xcf8) {
@@ -128,12 +129,12 @@ static void pci_outw(u32 reg, u16 val)
 	if (!dev || !dev->config)
 		return;
 
-	*(u16 *) (dev->config + (pci_conf_addr & 0xff)) = val;
+	*(uint16_t *) (dev->config + (pci_conf_addr & 0xff)) = val;
 }
 
-static void pci_outl(u32 reg, u32 val)
+static void pci_outl(uint32_t reg, uint32_t val)
 {
-	u32 basereg = (reg & 0xfffc);
+	uint32_t basereg = (reg & 0xfffc);
 	pci_dev_t *dev;
 
 	if (basereg == 0xcf8) {
@@ -146,16 +147,16 @@ static void pci_outl(u32 reg, u32 val)
 	if (!dev || !dev->config)
 		return;
 
-	*(u32 *) (dev->config + (pci_conf_addr & 0xff)) = val;
+	*(uint32_t *) (dev->config + (pci_conf_addr & 0xff)) = val;
 }
 
 static io_ops_t pci_io_ops = {
-      inb:pci_inb,
-      inw:pci_inw,
-      inl:pci_inl,
-      outb:pci_outb,
-      outw:pci_outw,
-      outl:pci_outl
+	.inb = pci_inb,
+	.inw = pci_inw,
+	.inl = pci_inl,
+	.outb = pci_outb,
+	.outw = pci_outw,
+	.outl = pci_outl
 };
 
 /*
@@ -163,10 +164,10 @@ static io_ops_t pci_io_ops = {
  */
 
 int pci_register_device(unsigned bus, unsigned dev, unsigned fn,
-			u8 * config)
+			uint8_t *config)
 {
 	pci_dev_t *newdev;
-	u32 caddr = (1 << 31) | (bus << 16) | (dev << 11) | (fn << 8);
+	uint32_t caddr = (1u << 31) | (bus << 16) | (dev << 11) | (fn << 8);
 
 	if (find_device(caddr)) {
 		printf("Error: pci device %02x:%02x.%01x already exists\n",
