@@ -108,7 +108,7 @@ select_prefix()
 {
     BASEARCH=$(basearch $ARCH)
     for target_arch ; do
-        TARGETS="${target_arch}-unknown-linux-gnu- ${target_arch}-linux-gnu- ${target_arch}-linux- ${target_arch}-elf- ${target_arch}-none-elf- ${target_arch}-eabi- ${target_arch}-none-eabi-"
+        TARGETS="${target_arch}-unknown-linux-gnu- ${target_arch}-linux-gnu- ${target_arch}-linux-gnueabi- ${target_arch}-linux-gnueabihf- ${target_arch}-linux- ${target_arch}-elf- ${target_arch}-none-elf- ${target_arch}-eabi- ${target_arch}-none-eabi-"
 
         if [ x"$CROSS_COMPILE" != "x" ]; then
             TARGETS=$CROSS_COMPILE
