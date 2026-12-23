@@ -178,6 +178,7 @@ h# 120 constant lfn-buf-sz              \ 288 B (20 LFN slots * 13 = 260 + NUL)
 ;
 
 : init-io ( ih -- ok? )
+  dup 0= if drop false exit then
   dup to v-ih
   dup ihandle>phandle " seek" rot find-method 0= if drop false exit then
   to v-seek-xt
@@ -317,14 +318,13 @@ h# 120 constant lfn-buf-sz              \ 288 B (20 LFN slots * 13 = 260 + NUL)
     ?dup if
       bpb-vol-buf d# 11 move
       d# 11 to bpb-vol-len
-      begin bpb-vol-len 0> while
-        bpb-vol-buf bpb-vol-len 1- + c@ h# 20 = if
-          bpb-vol-len 1- to bpb-vol-len
-        else
-          bpb-vol-len negate to bpb-vol-len
+      begin
+        bpb-vol-len 0> dup if
+          drop bpb-vol-buf bpb-vol-len 1- + c@ h# 20 =
         then
+      while
+        bpb-vol-len 1- to bpb-vol-len
       repeat
-      bpb-vol-len 0< if bpb-vol-len negate to bpb-vol-len then
     then
   then
 
@@ -505,14 +505,13 @@ h# 120 constant lfn-buf-sz              \ 288 B (20 LFN slots * 13 = 260 + NUL)
 
   \ Base name: bytes 0..7, trim trailing spaces
   8 to sf-end
-  begin sf-end 0> while
-    dup sf-end 1- + c@ h# 20 = if
-      sf-end 1- to sf-end
-    else
-      sf-end negate to sf-end
+  begin
+    sf-end 0> dup if
+      drop dup sf-end 1- + c@ h# 20 =
     then
+  while
+    sf-end 1- to sf-end
   repeat
-  sf-end 0< if sf-end negate to sf-end then
 
   0 to sf-i
   begin sf-i sf-end u< while
@@ -527,14 +526,13 @@ h# 120 constant lfn-buf-sz              \ 288 B (20 LFN slots * 13 = 260 + NUL)
 
   \ Extension: bytes 8..10, trim trailing spaces
   3 to sf-end
-  begin sf-end 0> while
-    dup 8 + sf-end 1- + c@ h# 20 = if
-      sf-end 1- to sf-end
-    else
-      sf-end negate to sf-end
+  begin
+    sf-end 0> dup if
+      drop dup 8 + sf-end 1- + c@ h# 20 =
     then
+  while
+    sf-end 1- to sf-end
   repeat
-  sf-end 0< if sf-end negate to sf-end then
 
   sf-end 0> if
     h# 2e wk-sfn-buf sfn-len + c!       \ '.'
@@ -820,7 +818,8 @@ external
   0 to vol-name-buf  0 to vol-name-len
   0 to open-path-buf  0 to open-path-len
 
-  my-parent init-io 0= if false exit then
+  my-parent dup 0= if drop false exit then
+  init-io 0= if false exit then
 
   d# 11 alloc-mem dup to vol-name-buf to bpb-vol-buf
   mount-fat 0= if

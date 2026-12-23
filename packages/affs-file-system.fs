@@ -186,6 +186,7 @@ h# fffd h# ffff wljoin constant st-file \ -3 as 32-bit unsigned
 ;
 
 : resolve-ih-io ( ih -- flag )
+  dup 0= if drop false exit then
   dup to v-ih
   ihandle>phandle
   dup " seek" rot find-method if to v-seek-xt else drop false exit then
@@ -531,6 +532,7 @@ external
 
 \ Instance method: ( -- flag )
 : open ( -- flag )
+  my-parent 0= if false exit then
   0 to inst-cache-buf
   0 to inst-vol-buf
   0 to inst-path-buf

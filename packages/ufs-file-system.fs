@@ -233,6 +233,7 @@ h# 100     constant max-ino-sz          \ 256 B holds both UFS1 (128B) and UFS2 
 ;
 
 : init-io ( ih -- ok? )
+  dup 0= if drop false exit then
   dup to v-ih
   dup ihandle>phandle " seek" rot find-method 0= if drop false exit then
   to v-seek-xt
@@ -329,14 +330,13 @@ h# 100     constant max-ino-sz          \ 256 B holds both UFS1 (128B) and UFS2 
   sb-vol-buf if
     dup h# 2a8 + sb-vol-buf d# 32 move
     0 to sb-vol-len
-    begin sb-vol-len d# 32 u< while
-      sb-vol-buf sb-vol-len + c@ 0= if
-        sb-vol-len negate to sb-vol-len
-      else
-        sb-vol-len 1+ to sb-vol-len
+    begin
+      sb-vol-len d# 32 u< dup if
+        drop sb-vol-buf sb-vol-len + c@ 0<>
       then
+    while
+      sb-vol-len 1+ to sb-vol-len
     repeat
-    sb-vol-len 0< if sb-vol-len negate to sb-vol-len then
   then
 
   drop true
@@ -828,7 +828,8 @@ external
   0 to vol-name-buf  0 to vol-name-len
   0 to open-path-buf  0 to open-path-len
 
-  my-parent init-io 0= if false exit then
+  my-parent dup 0= if drop false exit then
+  init-io 0= if false exit then
 
   d# 32 alloc-mem dup to vol-name-buf to sb-vol-buf
   mount-ufs 0= if

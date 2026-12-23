@@ -36,7 +36,8 @@ fcode-version3
 0 instance value cur-write?
 
 : parent-method ( str len -- xt | 0 )
-  my-parent ihandle>phandle find-method 0= if
+  my-parent ?dup 0= if 2drop 0 exit then
+  ihandle>phandle find-method 0= if
     0
   then
 ;
@@ -167,6 +168,7 @@ external
 \ instance's max-transfer and block-size methods. Returns -1 if the
 \ operation succeeds, 0 otherwise.
 : open ( -- flag )
+  my-parent 0= if false exit then
   " read-blocks" parent-method dup 0= if
     drop false exit
   then

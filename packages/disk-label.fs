@@ -25,7 +25,8 @@ variable fs-handlers
 0 instance value filesystem-ph
 
 : parent-method ( str len -- xt | 0 )
-  my-parent ihandle>phandle find-method 0= if
+  my-parent ?dup 0= if 2drop 0 exit then
+  ihandle>phandle find-method 0= if
     0
   then
 ;
@@ -86,6 +87,7 @@ external
 ;
 
 : open ( -- flag )
+  my-parent 0= if false exit then
   0 to filesystem-ph
   " seek" parent-method to parent-seek-xt
   " tell" parent-method to parent-tell-xt

@@ -140,6 +140,7 @@ h# 1e00 constant wk-vol-id              \ 32 B: saved PVD volume identifier
 0 value iso-work
 
 : init-io ( ih -- ok? )
+  dup 0= if drop false exit then
   dup to io-ih
   dup ihandle>phandle " seek" rot find-method 0= if
     drop false exit
@@ -263,15 +264,13 @@ h# 1e00 constant wk-vol-id              \ 32 B: saved PVD volume identifier
       iso-work wk-vol-id + to mount-vol-buf
       over d# 40 + mount-vol-buf d# 32 move
       d# 32 to mount-vol-len
-      begin mount-vol-len 0> while
-        mount-vol-buf mount-vol-len 1- + c@ h# 20 = if
-          mount-vol-len 1- to mount-vol-len
-        else
-          \ Stop trimming: use a quick exit via separate word? Use flag below
-          mount-vol-len negate to mount-vol-len
+      begin
+        mount-vol-len 0> dup if
+          drop mount-vol-buf mount-vol-len 1- + c@ h# 20 =
         then
+      while
+        mount-vol-len 1- to mount-vol-len
       repeat
-      mount-vol-len 0< if mount-vol-len negate to mount-vol-len then
     then
     \ Supplementary Volume Descriptor (type 2): check for Joliet
     over 2 vd-match? if
@@ -780,7 +779,8 @@ external
   0 to vol-id-buf  0 to vol-id-len
   0 to open-path-buf  0 to open-path-len
 
-  my-parent init-io 0= if false exit then
+  my-parent dup 0= if drop false exit then
+  init-io 0= if false exit then
   io-seek-xt to inst-seek-xt
   io-read-xt to inst-read-xt
 

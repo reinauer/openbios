@@ -174,11 +174,42 @@ defer fcode-c@             \ get byte
 \   5.2.2.5 modulo-65536 checksum and Sun OBP end-around-carry checksum.
 \   Skips verification if stored checksum is 0 or spread is 0.
 
+: (fcode-cpeek) ( addr -- byte true | false )
+  s" cpeek" $find if
+    execute
+  else
+    2drop c@ true
+  then
+  ;
+
+: (fcode-range-ok?) ( len -- ok? )
+  ['] fcode-c@ behavior ['] c@ <> if
+    drop true exit
+  then
+  9 - fcode-spread *
+  fcode-stream tuck +
+  2dup u> if 2drop false exit then
+  over (fcode-cpeek) 0= if 2drop false exit then drop
+  dup (fcode-cpeek) 0= if 2drop false exit then drop
+  swap
+  begin 2dup - h# 1000 u> while
+    h# 1000 +
+    dup (fcode-cpeek) 0= if 2drop false exit then drop
+  repeat
+  2drop true
+  ;
+
 : fcode-checksum-ok? ( stored-sum len -- ok? )
   over 0= fcode-spread 0= or if
     2drop true exit
   then
-  dup 8 < if
+  dup 8 u< over h# 400000 u> or if
+    2drop false exit
+  then
+  dup 8 = if
+    drop 0= exit
+  then
+  dup (fcode-range-ok?) 0= if
     2drop false exit
   then
   8 - 0 swap

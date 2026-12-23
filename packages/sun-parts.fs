@@ -31,7 +31,8 @@ fcode-version3
 0 instance value arg-len
 
 : parent-method ( str len -- xt | 0 )
-  my-parent ihandle>phandle find-method 0= if
+  my-parent ?dup 0= if 2drop 0 exit then
+  ihandle>phandle find-method 0= if
     0
   then
 ;
@@ -112,6 +113,7 @@ external
 
 \ ( -- flag )
 : open ( -- flag )
+  my-parent 0= if false exit then
   0 to filesystem-ph
   0 to part-type
   " read" parent-method to read-xt

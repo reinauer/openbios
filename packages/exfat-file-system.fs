@@ -195,6 +195,7 @@ h# 400 constant fat-cache-sz            \ 1 KiB FAT cache
 ;
 
 : init-io ( ih -- ok? )
+  dup 0= if drop false exit then
   dup to v-ih
   dup ihandle>phandle " seek" rot find-method 0= if drop false exit then
   to v-seek-xt
@@ -660,7 +661,8 @@ external
   0 to vol-name-buf  0 to vol-name-len
   0 to open-path-buf  0 to open-path-len
 
-  my-parent init-io 0= if false exit then
+  my-parent dup 0= if drop false exit then
+  init-io 0= if false exit then
   mount-exfat 0= if false exit then
   save-inst-vol
 
