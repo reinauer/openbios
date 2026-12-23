@@ -658,7 +658,7 @@ defer fb8-invertrect
   ;
 
 : fb8-blink-screen ( -- )
-  fb8-invert-screen 2000 ms
+  fb8-invert-screen d# 50 ms
   fb8-invert-screen
   ;
   
