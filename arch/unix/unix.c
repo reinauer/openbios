@@ -405,13 +405,9 @@ static void init_memory(void)
 	}
 
 	memset (memory, 0, MEMORY_SIZE);
-	/* we push start and end of memory to the stack
-	 * so that it can be used by the forth word QUIT
-	 * to initialize the memory allocator
-	 */
-
-	PUSH((ucell) memory);
-	PUSH((ucell) memory + MEMORY_SIZE);
+	PUSH((ucell)memory);
+	PUSH((ucell)MEMORY_SIZE);
+	fword("init-mem");
 }
 
 void exception(__attribute__((unused)) cell no)

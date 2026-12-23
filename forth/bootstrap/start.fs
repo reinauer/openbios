@@ -47,8 +47,7 @@ variable init-chain
   !
 ;
 
-: initialize-forth          ( startmem endmem -- )
-  over - init-mem
+: initialize-forth          ( -- )
   init-pockets
   init-tmp-comp
   init-builtin-terminal
@@ -63,6 +62,7 @@ variable init-chain
 
 \ compiler entrypoint
 : initialize                ( startmem endmem -- )
+  over - init-mem
   initialize-forth
   s" OpenBIOS kernel started." type cr
   quit

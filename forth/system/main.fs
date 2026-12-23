@@ -53,7 +53,7 @@ variable QUIESCE-list
 
 
 \ OpenFirmware entrypoint
-: initialize-of ( startmem endmem -- )
+: initialize-of ( -- )
   initialize-forth
 
   PREPOST-list begin list-get while @ execute repeat

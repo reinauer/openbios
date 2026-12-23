@@ -45,9 +45,6 @@ static void init_memory(void)
 	 * C/Forth firmware heap and bind Forth alloc-mem/free-mem. */
 	heap_add_region((void *)0x10000, 0x90000);
 	heap_bind_forth();
-
-	PUSH(0);
-	PUSH(0);
 }
 
 extern void x86_arch_peek(void);

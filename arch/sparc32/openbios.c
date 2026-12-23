@@ -803,9 +803,6 @@ static void init_memory(void)
     sparc32_register_heap_slab(virt, phys, MEMORY_SIZE);
     heap_add_region(cell2pointer(virt), MEMORY_SIZE);
     heap_bind_forth();
-
-    PUSH(0);
-    PUSH(0);
 }
 
 /* ( size -- virt ) */

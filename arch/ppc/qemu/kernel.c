@@ -76,9 +76,6 @@ static void
 init_memory( void )
 {
 	heap_bind_forth();
-
-	PUSH(0);
-	PUSH(0);
 }
 
 int
