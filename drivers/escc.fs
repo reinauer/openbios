@@ -532,14 +532,14 @@ external
 : read ( addr len -- actual )
   dup 0<= if 2drop 0 exit then
   scc-sun-kbd? if
-    sunkbd-dataready? 0= if 2drop 0 exit then
+    sunkbd-dataready? 0= if 2drop -2 exit then
     0 -rot bounds ?do
       sunkbd-dataready? 0= if leave then
       sunkbd-readdata i c!
       1+
     loop
   else
-    escc-charav? 0= if 2drop 0 exit then
+    escc-charav? 0= if 2drop -2 exit then
     0 -rot bounds ?do
       escc-charav? 0= if leave then
       escc-getchar i c!

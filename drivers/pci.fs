@@ -639,6 +639,27 @@ h# fe800000 value pci-iova-cursor
   repeat
 ;
 
+: du-parse-hex64 ( -- lo32 hi32 )
+  0 0
+  begin
+    du-peekc dup -1 <> if
+      hex-digit?
+    else
+      drop false
+    then
+  while
+    rot
+    dup d# 28 rshift h# 0f and
+    >r
+    4 lshift u32-mask and
+    over or
+    nip
+    swap 4 lshift u32-mask and
+    r> or
+    du-ptr 1+ to du-ptr
+  repeat
+;
+
 : du-skip-comma ( -- flag )
   du-peekc h# 2c = if
     du-ptr 1+ to du-ptr true
@@ -682,7 +703,7 @@ h# fe800000 value pci-iova-cursor
       du-parse-hex to du-dev
       du-skip-comma if du-parse-hex to du-fn then
       du-skip-comma if du-parse-hex to du-reg then
-      du-skip-comma if du-parse-hex to du-lo then
+      du-skip-comma if du-parse-hex64 to du-mid to du-lo then
     endof
     \ Configuration space: "DD" or "DD,F"
     pci-space-cfg to du-ss
@@ -803,6 +824,8 @@ h# fe800000 value pci-iova-cursor
   pci-unit-buf eu-pos
 ;
 
+defer probe-pci-vec
+
 \ -------------------------------------------------------------------------
 \ Public IEEE 1275 PCI Bus Binding Rev 2.1 methods
 \ -------------------------------------------------------------------------
@@ -845,6 +868,10 @@ external
 
 : pci-map-out ( virt size -- )
   2drop
+;
+
+: probe-pci ( -- )
+  probe-pci-vec
 ;
 
 headerless
@@ -917,6 +944,7 @@ headerless
     " (ebus-encode-unit)" ['] ebus-encode-unit  3 pick execute
     " (isa-decode-unit)"  ['] isa-decode-unit   3 pick execute
     " (isa-encode-unit)"  ['] isa-encode-unit   3 pick execute
+    " probe-pci"          ['] probe-pci         3 pick execute
     drop
   then
 ;
@@ -1060,6 +1088,9 @@ headerless
     cb-bdf cb-idx dup 4 * pci-reg-bar0 + configure-one-bar
     dev-assigned cb-idx cells + @ decode-bar-raw drop nip
     pci-space-mem64 = if
+      cb-idx 1+ cb-nbars < if
+        0 cb-bdf cb-idx 1+ 4 * pci-reg-bar0 + cfg-l!
+      then
       0 to bar-omask
       cb-idx 2 + to cb-idx
     else
@@ -1352,10 +1383,95 @@ headerless
   fn-buf fn-pos
 ;
 
+create pci-compat-buf d# 64 allot
+0 value pc-pos
+
+: pc-reset ( -- )
+  0 to pc-pos
+;
+
+: pc-c! ( ch -- )
+  pc-pos d# 63 < if
+    pci-compat-buf pc-pos + c!
+    pc-pos 1+ to pc-pos
+  else
+    drop
+  then
+;
+
+: pc-str ( str len -- )
+  bounds ?do i c@ pc-c! loop
+;
+
+: pc-hex ( u -- )
+  base @ >r hex
+  <# u#s u#> pc-str
+  r> base !
+;
+
+: pc-hex2 ( u -- )
+  base @ >r hex
+  h# ff and <# u# u# u#> pc-str
+  r> base !
+;
+
+: pc-append-compat ( -- )
+  pci-compat-buf pc-pos encode-string append-prop
+;
+
+0 value sc-bdf
+0 value sc-htype
+
+0 value fbc-rev
+0 value fbc-svid
+0 value fbc-sdid
+
+: build-fallback-pci-compat ( -- )
+  sc-bdf pci-reg-revision-id + cfg-b@ to fbc-rev
+  sc-htype h# 7f and 0= if
+    sc-bdf pci-reg-subsys-vid + cfg-w@ to fbc-svid
+    sc-bdf pci-reg-subsys-id  + cfg-w@ to fbc-sdid
+  else
+    0 to fbc-svid
+    0 to fbc-sdid
+  then
+  0 to prop-acc-len
+
+  fbc-svid 0<> if
+    pc-reset " pci" pc-str cur-vid pc-hex h# 2c pc-c! cur-did pc-hex
+    h# 2e pc-c! fbc-svid pc-hex h# 2e pc-c! fbc-sdid pc-hex
+    h# 2e pc-c! fbc-rev pc-hex pc-append-compat
+
+    pc-reset " pci" pc-str cur-vid pc-hex h# 2c pc-c! cur-did pc-hex
+    h# 2e pc-c! fbc-svid pc-hex h# 2e pc-c! fbc-sdid pc-hex
+    pc-append-compat
+
+    pc-reset " pci" pc-str fbc-svid pc-hex h# 2c pc-c! fbc-sdid pc-hex
+    pc-append-compat
+  then
+
+  pc-reset " pci" pc-str cur-vid pc-hex h# 2c pc-c! cur-did pc-hex
+  h# 2e pc-c! fbc-rev pc-hex pc-append-compat
+
+  pc-reset " pci" pc-str cur-vid pc-hex h# 2c pc-c! cur-did pc-hex
+  pc-append-compat
+
+  pc-reset " pciclass," pc-str cur-cls pc-hex2 cur-sub pc-hex2 cur-if pc-hex2
+  pc-append-compat
+
+  pc-reset " pciclass," pc-str cur-cls pc-hex2 cur-sub pc-hex2
+  pc-append-compat
+
+  prop-acc-addr prop-acc-len " compatible" property
+;
+
 : set-default-pci-identity ( -- )
   " name" has-prop? 0= if
     format-pci-vid-did 2dup device-name
     drop d# 24 free-mem
+  then
+  " compatible" has-prop? 0= if
+    build-fallback-pci-compat
   then
   cur-cls pci-cls-network = if
     " network-type" has-prop? 0= if
@@ -1877,7 +1993,7 @@ create gem-mac 6 allot
   0 encode-int " #size-cells" property
   1 encode-int " interrupts" property
   new-device
-  " kb_ps2" device-name " serial" device-type
+  " kb_ps2" device-name " keyboard" device-type
   0 encode-int " reg" property
   -1 encode-int " keyboard" property
   h# 60 encode-int " address" property
@@ -1940,7 +2056,7 @@ create gem-mac 6 allot
   0 encode-int " #size-cells" property
   0 encode-int " interrupts" property
   new-device
-  " keyboard" device-name " serial" device-type
+  " keyboard" device-name " keyboard" device-type
   0 encode-int " reg" property
   -1 encode-int " keyboard" property
   h# 60 encode-int " address" property
@@ -2073,8 +2189,6 @@ create gem-mac 6 allot
 0 value sc-bus
 0 value sc-dev
 0 value sc-fn
-0 value sc-bdf
-0 value sc-htype
 0 value sc-multi
 0 value sc-nbars
 0 value sc-rom
@@ -2108,6 +2222,7 @@ defer scan-pci-bus-vec
               0 pci-space-cfg sb-bdf 0 0 encode-pci-phys
               sb-pin encode-int encode+
               pci-host-ph encode-int encode+
+              0 encode-int encode+ 0 encode-int encode+ 0 encode-int encode+
               sb-bdf d# 11 rshift 2 lshift sb-pin + 1- h# 10 + h# 1f and
               encode-int encode+
               append-prop
@@ -2130,15 +2245,27 @@ defer scan-pci-bus-vec
 
 : configure-simba-bridge ( cfg-bdf -- )
   set-bridge-alias
+  0 to prop-acc-len
   dup 8 rshift 7 and 1 = if
     \ pciA (fn 1): IO 0x1fe02000000-0x1fe027fffff, MEM 0x1ff20000000-0x1ff5fffffff
     h# 0f over h# de + cfg-b!
     h# 06 over h# df + cfg-b!
+    0 pci-space-io 0 0 0 encode-pci-phys
+    0 pci-space-io 0 0 0 encode-pci-phys encode+
+    h# 00800000 encode-pci-size64 encode+ append-prop
+    0 pci-space-mem32 0 0 h# 20000000 encode-pci-phys
+    0 pci-space-mem32 0 0 h# 20000000 encode-pci-phys encode+
+    h# 40000000 encode-pci-size64 encode+ append-prop
+    prop-acc-addr prop-acc-len " ranges" property
     \ Interrupt map for onboard NIC (1:1.0 -> 0x21) & IDE (1:3.0 -> 0x20)
     0 pci-space-cfg h# 010800 0 0 encode-pci-phys
-    1 encode-int encode+ pci-host-ph encode-int encode+ h# 21 encode-int encode+
+    1 encode-int encode+ pci-host-ph encode-int encode+
+    0 encode-int encode+ 0 encode-int encode+ 0 encode-int encode+
+    h# 21 encode-int encode+
     0 pci-space-cfg h# 011800 0 0 encode-pci-phys encode+
-    1 encode-int encode+ pci-host-ph encode-int encode+ h# 20 encode-int encode+
+    1 encode-int encode+ pci-host-ph encode-int encode+
+    0 encode-int encode+ 0 encode-int encode+ 0 encode-int encode+
+    h# 20 encode-int encode+
     " interrupt-map" property
     h# 00fff800 encode-int 0 encode-int encode+ 0 encode-int encode+
     7 encode-int encode+ " interrupt-map-mask" property
@@ -2146,6 +2273,13 @@ defer scan-pci-bus-vec
     \ pciB (fn 0): IO 0x1fe02800000-0x1fe02ffffff, MEM 0x1ff60000000-0x1ff9fffffff
     h# f0 over h# de + cfg-b!
     h# 18 over h# df + cfg-b!
+    0 pci-space-io 0 0 h# 00800000 encode-pci-phys
+    0 pci-space-io 0 0 h# 00800000 encode-pci-phys encode+
+    h# 00800000 encode-pci-size64 encode+ append-prop
+    0 pci-space-mem32 0 0 h# 60000000 encode-pci-phys
+    0 pci-space-mem32 0 0 h# 60000000 encode-pci-phys encode+
+    h# 40000000 encode-pci-size64 encode+ append-prop
+    prop-acc-addr prop-acc-len " ranges" property
   then
   drop
 ;
@@ -2210,6 +2344,25 @@ defer scan-pci-bus-vec
 
   br-sec encode-int br-sub encode-int encode+ " bus-range" property
 
+  " ranges" has-prop? 0= if
+    0 to prop-acc-len
+    pci-io-cursor br-old-io > if
+      0 pci-space-io 0 0 br-old-io encode-pci-phys
+      0 pci-space-io 0 0 br-old-io encode-pci-phys encode+
+      pci-io-cursor br-old-io - encode-pci-size64 encode+
+      append-prop
+    then
+    pci-mem-cursor br-old-mem > if
+      0 pci-space-mem32 0 0 br-old-mem encode-pci-phys
+      0 pci-space-mem32 0 0 br-old-mem encode-pci-phys encode+
+      pci-mem-cursor br-old-mem - encode-pci-size64 encode+
+      append-prop
+    then
+    prop-acc-len 0<> if
+      prop-acc-addr prop-acc-len " ranges" property
+    then
+  then
+
   r> to br-old-io r> to br-old-mem r> to br-sub r> to br-sec r> to br-pri r> to br-bdf
 ;
 
@@ -2240,8 +2393,10 @@ defer scan-pci-bus-vec
     then
   then
 
-  dup pci-reg-min-gnt + cfg-b@ encode-int " min-grant" property
-  dup pci-reg-max-lat + cfg-b@ encode-int " max-latency" property
+  sc-htype h# 7f and 0= if
+    dup pci-reg-min-gnt + cfg-b@ encode-int " min-grant" property
+    dup pci-reg-max-lat + cfg-b@ encode-int " max-latency" property
+  then
 
   dup pci-reg-status + cfg-w@
   dup d# 10 rshift 3 and encode-int " devsel-speed" property
@@ -2249,9 +2404,11 @@ defer scan-pci-bus-vec
   dup pci-sts-66mhz     and if 0 0 " 66mhz-capable" property then
   pci-sts-udf           and if 0 0 " udf-supported" property then
 
-  dup pci-reg-subsys-vid + cfg-w@ ?dup if encode-int " subsystem-vendor-id" property then
-  dup pci-reg-subsys-id  + cfg-w@ ?dup if encode-int " subsystem-id" property then
-  pci-reg-cache-line + cfg-w@ encode-int " cache-line-size" property
+  sc-htype h# 7f and 0= if
+    dup pci-reg-subsys-vid + cfg-w@ ?dup if encode-int " subsystem-vendor-id" property then
+    dup pci-reg-subsys-id  + cfg-w@ ?dup if encode-int " subsystem-id" property then
+  then
+  pci-reg-cache-line + cfg-b@ ?dup if encode-int " cache-line-size" property then
 ;
 
 : install-pci-bridge-methods ( -- )
@@ -2442,6 +2599,73 @@ defer scan-pci-bus-vec
 
 ' scan-pci-bus-std to scan-pci-bus-vec
 
+0 value psp-dev
+
+: pci-slot-present? ( dev -- flag )
+  to psp-dev
+  pci-host-ph child
+  begin dup while
+    " reg" 2 pick get-package-property 0= if
+      dup 4 >= if
+        decode-int nip nip
+        dup h# 03000000 and pci-space-cfg = if
+          d# 11 rshift h# 1f and
+          psp-dev = if drop true exit then
+        else
+          drop
+        then
+      else
+        2drop
+      then
+    then
+    peer
+  repeat
+  drop false
+;
+
+: probe-pci-slot ( dev -- )
+  dup h# 1f u> if drop exit then
+  dup pci-slot-present? if drop exit then
+  false 0
+  begin
+    0 3 pick 2 pick configure-pci-device if
+      over 0= if swap drop true swap then
+    then
+    1+
+    2dup 8 < and 0=
+  until
+  2drop drop
+;
+
+: (probe-pci) ( -- )
+  pci-host-ph 0= if exit then
+  active-pkg-xt ?dup if execute else 0 then >r
+  active-pkg!-xt ?dup if pci-host-ph swap execute then
+  " pci-probe-list" $find if
+    execute
+    over + to du-end to du-ptr
+    begin du-ptr du-end u< while
+      du-peekc dup -1 <> if
+        hex-digit? if
+          drop
+          du-parse-hex probe-pci-slot
+          du-skip-comma drop
+        else
+          du-ptr 1+ to du-ptr
+        then
+      else
+        drop
+      then
+    repeat
+  else
+    2drop
+    d# 32 0 do i probe-pci-slot loop
+  then
+  r> active-pkg!-xt ?dup if execute else drop then
+;
+
+' (probe-pci) to probe-pci-vec
+
 \ -------------------------------------------------------------------------
 \ Host bridge setup, ranges, available, and interrupt-map
 \ -------------------------------------------------------------------------
@@ -2450,13 +2674,13 @@ defer scan-pci-bus-vec
   0 to prop-acc-len
   \ IO space: child 0 -> parent pci-io-base
   0 pci-space-io 0 0 0 encode-pci-phys
-  pci-io-base encode-int encode+
+  pci-io-base " #address-cells" root-int? encode-host-cell encode+
   pci-io-limit encode-pci-size64 encode+
   append-prop
 
   pci-plat plat-heathrow = if
     0 pci-space-mem32 0 0 0 encode-pci-phys
-    h# fd000000 encode-int encode+
+    h# fd000000 " #address-cells" root-int? encode-host-cell encode+
     h# 01000000 encode-pci-size64 encode+
     append-prop
   then
@@ -2464,12 +2688,13 @@ defer scan-pci-bus-vec
   \ Memory space
   pci-plat plat-prep = if
     0 pci-space-mem32 0 0 0 encode-pci-phys
-    h# c0100000 encode-int encode+
+    h# c0100000 " #address-cells" root-int? encode-host-cell encode+
+    pci-mem-limit encode-pci-size64 encode+
   else
     0 pci-space-mem32 0 0 h# 80000000 encode-pci-phys
-    h# 80000000 encode-int encode+
+    h# 80000000 " #address-cells" root-int? encode-host-cell encode+
+    pci-mem-limit h# 80000000 - encode-pci-size64 encode+
   then
-  pci-mem-limit encode-pci-size64 encode+
   append-prop
 
   prop-acc-addr prop-acc-len " ranges" property

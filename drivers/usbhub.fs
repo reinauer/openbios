@@ -350,13 +350,14 @@ d# 64 instance value en-bulkout-mps
 ;
 
 : set-common-child-props ( -- )
-  en-port     encode-int " reg"             property
+  en-port     encode-int " reg"              property
   en-adr      encode-int " assigned-address" property
-  en-adr      encode-int " usb-addr"        property
-  en-spd      encode-int " usb-speed"       property
-  en-mps      encode-int " max-packet-size" property
-  en-eff-hub  encode-int " hub-address"     property
-  en-eff-port encode-int " hub-port"        property
+  en-adr      encode-int " usb-addr"         property
+  en-spd      encode-int " usb-speed"        property
+  en-mps      encode-int " max-packet-size"  property
+  en-eff-hub  encode-int " hub-address"      property
+  en-eff-port encode-int " hub-port"         property
+  en-cfgv     encode-int " configuration#"   property
 ;
 
 : up-register-hub-port ( adr hub-addr hub-port -- )

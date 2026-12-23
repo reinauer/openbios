@@ -1010,13 +1010,14 @@ d# 14 cells constant intrq-struct-sz
 ;
 
 : set-common-child-props ( adr speed mps hub-adr hub-port -- )
+  dup encode-int " reg" property
   encode-int " hub-port" property
   encode-int " hub-address" property
   encode-int " max-packet-size" property
   encode-int " usb-speed" property
-  dup encode-int " reg" property
   dup encode-int " assigned-address" property
   encode-int " usb-addr" property
+  enum-cfgv encode-int " configuration#" property
 ;
 
 : attach-usb-child ( adr speed mps hub-adr hub-port -- )

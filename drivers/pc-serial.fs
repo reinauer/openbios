@@ -306,7 +306,7 @@ external
 
 : read ( addr len -- actual )
   dup 0<= if 2drop 0 exit then
-  uart-charav? 0= if 2drop 0 exit then
+  uart-charav? 0= if 2drop -2 exit then
   0 -rot bounds ?do
     uart-charav? 0= if leave then
     uart-getchar i c!
@@ -348,6 +348,9 @@ headerless
     " serial" device-name
   then
   " serial" device-type
+  " compatible" has-prop? 0= if
+    " pnpPNP,501" encode-string " compatible" property
+  then
 
   " clock-frequency" has-prop? 0= if
     def-ser-clock encode-int " clock-frequency" property

@@ -461,7 +461,7 @@ external
 
 : read ( addr len -- actual )
   dup 0<= if 2drop 0 exit then
-  kbd-dataready? 0= if 2drop 0 exit then
+  kbd-dataready? 0= if 2drop -2 exit then
   0 -rot bounds ?do
     kbd-dataready? 0= if leave then
     kbd-readdata i c!
@@ -513,7 +513,10 @@ headerless
     " keyboard" device-name
   then
   " device_type" has-prop? 0= if
-    " serial" device-type
+    " keyboard" device-type
+  then
+  " compatible" has-prop? 0= if
+    " pnpPNP,303" encode-string " compatible" property
   then
   " keyboard" has-prop? 0= if
     -1 encode-int " keyboard" property

@@ -466,8 +466,11 @@ d# 14 cells constant intrq-struct-sz
 ;
 
 : ring-async-doorbell ( -- )
+  ehci-op-usbsts opreg@ ehci-sts-iaa and if
+    ehci-sts-iaa ehci-op-usbsts opreg!
+  then
   ehci-op-usbcmd opreg@ ehci-cmd-iaad or ehci-op-usbcmd opreg!
-  d# 20 0 do
+  d# 200 0 do
     ehci-op-usbsts opreg@ ehci-sts-iaa and if
       ehci-sts-iaa ehci-op-usbsts opreg!
       leave
@@ -480,6 +483,9 @@ d# 14 cells constant intrq-struct-sz
 0 value wq-err?
 
 : exec-async-qh ( first-qtd-p last-qtd-v timeout-ms -- fail? )
+  ehci-op-usbsts opreg@ ehci-sts-iaa and if
+    ehci-sts-iaa ehci-op-usbsts opreg!
+  then
   swap to wq-last-v
   swap qh1-v d# 16 + buf-le-l!         \ qh1.overlay.next_qtd = first-qtd-p
   ehci-ptr-term qh1-v d# 20 + buf-le-l!
@@ -990,13 +996,14 @@ d# 14 cells constant intrq-struct-sz
 ;
 
 : set-common-child-props ( adr speed mps hub-adr hub-port -- )
+  dup encode-int " reg" property
   encode-int " hub-port" property
   encode-int " hub-address" property
   encode-int " max-packet-size" property
   encode-int " usb-speed" property
-  dup encode-int " reg" property
   dup encode-int " assigned-address" property
   encode-int " usb-addr" property
+  enum-cfgv encode-int " configuration#" property
 ;
 
 : attach-usb-child ( adr speed mps hub-adr hub-port -- )

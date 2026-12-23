@@ -442,7 +442,7 @@ external
 : read ( addr len -- actual )
   dup 0<= if 2drop 0 exit then
   hid-poll-hw
-  hid-have-char? 0= if 2drop 0 exit then
+  hid-have-char? 0= if 2drop -2 exit then
   0 -rot bounds ?do
     hid-have-char? 0= if leave then
     hid-pop-char i c!

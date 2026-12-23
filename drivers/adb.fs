@@ -576,6 +576,7 @@ create adb-keymap
     i c!
     1+
   loop
+  dup 0= if drop -2 then
 ;
 
 : (adb-kbd-keymap) ( -- addr )
