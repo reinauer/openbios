@@ -15,7 +15,6 @@
   <object source="context.c"/>
   <object source="switch.S"/>
   <object source="udiv.S"/>
-  <object source="linux_load.c"/>
   <object source="sys_info.c"/>
   <object source="ofmem_sparc32.c"/>
   <object source="romvec.c"/>
@@ -24,18 +23,6 @@
   <object source="vectors.S"/>
  </library>
 
- <executable name="openbios-plain.elf" target="target" condition="IMAGE_ELF">
-  <rule>
-	$(call quiet-command,$(LD) --warn-common -N -T $(SRCDIR)/arch/sparc32/ldscript -o $@.nostrip --whole-archive $^,"  LINK  $(TARGET_DIR)$@")
-	$(call quiet-command,$(NM) $@.nostrip | sort > $(ODIR)/openbios-plain.syms,"  GEN   $(TARGET_DIR)$@.syms")
-	$(call quiet-command,$(STRIP) $@.nostrip -o $@,"  STRIP $(TARGET_DIR)$@")</rule>
-  <object source="plainboot.c"/>
-  <external-object source="libsparc32.a"/>
-  <external-object source="libbootstrap.a"/>
-  <external-object source="libopenbios.a"/>
-  <external-object source="liblibc.a"/>
-  <external-object source="libgcc.a"/>
- </executable>
 
  <!-- HACK ALERT -->
 

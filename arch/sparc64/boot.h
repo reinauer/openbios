@@ -9,9 +9,6 @@
 #define INITRD_VIRT_ADDR    0x40c00000
 #define IMAGE_VIRT_ADDR     0x40000000
 
-// linux_load.c
-int linux_load(struct sys_info *info, const char *file, const char *cmdline);
-
 // boot.c
 extern uint64_t kernel_image;
 extern uint64_t kernel_size;
