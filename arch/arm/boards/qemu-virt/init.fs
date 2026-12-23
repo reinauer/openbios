@@ -1,0 +1,100 @@
+\ tag: QEMU ARM 32-bit virt device probing and console setup
+\
+\ Copyright (C) 2026 Stefan Reinauer
+\
+\ See the file "COPYING" for further information about
+\ the copyright and warranty status of this work.
+
+include config.fs
+
+:noname
+  ."   Type 'help' for detailed information" cr
+; DIAG-initializer
+
+: make-openable ( path )
+  find-dev if
+    begin ?dup while
+      dup active-package! is-open
+      parent
+    repeat
+  then
+;
+
+: preopen ( chosen-str node-path )
+  2dup make-openable
+  " /chosen" find-device
+  open-dev ?dup if
+    encode-int 2swap property
+  else
+    2drop
+  then
+  device-end
+;
+
+: qemu-virt-probe-devices ( -- )
+[IFDEF] CONFIG_DRIVER_PL011
+  " /serial" find-dev if
+    drop
+  else
+    " /" find-device
+    new-device
+      " serial" device-name
+      " serial" device-type
+      h# 09000000 encode-int " address" property
+      d# 24000000 encode-int " clock-frequency" property
+      " pl011" eval-fcode-module
+    finish-device
+  then
+  " /aliases" find-device
+  " /serial" encode-string " serial" property
+  " /serial" encode-string " ttya" property
+[THEN]
+
+[IFDEF] CONFIG_DRIVER_FW_CFG
+  " /" find-device
+  new-device
+    1 encode-int " mmio?" property
+    1 encode-int " sel-be?" property
+    h# 09020008 encode-int " address" property
+    h# 09020000 encode-int " data-address" property
+    " fw_cfg" eval-fcode-module
+  finish-device
+
+  \ Populate /memory:reg (fallback 128 MiB at 0x40000000)
+  0 0
+  " fw-cfg-read-i64" $find if
+    >r 2drop h# 03 r> execute          ( ram-lo ram-hi )
+  else
+    2drop
+  then
+  drop dup 0= if drop h# 08000000 then
+  >r
+  " /memory" find-device
+  h# 40000000 encode-int
+  r> encode-int encode+
+  " reg" property
+[THEN]
+
+  device-end
+;
+
+:noname
+  set-defaults
+; PREPOST-initializer
+
+:noname
+  " memory" " /memory" preopen
+  " /serial" find-dev if
+    drop
+    " /serial" " input-device" $setenv
+    " /serial" " output-device" $setenv
+  then
+; SYSTEM-initializer
+
+:noname
+  " /serial" output
+; CONSOLE-OUT-initializer
+
+:noname
+  " /serial" input
+; CONSOLE-IN-initializer

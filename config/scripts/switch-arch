@@ -3,7 +3,7 @@
 if [ x"$1" = x -o "$1" = "-help" ]; then
   printf "Usage:\n  $0 [arch-config]...\n"
   printf "arch-config values supported for native or cross compiled builds:\n"
-  printf " amd64, ppc, ppc64, sparc32, sparc64, x86\n\n"
+  printf " amd64, arm, arm64, ppc, ppc64, riscv64, sparc32, sparc64, x86\n\n"
   printf "Add \"unix-\" prefix to compile openbios-unix executable (native only)\n"
   printf "Add \"builtin-\" prefix to compile openbios-builtin executables\n\n"
   printf "Without prefixes, builtin and unix targets are selected\n\n"
@@ -82,6 +82,7 @@ crosscflags()
 
     if test "$target" = "sparc64" \
          -o "$target" = "amd64" -o "$target" = "x86_64" \
+         -o "$target" = "riscv64" -o "$target" = "arm64" \
          -o "$target" = "alpha"; then
         if test "$host" = "x86"; then
             cflags="$cflags -DNEED_FAKE_INT128_T"
@@ -99,7 +100,7 @@ archname()
 {
     HOSTARCH=`uname -m | sed -e s/i.86/x86/ -e s/i86pc/x86/ \
 	-e s/sun4u/sparc64/ -e s/sparc$/sparc32/ \
-	-e s/arm64/aarch64/ -e s/arm.*/arm/ -e s/sa110/arm/ -e s/x86_64/amd64/ \
+	-e s/aarch64/arm64/ -e s/armv.*/arm/ -e s/sa110/arm/ -e s/x86_64/amd64/ \
 	-e "s/Power Macintosh/ppc/"`
 }
 
@@ -186,13 +187,14 @@ for target in $target_list; do
         echo "Cannot find $SRCDIR/configs/${arch}_defconfig" >&2
         exit 1
     fi
-    if ! echo $arch_list | grep -q "$arch"; then
+    if ! echo " $arch_list " | grep -q " $arch "; then
         arch_list="$arch_list $arch"
     fi
 done
 
 ODIRS=""
 for ARCH in $arch_list; do
+    BASEARCH=$(basearch $ARCH)
     unix="no"
     builtin="no"
     plain="no"
@@ -283,8 +285,34 @@ for ARCH in $arch_list; do
         CFLAGS="-fno-builtin -m32 -fno-stack-protector -fno-pic"
         AS_FLAGS="-Wa,-32"
         ;;
+
+        riscv64)
+        select_prefix riscv64
+        CFLAGS="-march=rv64imac_zicsr_zifencei -mabi=lp64 -mcmodel=medany -fno-builtin -fno-stack-protector -fno-pic"
+        AS_FLAGS=
+        ;;
+
+        arm64)
+        if [ "$unix" = "yes" -a "$builtin" = "no" -a "$plain" = "no" ]; then
+            TARGET=""
+            CFLAGS="-fno-builtin -fno-stack-protector"
+            AS_FLAGS=
+        else
+            select_prefix aarch64 arm64
+            CFLAGS="-mgeneral-regs-only -fno-builtin -fno-stack-protector -fno-pic"
+            AS_FLAGS=
+        fi
+        ;;
+
+        arm)
+        select_prefix arm
+        CFLAGS="-mcpu=cortex-a15 -marm -mfloat-abi=soft -fno-builtin -fno-stack-protector -fno-pic"
+        AS_FLAGS=
+        ;;
     esac
-    if [ "$ARCH" != "$HOSTARCH" -o `uname -s` = "Darwin" ]; then
+    if [ "$ARCH" != "$HOSTARCH" ]; then
+        cross="yes"
+    elif [ `uname -s` = "Darwin" -a "$unix" = "no" ]; then
         cross="yes"
     fi
     crosscflags $HOSTARCH $ARCH

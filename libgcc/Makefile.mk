@@ -11,13 +11,17 @@ libgcc-y := \
 
 libgcc-$(CONFIG_PPC) += crtsavres.o
 
-libgcc-$(CONFIG_SPARC64) += \
+libgcc-ti := \
 	__divti3.o \
 	__udivti3.o \
 	__udivmodti4.o \
 	__umodti3.o \
 	multi3.o \
 	__negti2.o
+
+libgcc-$(CONFIG_SPARC64) += $(libgcc-ti)
+libgcc-$(CONFIG_RISCV64) += $(libgcc-ti)
+libgcc-$(CONFIG_ARM64)   += $(libgcc-ti)
 
 LIBGCC_OBJS := $(addprefix $(ODIR)/target/libgcc/,$(libgcc-y))
 
