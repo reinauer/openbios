@@ -62,7 +62,7 @@ FORTH_INCDIRS := \
 	$(SRCDIR)/forth/util \
 	$(SRCDIR)/forth/packages \
 	$(SRCDIR)/forth/system \
-	$(SRCDIR)/libopenbios \
+	$(SRCDIR)/lib \
 	$(SRCDIR) \
 	$(ODIR)/forth
 
@@ -187,14 +187,12 @@ $(ODIR)/target/%.o: $(SRCDIR)/%.S | $(ODIR)/target/include/openbios-version.h
 
 include $(SRCDIR)/kernel/Makefile.mk
 include $(SRCDIR)/forth/Makefile.mk
-include $(SRCDIR)/libc/Makefile.mk
-include $(SRCDIR)/libgcc/Makefile.mk
-include $(SRCDIR)/libopenbios/Makefile.mk
+include $(SRCDIR)/lib/Makefile.mk
 include $(SRCDIR)/packages/Makefile.mk
 include $(SRCDIR)/drivers/Makefile.mk
 include $(SRCDIR)/arch/Makefile.mk
 
-# Core Forth dictionaries (after libopenbios adds clib.fs/helpers.fs)
+# Core Forth dictionaries (after lib adds clib.fs/helpers.fs)
 $(eval $(call add-dict,bootstrap,,$(BOOTSTRAP_DICT_SRCS)))
 $(eval $(call add-dict,openbios,bootstrap,$(OPENBIOS_DICT_SRCS)))
 
@@ -202,7 +200,7 @@ $(eval $(call add-dict,openbios,bootstrap,$(OPENBIOS_DICT_SRCS)))
 $(ODIR)/target/include/fcode-modules.h: $(FCODE_MODULE_FILES) $(SRCDIR)/config/scripts/gen-fcode-modules
 	$(call quiet-command,sh $(SRCDIR)/config/scripts/gen-fcode-modules $@ $(FCODE_MODULE_SPECS),"  GEN   $(TARGET_DIR)$@")
 
-$(ODIR)/target/libopenbios/fcode_modules.o: $(ODIR)/target/include/fcode-modules.h
+$(ODIR)/target/lib/fcode_modules.o: $(ODIR)/target/include/fcode-modules.h
 
 # Aggregate phony targets
 fcodes: $(FCODE_FILES)

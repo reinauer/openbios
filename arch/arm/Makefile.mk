@@ -25,16 +25,15 @@ $(eval $(call add-target-lib,arm,$(ARM_OBJS)))
 ARM_LIBS := \
 	$(ODIR)/libarm.a \
 	$(ODIR)/libbootstrap.a \
-	$(ODIR)/libopenbios.a \
-	$(ODIR)/liblibc.a
+	$(ODIR)/libopenbios.a
 
 $(ODIR)/target/include/static-dict.h: $(ODIR)/openbios-arm.dict $(ODIR)/forthstrap
 	$(call quiet-command,$(ODIR)/forthstrap -x -D $@ -d $< </dev/null,"  GEN   $(TARGET_DIR)$@")
 
-$(ODIR)/target/libopenbios/builtin_dict.o: $(ODIR)/target/include/static-dict.h
+$(ODIR)/target/lib/builtin_dict.o: $(ODIR)/target/include/static-dict.h
 
-$(ODIR)/openbios-builtin.elf: $(ODIR)/target/libopenbios/builtin_dict.o $(ARM_LIBS) $(ODIR)/libgcc.a
-	$(call quiet-command,$(LD) --warn-common -z noexecstack -N -T $(SRCDIR)/$(BOARD_DIR)/ldscript -o $@.nostrip $(ODIR)/target/libopenbios/builtin_dict.o --whole-archive $(ARM_LIBS) --no-whole-archive $(ODIR)/libgcc.a,"  LINK  $(TARGET_DIR)$@")
+$(ODIR)/openbios-builtin.elf: $(ODIR)/target/lib/builtin_dict.o $(ARM_LIBS) $(ODIR)/librt.a
+	$(call quiet-command,$(LD) --warn-common -z noexecstack -N -T $(SRCDIR)/$(BOARD_DIR)/ldscript -o $@.nostrip $(ODIR)/target/lib/builtin_dict.o --whole-archive $(ARM_LIBS) --no-whole-archive $(ODIR)/librt.a,"  LINK  $(TARGET_DIR)$@")
 	$(call quiet-command,$(NM) $@.nostrip | sort > $(ODIR)/openbios-builtin.syms,"  GEN   $(TARGET_DIR)$@.syms")
 	$(call quiet-command,$(STRIP) $@.nostrip -o $@,"  STRIP $(TARGET_DIR)$@")
 

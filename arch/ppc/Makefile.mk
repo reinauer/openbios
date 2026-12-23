@@ -34,11 +34,10 @@ OPENBIOS_QEMU_OBJS := \
 OPENBIOS_QEMU_LIBS := \
 	$(ODIR)/libqemu.a \
 	$(ODIR)/libbootstrap.a \
-	$(ODIR)/libopenbios.a \
-	$(ODIR)/liblibc.a
+	$(ODIR)/libopenbios.a
 
-$(ODIR)/openbios-qemu.elf: $(OPENBIOS_QEMU_OBJS) $(OPENBIOS_QEMU_LIBS) $(ODIR)/libgcc.a
-	$(call quiet-command,$(LD) --warn-common -z noexecstack -N -T $(SRCDIR)/arch/$(ARCH)/boards/qemu/ldscript -o $@.nostrip $(OPENBIOS_QEMU_OBJS) --whole-archive $(OPENBIOS_QEMU_LIBS) --no-whole-archive $(ODIR)/libgcc.a,"  LINK  $(TARGET_DIR)$@")
+$(ODIR)/openbios-qemu.elf: $(OPENBIOS_QEMU_OBJS) $(OPENBIOS_QEMU_LIBS) $(ODIR)/librt.a
+	$(call quiet-command,$(LD) --warn-common -z noexecstack -N -T $(SRCDIR)/arch/$(ARCH)/boards/qemu/ldscript -o $@.nostrip $(OPENBIOS_QEMU_OBJS) --whole-archive $(OPENBIOS_QEMU_LIBS) --no-whole-archive $(ODIR)/librt.a,"  LINK  $(TARGET_DIR)$@")
 	$(call quiet-command,$(NM) $@.nostrip | sort > $(ODIR)/openbios-qemu.syms,"  GEN   $(TARGET_DIR)$@.syms")
 	$(call quiet-command,$(STRIP) $@.nostrip -o $@,"  STRIP $(TARGET_DIR)$@")
 

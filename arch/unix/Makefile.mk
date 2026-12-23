@@ -19,8 +19,7 @@ UNIX_OBJS := $(addprefix $(ODIR)/target/arch/unix/,$(unix-y))
 
 UNIX_LIBS := \
 	$(ODIR)/libbootstrap.a \
-	$(ODIR)/libopenbios.a \
-	$(ODIR)/liblibc.a
+	$(ODIR)/libopenbios.a
 
 UNAME_S := $(shell uname -s)
 ifeq ($(UNAME_S),Darwin)
