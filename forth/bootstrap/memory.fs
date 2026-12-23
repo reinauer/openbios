@@ -12,6 +12,8 @@
 variable start-mem 0 start-mem !	\ start of memory
 variable end-mem   0 end-mem   !	\ end of memory
 variable free-list 0 free-list !	\ free list head
+variable (alloc-mem-xt) 0 (alloc-mem-xt) !
+variable (free-mem-xt)  0 (free-mem-xt)  !
 
 \ initialize necessary variables and write a valid 
 \ free-list entry containing all of the memory.
@@ -20,6 +22,7 @@ variable free-list 0 free-list !	\ free list head
 \   free-list: head of linked free list
 
 : init-mem ( start-addr size )
+  dup 0= if 2drop exit then
   over dup
   start-mem !		\ write start-mem 
   free-list !		\ write first freelist entry
@@ -59,7 +62,7 @@ variable free-list 0 free-list !	\ free list head
 \ allocate size bytes of memory
 \ return pointer to memory (or throws an exception on failure).
 
-: alloc-mem ( size -- addr )
+: (forth-alloc-mem) ( size -- addr )
 
   \ make it legal (and fast) to allocate 0 bytes
   dup 0= if exit then
@@ -112,6 +115,14 @@ variable free-list 0 free-list !	\ free list head
   ;
 
 
+: alloc-mem ( size -- addr )
+  dup 0= if exit then
+  (alloc-mem-xt) @ ?dup if
+    execute dup 0= if drop -15 throw then exit
+  then
+  (forth-alloc-mem)
+  ;
+
 \ --------------------------------------------------------------------
   
 \ free block given by addr. The length of the
@@ -120,11 +131,7 @@ variable free-list 0 free-list !	\ free list head
 \ merge with blocks to the left and right 
 \ immediately, if they are free.
 
-: free-mem ( addr len -- )
-
-  \ we define that it is legal to free 0-byte areas
-  0= if drop exit then
-  ( addr )
+: (forth-free-mem) ( addr -- )
 	
   \ check if the address to free is somewhere within
   \ our available memory. This fails badly on discontigmem
@@ -213,4 +220,10 @@ variable free-list 0 free-list !	\ free list head
     2drop				\ no fixup needed. clean up.
   then
     
+  ;
+
+: free-mem ( addr len -- )
+  0= if drop exit then
+  (free-mem-xt) @ ?dup if execute exit then
+  (forth-free-mem)
   ;

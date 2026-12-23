@@ -23,6 +23,7 @@
 #define NO_QEMU_PROTOS
 #include "arch/common/fw_cfg.h"
 #include "arch/sparc64/ofmem_sparc64.h"
+#include "libopenbios/heap.h"
 #include "spitfire.h"
 #include "pstate.h"
 #include "libc/vsprintf.h"
@@ -799,26 +800,24 @@ static void init_memory(void)
 {
     phys_addr_t phys;
     ucell virt;
-    
-    /* Claim the memory from OFMEM (align to 512K so we only take 1 TLB slot) */
+
+    /* Claim a 512K locked-TTE reserved slab from OFMEM for the unified C/Forth heap */
     phys = ofmem_claim_phys(-1, MEMORY_SIZE, PAGE_SIZE_512K);
     if (!phys)
         printk("panic: not enough physical memory on host system.\n");
-    
+
     virt = ofmem_claim_virt(-1, MEMORY_SIZE, PAGE_SIZE_512K);
     if (!virt)
         printk("panic: not enough virtual memory on host system.\n");
 
-    /* Generate the mapping (and lock translation into the TLBs) */
     ofmem_map(phys, virt, MEMORY_SIZE, ofmem_arch_default_translation_mode(phys) | SPITFIRE_TTE_LOCKED);
 
-    /* we push start and end of memory to the stack
-     * so that it can be used by the forth word QUIT
-     * to initialize the memory allocator
-     */
-    
-    PUSH(virt);
-    PUSH(virt + MEMORY_SIZE);
+    sparc64_register_heap_slab(virt, phys, MEMORY_SIZE);
+    heap_add_region(cell2pointer(virt), MEMORY_SIZE);
+    heap_bind_forth();
+
+    PUSH(0);
+    PUSH(0);
 }
 
 /* ( size -- virt ) */

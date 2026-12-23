@@ -30,3 +30,4 @@ void cls(void);
 // lib.c
 void ob_mmu_init(const char *cpuname, uint64_t ram_size);
 void prom_debug_handler(void);
+void sparc64_register_heap_slab(unsigned long va, phys_addr_t pa, unsigned long size);

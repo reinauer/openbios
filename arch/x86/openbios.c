@@ -10,6 +10,7 @@
 #include "libopenbios/openbios.h"
 #include "libopenbios/bindings.h"
 #include "libopenbios/console.h"
+#include "libopenbios/heap.h"
 #include "asm/types.h"
 #include "dict.h"
 #include "kernel/kernel.h"
@@ -54,15 +55,13 @@ x86_pci_init(void)
 
 static void init_memory(void)
 {
-	/* push start and end of available memory to the stack
-	 * so that the forth word QUIT can initialize memory
-	 * management. For now we use hardcoded memory between
-	 * 0x10000 and 0x9ffff (576k). If we need more memory
-	 * than that we have serious bloat.
-	 */
+	/* Add the 576K low-RAM region (0x10000..0x9ffff) to the unified
+	 * C/Forth firmware heap and bind Forth alloc-mem/free-mem. */
+	heap_add_region((void *)0x10000, 0x90000);
+	heap_bind_forth();
 
-	PUSH(0x10000);
-	PUSH(0x9FFFF);
+	PUSH(0);
+	PUSH(0);
 }
 
 extern void x86_arch_peek(void);

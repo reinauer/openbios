@@ -20,12 +20,12 @@
 #include "config.h"
 #include "dict.h"
 #include "libopenbios/bindings.h"
+#include "libopenbios/heap.h"
 #include "kernel/stack.h"
 #include "kernel/kernel.h"
 #include "libc/string.h"
 #include "kernel.h"
 
-#define MEMORY_SIZE	(256*1024)	/* 256K ram for hosted system */
 /* 688K for the dictionary  */
 #define DICTIONARY_SIZE (688 * 1024 / sizeof(ucell))
 #ifdef __powerpc64__
@@ -39,8 +39,6 @@
 static ucell forth_dictionary[DICTIONARY_SIZE] DICTIONARY_SECTION = {
 #include "qemu-dict.h"
 };
-
-static ucell 		*memory;
 
 /************************************************************************/
 /*	F U N C T I O N S						*/
@@ -77,17 +75,10 @@ forth_segv_handler( char *segv_addr )
 static void
 init_memory( void )
 {
-	memory = malloc(MEMORY_SIZE);
-	if( !memory )
-		panic("panic: not enough memory on host system.\n");
+	heap_bind_forth();
 
-	/* we push start and end of memory to the stack
-	 * so that it can be used by the forth word QUIT
-	 * to initialize the memory allocator
-	 */
-
-	PUSH( pointer2cell(memory) );
-	PUSH( pointer2cell(memory) + MEMORY_SIZE );
+	PUSH(0);
+	PUSH(0);
 }
 
 int
@@ -108,8 +99,6 @@ initialize_forth( void )
 	if( PC ) {
 		init_memory();
 		enterforth((xt_t)PC);
-		free( memory );
 	}
-	free( dict );
 	return 0;
 }

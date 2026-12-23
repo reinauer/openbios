@@ -14,6 +14,7 @@
 
 #include "config.h"
 #include "libopenbios/bindings.h"
+#include "libopenbios/heap.h"
 #include "libopenbios/ofmem.h"
 
 /* Default size of memory allocated for each of the MMU properties (in bytes) */
@@ -27,16 +28,6 @@
  */
 //#define OFMEM_FILL_RANGE
 
-
-static inline size_t align_size(size_t x, size_t a)
-{
-    return (x + a - 1) & ~(a - 1);
-}
-
-static inline phys_addr_t align_ptr(uintptr_t x, size_t a)
-{
-    return (x + a - 1) & ~(a - 1);
-}
 
 static ucell get_ram_size( void )
 {
@@ -89,131 +80,41 @@ print_trans( void )
 /* OF private allocations                                               */
 /************************************************************************/
 
-int ofmem_posix_memalign( void **memptr, size_t alignment, size_t size )
+static void ofmem_ensure_heap(void)
 {
 	ofmem_t *ofmem = ofmem_arch_get_private();
-	alloc_desc_t *d, **pp;
-	void *ret;
-	ucell top;
-	phys_addr_t pa;
-	size_t req_size, pad;
 
-	if( !size )
-		return ENOMEM;
+	if (!ofmem->next_malloc) {
+		void *base = ofmem_arch_get_malloc_base();
+		ucell top = ofmem_arch_get_heap_top();
 
-	if( !ofmem->next_malloc )
-		ofmem->next_malloc = (char*)ofmem_arch_get_malloc_base();
-
-	if( alignment < CONFIG_OFMEM_MALLOC_ALIGN )
-		alignment = CONFIG_OFMEM_MALLOC_ALIGN;
-
-	req_size = align_size(size, CONFIG_OFMEM_MALLOC_ALIGN);
-	size = req_size + sizeof(alloc_desc_t);
-
-	/* look in the freelist */
-	for( pp=&ofmem->mfree; *pp; pp = &(**pp).next ) {
-		if( (**pp).size < size )
-			continue;
-		pa = va2pa((uintptr_t)*pp + sizeof(alloc_desc_t));
-		if( align_ptr(pa, alignment) == pa )
-			break;
+		ofmem->next_malloc = (char *)base;
+		if (top > pointer2cell(base))
+			heap_add_region(base, (size_t)(top - pointer2cell(base)));
 	}
+}
 
-	/* waste at most 4K by taking an entry from the freelist */
-	if( *pp && (**pp).size < size + 0x1000 ) {
-		ret = (void *)((uintptr_t)*pp + sizeof(alloc_desc_t));
-
-		memset( ret, 0, (**pp).size - sizeof(alloc_desc_t) );
-		*pp = (**pp).next;
-
-		*memptr = ret;
-		return 0;
-	}
-
-	top = ofmem_arch_get_heap_top();
-
-	/* Alignment should be on physical not virtual address */
-	pa = va2pa((uintptr_t)ofmem->next_malloc + sizeof(alloc_desc_t));
-	pa = align_ptr(pa, alignment);
-	ret = (void *)pa2va(pa);
-
-	if( pointer2cell(ret) + req_size > top ) {
-		printk("out of malloc memory (%x)!\n", size );
-		return ENOMEM;
-	}
-
-	d = (alloc_desc_t*)((uintptr_t)ret - sizeof(alloc_desc_t));
-	pad = (uintptr_t)d - (uintptr_t)ofmem->next_malloc;
-	if( pad >= sizeof(alloc_desc_t) + CONFIG_OFMEM_MALLOC_ALIGN ) {
-		alloc_desc_t *hole = (alloc_desc_t*)ofmem->next_malloc;
-		alloc_desc_t **hp;
-		hole->size = pad;
-		for( hp=&ofmem->mfree; *hp && (**hp).size < hole->size; hp = &(**hp).next ) {
-		}
-		hole->next = *hp;
-		*hp = hole;
-	}
-	ofmem->next_malloc = (char *)ret + req_size;
-
-	d->next = NULL;
-	d->size = size;
-
-	memset( ret, 0, req_size );
-
-	*memptr = ret;
-	return 0;
+int ofmem_posix_memalign( void **memptr, size_t alignment, size_t size )
+{
+	ofmem_ensure_heap();
+	return heap_memalign(memptr, alignment, size);
 }
 
 void* ofmem_malloc( size_t size )
 {
-	void *memptr;
-	int res;
-	
-	res = ofmem_posix_memalign( &memptr, CONFIG_OFMEM_MALLOC_ALIGN, size );
-	if (!res) {
-		/* Success */
-		return memptr;
-	} else {
-		/* Failure */
-		return NULL;
-	}
+	ofmem_ensure_heap();
+	return heap_alloc(size);
 }
 
 void ofmem_free( void *ptr )
 {
-	ofmem_t *ofmem = ofmem_arch_get_private();
-	alloc_desc_t **pp, *d;
-
-	/* it is legal to free NULL pointers (size zero allocations) */
-	if( !ptr )
-		return;
-
-	d = (alloc_desc_t*)((char *)ptr - sizeof(alloc_desc_t));
-	d->next = ofmem->mfree;
-
-	/* insert in the (sorted) freelist */
-	for( pp=&ofmem->mfree; *pp && (**pp).size < d->size ; pp = &(**pp).next ) {
-	}
-
-	d->next = *pp;
-	*pp = d;
+	heap_free(ptr);
 }
 
 void* ofmem_realloc( void *ptr, size_t size )
 {
-	alloc_desc_t *d = (alloc_desc_t*)((char *)ptr - sizeof(alloc_desc_t));
-	char *p;
-
-	if( !ptr )
-		return malloc( size );
-	if( !size ) {
-		free( ptr );
-		return NULL;
-	}
-	p = malloc( size );
-	memcpy( p, ptr, MIN(d->size - sizeof(alloc_desc_t),size) );
-	free( ptr );
-	return p;
+	ofmem_ensure_heap();
+	return heap_realloc(ptr, size);
 }
 
 

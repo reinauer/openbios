@@ -12,6 +12,9 @@ libopenbios-y := \
 libopenbios-$(CONFIG_DRIVER_FW_CFG) += fw_cfg.o
 libopenbios-$(CONFIG_LINUXBIOS)     += linuxbios_info.o
 libopenbios-$(CONFIG_OFMEM)         += ofmem_common.o
+ifeq ($(CONFIG_HOST_UNIX),)
+libopenbios-y                       += heap.o
+endif
 
 LIBOPENBIOS_OBJS := $(addprefix $(ODIR)/target/libopenbios/,$(libopenbios-y))
 

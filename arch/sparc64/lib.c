@@ -34,15 +34,28 @@ int printk( const char *fmt, ... )
 	return i;
 }
 
-/* Private functions for mapping between physical/virtual addresses */ 
+static unsigned long heap_slab_va;
+static phys_addr_t heap_slab_pa;
+static unsigned long heap_slab_size;
+
+void
+sparc64_register_heap_slab(unsigned long va, phys_addr_t pa, unsigned long size)
+{
+    heap_slab_va = va;
+    heap_slab_pa = pa;
+    heap_slab_size = size;
+}
+
+/* Private functions for mapping between physical/virtual addresses */
 phys_addr_t
 va2pa(unsigned long va)
 {
     if ((va >= (unsigned long)&_start) &&
         (va < (unsigned long)&_end))
         return va - va_shift;
-    else
-        return va;
+    if (heap_slab_size && va >= heap_slab_va && va < heap_slab_va + heap_slab_size)
+        return heap_slab_pa + (va - heap_slab_va);
+    return va;
 }
 
 unsigned long
@@ -51,8 +64,9 @@ pa2va(phys_addr_t pa)
     if ((pa + va_shift >= (unsigned long)&_start) &&
         (pa + va_shift < (unsigned long)&_end))
         return pa + va_shift;
-    else
-        return pa;
+    if (heap_slab_size && pa >= heap_slab_pa && pa < heap_slab_pa + heap_slab_size)
+        return heap_slab_va + (unsigned long)(pa - heap_slab_pa);
+    return pa;
 }
 
 void *malloc(size_t size)

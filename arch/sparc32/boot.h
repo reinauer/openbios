@@ -35,3 +35,4 @@ extern struct linux_mlist_v0 *ptavail;
 
 void ob_init_mmu(uint32_t simm_size);
 void init_mmu_swift(void);
+void sparc32_register_heap_slab(unsigned long va, phys_addr_t pa, unsigned long size);

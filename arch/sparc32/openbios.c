@@ -25,9 +25,10 @@
 #define NO_QEMU_PROTOS
 #include "arch/common/fw_cfg.h"
 #include "arch/sparc32/ofmem_sparc32.h"
+#include "libopenbios/heap.h"
 #include "iommu.h"
 
-#define MEMORY_SIZE     (128*1024)       /* 128K ram for hosted system */
+#define MEMORY_SIZE     (256*1024)       /* 256K dynamically claimed unified heap slab */
 #define UUID_FMT "%02x%02x%02x%02x-%02x%02x-%02x%02x-%02x%02x-%02x%02x%02x%02x%02x%02x"
 #define FW_CFG_SUN4M_DEPTH   (FW_CFG_ARCH_LOCAL + 0x00)
 
@@ -792,26 +793,24 @@ static void init_memory(void)
 {
     phys_addr_t phys;
     ucell virt;
-    
-    /* Claim the memory from OFMEM */
-    phys = ofmem_claim_phys(-1, MEMORY_SIZE, PAGE_SIZE);
+
+    /* Claim a 64K-aligned reserved slab from OFMEM for the unified C/Forth heap */
+    phys = ofmem_claim_phys(-1, MEMORY_SIZE, 64 * 1024);
     if (!phys)
         printk("panic: not enough physical memory on host system.\n");
-    
+
     virt = ofmem_claim_virt(OF_CODE_START - MEMORY_SIZE, MEMORY_SIZE, 0);
     if (!virt)
         printk("panic: not enough virtual memory on host system.\n");
 
-    /* Generate the mapping (and lock translation into the TLBs) */
     ofmem_map(phys, virt, MEMORY_SIZE, ofmem_arch_default_translation_mode(phys));
 
-    /* we push start and end of memory to the stack
-     * so that it can be used by the forth word QUIT
-     * to initialize the memory allocator
-     */
-    
-    PUSH(virt);
-    PUSH(virt + MEMORY_SIZE);
+    sparc32_register_heap_slab(virt, phys, MEMORY_SIZE);
+    heap_add_region(cell2pointer(virt), MEMORY_SIZE);
+    heap_bind_forth();
+
+    PUSH(0);
+    PUSH(0);
 }
 
 /* ( size -- virt ) */
