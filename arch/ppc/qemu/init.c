@@ -246,16 +246,6 @@ entry(void)
     }
 }
 
-/* -- phys.lo ... phys.hi */
-static void
-push_physaddr(phys_addr_t value)
-{
-    PUSH(value);
-#ifdef CONFIG_PPC64
-    PUSH(value >> 32);
-#endif
-}
-
 /* Minimal delay shim for remaining C drivers */
 unsigned long timer_freq = 10000000 / 4;
 
@@ -736,26 +726,8 @@ forth_chain_args(void)
 static void
 arch_go(void)
 {
-    phandle_t ph;
-    xt_t xt;
-
-    /* Insert copyright property for MacOS 9 and below */
-    if (find_dev("/rom/macos")) {
-        fword("insert-copyright-property");
-    }
-
-    /* PReP machines expect a standard VGA console, so disable
-       VBE extensions just before we transfer control */
-    if (!is_apple()) {
-        ph = dt_iterate_type(find_dev("/"), "display");
-        if (ph != 0) {
-            xt = find_package_method("vbe-deinit", ph);
-            if (xt != 0) {
-                PUSH(xt);
-                fword("execute");
-            }
-        }
-    }
+    PUSH(is_apple() ? -1 : 0);
+    fword("ppc-go-hook");
 }
 
 static void kvm_of_init(void)
@@ -907,16 +879,7 @@ ppc_pci_init(void)
 {
     device_end();
     bind_func("(pci-map-io)", ppc_pci_map_io);
-
-    push_str("/");
-    fword("find-device");
-    fword("new-device");
-    push_str("pci");
-    fword("device-name");
-    push_str("pci");
-    fword("device-type");
-    feval("\" pci\" eval-fcode-module");
-    fword("finish-device");
+    fword("ppc-probe-pci");
 
 #if defined(CONFIG_DEBUG_CONSOLE_SERIAL)
     {
@@ -1000,14 +963,8 @@ arch_of_init(void)
     setup_timers();
 
 #ifdef CONFIG_DRIVER_FW_CFG
-    push_str("/");
-    fword("find-device");
-    fword("new-device");
-    set_int_property(get_cur_dev(), "mmio?", 1);
-    set_int_property(get_cur_dev(), "address", CONFIG_FW_CFG_ADDR);
-    feval("\" fw_cfg\" eval-fcode-module");
-    fword("finish-device");
-    device_end();
+    PUSH(CONFIG_FW_CFG_ADDR);
+    fword("ppc-probe-fw-cfg");
 #endif
 
     bind_func("ppc-dma-alloc", dma_alloc);
@@ -1026,13 +983,7 @@ arch_of_init(void)
     feval("['] (ppc-get-msecs) to (get-msecs)");
 
 #ifdef CONFIG_DRIVER_PCI
-    push_str("/");
-    fword("find-device");
-    feval("\" /\" open-dev to my-self");
-
     ppc_pci_init();
-
-    feval("0 to my-self");
 #endif
 
     printk("\n");
@@ -1150,21 +1101,8 @@ arch_of_init(void)
     fword("property");
 
     /* memory info */
-
-    push_str("/memory");
-    fword("find-device");
-
-    /* all memory */
-
-    push_physaddr(0);
-    fword("encode-phys");
-    /* This needs adjusting if #size-cells gets increased.
-       Alternatively use multiple (address, size) tuples. */
     PUSH(ram_size & 0xffffffff);
-    fword("encode-int");
-    fword("encode+");
-    push_str("reg");
-    fword("property");
+    fword("ppc-init-memory-reg");
 
     cpu = id_cpu();
     cpu->initfn(cpu);

@@ -15,10 +15,6 @@
 #ifndef _H_QEMU
 #define _H_QEMU
 
-/* vfd.c */
-extern int		vfd_draw_str( const char *str );
-extern void		vfd_close( void );
-
 #include "kernel.h"
 
 #endif   /* _H_QEMU */

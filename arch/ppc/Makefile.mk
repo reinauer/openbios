@@ -19,13 +19,9 @@ $(ODIR)/target/arch/ppc/qemu/%.o: EXTRA_CFLAGS := -I$(SRCDIR)/arch/ppc
 
 QEMU_LIB_OBJS := \
 	$(ODIR)/target/arch/ppc/qemu/ofmem.o \
-	$(ODIR)/target/arch/ppc/qemu/qemu.o \
+	$(ODIR)/target/arch/ppc/qemu/arch.o \
 	$(ODIR)/target/arch/ppc/qemu/init.o \
-	$(ODIR)/target/arch/ppc/qemu/kernel.o \
-	$(ODIR)/target/arch/ppc/qemu/main.o \
-	$(ODIR)/target/arch/ppc/qemu/methods.o \
-	$(ODIR)/target/arch/ppc/qemu/vfd.o \
-	$(ODIR)/target/arch/ppc/qemu/console.o
+	$(ODIR)/target/arch/ppc/qemu/kernel.o
 
 $(eval $(call add-target-lib,qemu,$(QEMU_LIB_OBJS)))
 

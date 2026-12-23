@@ -143,3 +143,55 @@ variable keyboard-phandle 0 keyboard-phandle !
     3drop 0
   then
 ;
+
+\ -------------------------------------------------------------------------
+\ Device-tree probing and platform hooks (called from arch/ppc/qemu/init.c)
+\ -------------------------------------------------------------------------
+
+: ppc-probe-fw-cfg ( addr -- )
+  " /" find-device
+  new-device
+    1 encode-int " mmio?" property
+    encode-int " address" property
+    " fw_cfg" eval-fcode-module
+  finish-device
+  device-end
+;
+
+: ppc-probe-pci ( -- )
+  " /" find-device
+  " /" open-dev to my-self
+  new-device
+    " pci" device-name
+    " pci" device-type
+    " pci" eval-fcode-module
+  finish-device
+  0 to my-self
+;
+
+: ppc-init-memory-reg ( ram-size -- )
+  " /memory" find-device
+  0 [IFDEF] CONFIG_PPC64 0 [THEN] encode-phys
+  rot encode-int encode+
+  " reg" property
+  device-end
+;
+
+: ppc-set-chosen-mmu ( path-str path-len -- )
+  open-dev ?dup if
+    " /chosen" find-device
+    encode-int " mmu" property
+    device-end
+  then
+;
+
+: ppc-go-hook ( apple? -- )
+  " /rom/macos" find-dev if
+    drop insert-copyright-property
+  then
+  0= if
+    0 " display" iterate-device-type ?dup if
+      " vbe-deinit" rot find-method if execute then
+    then
+  then
+;

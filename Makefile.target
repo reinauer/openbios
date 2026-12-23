@@ -72,7 +72,7 @@ FORTH_INCDIRS := \
 
 define add-target-lib
 $(ODIR)/lib$(1).a: $(2)
-	$$(call quiet-command,$$(AR) rcs $$@ $$^,"  AR    $$(TARGET_DIR)$$@")
+	$$(call quiet-command,rm -f $$@ && $$(AR) rcs $$@ $$^,"  AR    $$(TARGET_DIR)$$@")
 TARGET_LIBS += $(ODIR)/lib$(1).a
 endef
 
