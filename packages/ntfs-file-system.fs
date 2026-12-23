@@ -195,6 +195,8 @@ d# 16      constant ntfs-max-depth
 0 value v-ih
 0 value v-seek-xt
 0 value v-read-xt
+0 value v-offs-lo
+0 value v-offs-hi
 
 0 value v-bps
 0 value v-clus-sz
@@ -219,6 +221,8 @@ d# 16      constant ntfs-max-depth
 
 : load-inst-ctx ( -- )
   my-parent to v-ih
+  0 to v-offs-lo
+  0 to v-offs-hi
   inst-seek-xt to v-seek-xt
   inst-read-xt to v-read-xt
   inst-bps to v-bps
@@ -238,6 +242,7 @@ d# 16      constant ntfs-max-depth
 ;
 
 : dev-read-at ( buf len off.lo off.hi -- actual )
+  v-offs-lo v-offs-hi d+
   v-seek-xt v-ih call-package -1 = if
     2drop -1 exit
   then
@@ -725,8 +730,9 @@ create run-tmp 8 allot
   then
 ;
 
-: mount-ntfs-volume ( ih vol-buf -- vol-len true | false )
+: mount-ntfs-volume ( offs.lo offs.hi ih vol-buf -- vol-len true | false )
   to vm-vbuf
+  >r to v-offs-hi to v-offs-lo r>
   resolve-ih-io 0= if false exit then
   ntfs-sec-sz alloc-mem to vm-buf
   vm-buf 0= if false exit then
@@ -1163,10 +1169,8 @@ here dup aligned swap - allot
 external
 
 \ Static method: ( offs.lo offs.hi ih -- flag )
-\ Note: partitions are handled by disk-label / deblocker offset; offs ignored
-\ unless needed, as with other OpenBIOS FCode FS packages.
 : probe ( offs.lo offs.hi ih -- flag )
-  to prb-ih 2drop
+  to prb-ih
   false to prb-ok?
   0 to v-mft0-buf
   prb-ih 0 mount-ntfs-volume if
@@ -1203,7 +1207,7 @@ external
   inst-vol-buf d# 128 0 fill
   inst-path-buf d# 256 0 fill
 
-  my-parent inst-vol-buf mount-ntfs-volume 0= if
+  0 0 my-parent inst-vol-buf mount-ntfs-volume 0= if
     free-open-state false exit
   then
   to inst-vol-len
@@ -1363,7 +1367,7 @@ external
 : dir ( path-str path-len ih -- )
   to dr-ih to dr-pl to dr-pa
   0 to v-mft0-buf
-  dr-ih 0 mount-ntfs-volume 0= if
+  0 0 dr-ih 0 mount-ntfs-volume 0= if
     v-mft0-buf ?dup if v-mft-sz free-mem 0 to v-mft0-buf then
     exit
   then

@@ -183,6 +183,30 @@ external
   then
 ;
 
+: #blocks ( -- n )
+  " #blocks" parent-method ?dup if
+    my-parent call-package
+  else
+    0
+  then
+;
+
+: selftest ( -- status )
+  " selftest" parent-method ?dup if
+    my-parent call-package
+  else
+    0
+  then
+;
+
+: eject ( -- )
+  " eject" parent-method ?dup if
+    my-parent call-package
+  else
+    ." Eject not supported on this device." cr
+  then
+;
+
 : max-transfer ( -- n )
   " max-transfer" parent-method ?dup if
     my-parent call-package

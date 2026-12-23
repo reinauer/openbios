@@ -270,6 +270,7 @@ external
 
   \ If PReP boot partition (0x41), succeed immediately without FS probe
   part-type h# 41 = if
+    offs-lo offs-hi seek-xt my-parent call-package drop
     true exit
   then
 
@@ -284,6 +285,7 @@ external
     then
   then
 
+  offs-lo offs-hi seek-xt my-parent call-package drop
   true
 ;
 

@@ -180,6 +180,7 @@ external
     then
   then
 
+  offs-lo offs-hi seek-xt my-parent call-package drop
   true
 ;
 

@@ -256,6 +256,7 @@ h# 1b constant kPartBootable           \ Valid | Allocated | BootValid | Readabl
     offs-lo offs-hi d+ to offs-hi to offs-lo
     par-buf h# 64 + be-l@ to bootcode-addr
     par-buf h# 6c + be-l@ to bootcode-entry
+    offs-lo offs-hi seek-xt my-parent call-package drop
     true exit
   then
 
@@ -269,10 +270,12 @@ h# 1b constant kPartBootable           \ Valid | Allocated | BootValid | Readabl
     else
       drop
     then
+    offs-lo offs-hi seek-xt my-parent call-package drop
     true exit
   then
 
   drop
+  offs-lo offs-hi seek-xt my-parent call-package drop
   \ Valid partition without a filesystem: succeed only if no filename requested
   arg-len 0=
 ;

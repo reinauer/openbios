@@ -374,6 +374,7 @@ external
 
   \ PReP boot partition skips filesystem probing
   is-prep? if
+    offs-lo offs-hi seek-xt my-parent call-package drop
     true exit
   then
 
@@ -388,6 +389,7 @@ external
     then
   then
 
+  offs-lo offs-hi seek-xt my-parent call-package drop
   true
 ;
 
