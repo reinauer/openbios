@@ -66,26 +66,153 @@
   then
 ;
 
+: ($devalias-rm)    ( name-str name-len -- )
+  " /aliases" find-dev if
+    (delete-property)
+  else
+    2drop
+  then
+;
+
+h# 800 constant ($nv-max)
+0 value ($nv-out)
+0 value ($nv-olen)
+0 value ($nv-np)
+0 value ($nv-nl)
+
+: ($nv-ws?)    ( c -- flag )
+  dup bl = swap h# 9 = or
+;
+
+: ($nv-trim-left)    ( str len -- str' len' )
+  begin dup 0> if over c@ ($nv-ws?) else false then while
+    1 /string
+  repeat
+;
+
+: ($nv-skip-devalias)    ( line len -- rest rlen true | false )
+  ($nv-trim-left)
+  dup d# 9 < if 2drop false exit then
+  over s" devalias" comp if 2drop false exit then
+  8 /string
+  dup 0= if 2drop false exit then
+  over c@ ($nv-ws?) 0= if 2drop false exit then
+  ($nv-trim-left) true
+;
+
+: ($nv-match-devalias?)    ( line len name nlen -- match? )
+  2swap ($nv-skip-devalias) 0= if 2drop false exit then
+  dup 3 pick u< if 2drop 2drop false exit then
+  2swap >r >r
+  over r> r@ comp if
+    r> drop 2drop false exit
+  then
+  r> /string
+  dup 0= if 2drop true exit then
+  drop c@ ($nv-ws?)
+;
+
+: ($nv-next-line)    ( str len -- rem rlen line llen )
+  dup 0 ?do
+    over i + c@ linefeed = if
+      over i + 1+
+      over i - 1-
+      rot drop
+      rot i
+      unloop exit
+    then
+  loop
+  2dup + 0 2swap
+;
+
+: ($nv-append)    ( src len -- )
+  dup ($nv-olen) + ($nv-max) > if
+    drop ($nv-max) ($nv-olen) - 0 max
+  then
+  dup 0> if
+    2dup ($nv-out) ($nv-olen) + swap move
+    dup ($nv-olen) + to ($nv-olen)
+  then
+  2drop
+;
+
+: ($nv-append-c)    ( c -- )
+  ($nv-olen) ($nv-max) < if
+    ($nv-out) ($nv-olen) + c!
+    ($nv-olen) 1+ to ($nv-olen)
+  else
+    drop
+  then
+;
+
+: ($nvramrc-rewrite)    ( name nlen dev dlen -- )
+  ($nv-max) alloc-mem dup 0= if
+    drop 2drop 2drop exit
+  then
+  to ($nv-out)
+  0 to ($nv-olen)
+  2swap to ($nv-nl) to ($nv-np)
+  s" nvramrc" $find if execute else 2drop s" " then
+  begin dup 0> while
+    ($nv-next-line)
+    2dup ($nv-np) ($nv-nl) ($nv-match-devalias?) 0= if
+      dup 0> if 2dup + 1- c@ h# 0d = if 1- then then
+      dup 0> if
+        ($nv-append)
+        linefeed ($nv-append-c)
+      else
+        2drop
+      then
+    else
+      2drop
+    then
+  repeat
+  2drop
+  dup 0> dup >r if
+    s" devalias " ($nv-append)
+    ($nv-np) ($nv-nl) ($nv-append)
+    bl ($nv-append-c)
+    ($nv-append)
+    linefeed ($nv-append-c)
+  else
+    2drop
+  then
+  s" $setenv" $find if
+    >r ($nv-out) ($nv-olen) s" nvramrc" r> execute
+  else
+    2drop
+  then
+  r> if
+    s" $setenv" $find if
+      >r s" true" s" use-nvramrc?" r> execute
+    else
+      2drop
+    then
+  then
+  ($nv-out) ($nv-max) free-mem
+;
+
 : $nvalias    ( name-str name-len dev-str dev-len -- )
-  $devalias
+  2over 2over $devalias
+  ($nvramrc-rewrite)
 ;
 
 : nvalias    ( "alias-name< >device-specifier<cr>" -- )
   parse-word dup 0= abort" Missing alias name."
   linefeed parse
-  begin dup 0> if over c@ bl = else false then while
+  begin dup 0> if over c@ bl <= else false then while
     1 /string
+  repeat
+  begin dup 0> if 2dup + 1- c@ bl <= else false then while
+    1-
   repeat
   dup 0= abort" Missing device specifier."
   $nvalias
 ;
 
 : $nvunalias    ( name-str name-len -- )
-  " /aliases" find-dev if
-    (delete-property)
-  else
-    2drop
-  then
+  2dup ($devalias-rm)
+  0 0 ($nvramrc-rewrite)
 ;
 
 : nvunalias    ( "alias-name< >" -- )
@@ -97,7 +224,11 @@
 ;
 
 : unalias      ( "alias-name< >" -- )
-  nvunalias
+  parse-word dup if
+    ($devalias-rm)
+  else
+    2drop
+  then
 ;
 
 

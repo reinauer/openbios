@@ -111,3 +111,43 @@
   key drop
   drop close-dev cr
 ;
+
+: (memory-selftest) ( -- fail? )
+  s" selftest-#megs" $find if execute else 2drop 1 then
+  0 max
+  dup 0= if exit then
+  diagnostic-mode? if
+    cr ."   Testing " dup . ." MB memory" cr
+  then
+  0 swap 0 ?do
+    drop
+    h# 10000 dup ['] alloc-mem catch if
+      2drop
+      h# 1000 dup ['] alloc-mem catch if
+        2drop true leave
+      then
+    then
+    swap 2dup memory-test-suite
+    >r free-mem r>
+    dup if leave then
+  loop
+;
+
+: (install-memory-selftest) ( -- )
+  s" /memory" find-dev if
+    active-package >r
+    active-package!
+    s" open" active-package find-method 0= if
+      s" : open true ; : close ;" evaluate
+    else
+      drop
+    then
+    s" selftest" active-package find-method 0= if
+      s" : selftest (memory-selftest) ;" evaluate
+    else
+      drop
+    then
+    r> active-package!
+  then
+;
+

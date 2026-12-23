@@ -16,6 +16,8 @@ create nvbuf nvbuf-size allot
 0 value nvcur
 0 value nv-active?
 0 value nv-last-cr?
+0 value nvkill
+0 value nvklen
 
 : (nv-load-nvramrc) ( -- )
   nvbuf nvbuf-size 0 fill
@@ -98,27 +100,109 @@ create nvbuf nvbuf-size allot
   nvlen 1- to nvlen
 ;
 
-: (nv-kill-eol) ( -- )
-  nvcur (nv-line-end) nvcur - dup 0<= if drop exit then
-  >r
-  nvcur r@ + nvlen < if
-    nvbuf nvcur + r@ + nvbuf nvcur + nvlen nvcur - r@ - move
+: (nv-save-kill) ( start len -- )
+  dup 0<= if 2drop exit then
+  nvkill 0= if
+    nvbuf-size alloc-mem dup 0= if drop 2drop exit then
+    to nvkill
   then
-  nvlen r> - to nvlen
+  nvbuf-size min dup to nvklen
+  swap nvbuf + nvkill rot move
 ;
 
-: (nv-kill-line) ( -- )
-  nvcur (nv-line-start)
-  dup (nv-line-end)
-  dup nvlen < if 1+ then
+: (nv-kill-range) ( start end -- )
   over - dup 0<= if 2drop exit then
-  ( start del-len )
+  2dup (nv-save-kill)
   >r dup to nvcur
   dup r@ + nvlen < if
     nvbuf over + r@ + nvbuf 2 pick + nvlen 3 pick - r@ - move
   then
   drop
   nvlen r> - to nvlen
+;
+
+: (nv-kill-eol) ( -- )
+  nvcur (nv-line-end)
+  dup nvcur = if
+    dup nvlen < if 1+ then
+  then
+  nvcur swap (nv-kill-range)
+;
+
+: (nv-kill-line) ( -- )
+  nvcur (nv-line-start)
+  dup (nv-line-end)
+  dup nvlen < if 1+ then
+  (nv-kill-range)
+;
+
+: (nv-refresh-line) ( -- )
+  cr (nv-prompt)
+  nvcur (nv-line-start) dup (nv-line-end) over -
+  over nvbuf + over type
+  + nvcur - 0 ?do 8 emit loop
+;
+
+: (nv-prev-line) ( -- )
+  nvcur (nv-line-start) dup 0= if drop exit then
+  nvcur over - >r
+  1- dup (nv-line-start)
+  swap over r> + min to nvcur
+  drop
+  (nv-refresh-line)
+;
+
+: (nv-next-line) ( -- )
+  nvcur (nv-line-end) dup nvlen >= if drop exit then
+  nvcur nvcur (nv-line-start) - >r
+  1+ dup (nv-line-end)
+  swap r> + min to nvcur
+  (nv-refresh-line)
+;
+
+: (nv-word-back) ( pos -- pos' )
+  begin dup 0> dup if drop dup 1- nvbuf + c@ bl <= then while 1- repeat
+  begin dup 0> dup if drop dup 1- nvbuf + c@ bl >  then while 1- repeat
+;
+
+: (nv-word-fwd) ( pos -- pos' )
+  begin dup nvlen < dup if drop dup nvbuf + c@ bl <= then while 1+ repeat
+  begin dup nvlen < dup if drop dup nvbuf + c@ bl >  then while 1+ repeat
+;
+
+: (nv-yank) ( -- )
+  nvkill 0= nvklen 0<= or if exit then
+  nvklen 0 ?do
+    nvkill i + c@ (nv-insert-char)
+  loop
+  (nv-refresh-line)
+;
+
+: (nv-csi) ( -- )
+  key case
+    h# 41 of (nv-prev-line) endof
+    h# 42 of (nv-next-line) endof
+    h# 43 of nvcur nvlen < if nvcur 1+ to nvcur then endof
+    h# 44 of nvcur 0> if nvcur 1- to nvcur then endof
+    h# 48 of nvcur (nv-line-start) to nvcur endof
+    h# 46 of nvcur (nv-line-end) to nvcur endof
+  endcase
+;
+
+: (nv-esc) ( -- )
+  key case
+    h# 42 of nvcur (nv-word-back) to nvcur endof
+    h# 62 of nvcur (nv-word-back) to nvcur endof
+    h# 46 of nvcur (nv-word-fwd) to nvcur endof
+    h# 66 of nvcur (nv-word-fwd) to nvcur endof
+    h# 44 of nvcur dup (nv-word-fwd) (nv-kill-range) (nv-refresh-line) endof
+    h# 64 of nvcur dup (nv-word-fwd) (nv-kill-range) (nv-refresh-line) endof
+    h# 48 of nvcur dup (nv-word-back) swap (nv-kill-range) (nv-refresh-line) endof
+    h# 68 of nvcur dup (nv-word-back) swap (nv-kill-range) (nv-refresh-line) endof
+    h# 08 of nvcur dup (nv-word-back) swap (nv-kill-range) (nv-refresh-line) endof
+    h# 7f of nvcur dup (nv-word-back) swap (nv-kill-range) (nv-refresh-line) endof
+    h# 5b of (nv-csi) endof
+  endcase
 ;
 
 : nvedit    ( -- )
@@ -140,8 +224,10 @@ create nvbuf nvbuf-size allot
       false to nv-last-cr?
       case
         03 of cr exit endof
+        1b of (nv-esc) endof
         0d of true to nv-last-cr? 0a (nv-insert-char) cr (nv-prompt) endof
         0a of 0a (nv-insert-char) cr (nv-prompt) endof
+        0f of 0a (nv-insert-char) nvcur 1- to nvcur (nv-refresh-line) endof
         08 of (nv-delete-back) endof
         7f of (nv-delete-back) endof
         04 of (nv-delete-fwd) endof
@@ -149,8 +235,14 @@ create nvbuf nvbuf-size allot
         05 of nvcur (nv-line-end) to nvcur endof
         02 of nvcur 0> if nvcur 1- to nvcur then endof
         06 of nvcur nvlen < if nvcur 1+ to nvcur then endof
-        0b of (nv-kill-eol) endof
+        0e of (nv-next-line) endof
+        10 of (nv-prev-line) endof
+        0b of (nv-kill-eol) (nv-refresh-line) endof
         15 of (nv-kill-line) cr (nv-prompt) endof
+        17 of nvcur dup (nv-word-back) swap (nv-kill-range) (nv-refresh-line) endof
+        19 of (nv-yank) endof
+        11 of key dup (nv-insert-char) dup 20 7e between if emit else drop then endof
+        12 of (nv-refresh-line) endof
         0c of cr (nv-show) (nv-prompt) endof
         09 of 09 (nv-insert-char) 09 emit endof
         dup 20 7e between if
@@ -171,6 +263,11 @@ create nvbuf nvbuf-size allot
 ;
 
 : nvquit    ( -- )
+  nv-active? if
+    ." Discard nvramrc edits [y/n]? "
+    key dup emit cr
+    upc ascii Y <> if exit then
+  then
   nvbuf nvbuf-size 0 fill
   0 to nvlen
   0 to nvcur

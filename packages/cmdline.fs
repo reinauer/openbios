@@ -28,6 +28,10 @@ d# 15  constant hist-mask
 " (check-command-security)" find-xt value check-sec-xt
 " terminate?"   find-xt dup if cell+ then value terminate-ptr
 " my-self"      find-xt dup if cell+ then value my-self-ptr
+" last"         find-xt value last-xt
+" forth-last"   find-xt value forth-last-xt
+" lfa2name"     find-xt value lfa2name-xt
+" comp-nocase"  find-xt value comp-nocase-xt
 
 \ Per-instance editor state (isolated for nested/subordinate interpreters)
 0 instance value line-buf
@@ -45,6 +49,11 @@ d# 15  constant hist-mask
 0 instance value user-self
 0 instance value need-prompt?
 0 instance value done?
+0 instance value comp-buf
+0 instance value comp-len
+0 instance value comp-cnt
+0 instance value comp-np
+0 instance value comp-nl
 
 : do-print-prompt ( -- )
   print-prompt-xt ?dup if execute then
@@ -237,21 +246,30 @@ d# 15  constant hist-mask
   0 to line-len
 ;
 
-: do-kill-word ( -- )
-  cur-pos >r
-  do-word-back
-  r> cur-pos -                         ( n )
-  dup 0<= if drop exit then
-  \ Save killed word into kill-buf
+: (do-kill-range) ( start end -- )
+  over - dup 0<= if 2drop exit then
+  over to cur-pos
   dup to kill-len
   line-buf cur-pos + kill-buf 2 pick move
-  \ Shift remaining tail left
   dup >r
   line-buf cur-pos + r@ + line-buf cur-pos + line-len cur-pos - r@ - move
   line-len r@ - to line-len
   line-buf cur-pos + line-len cur-pos - type
   r@ 0 ?do bl emit loop
   cur-pos line-len - r> - move-cursor
+;
+
+: do-kill-word ( -- )
+  cur-pos >r
+  do-word-back
+  cur-pos r> (do-kill-range)
+;
+
+: do-kill-word-fwd ( -- )
+  cur-pos >r
+  do-word-fwd
+  r@ cur-pos - move-cursor
+  r> cur-pos (do-kill-range)
 ;
 
 : do-yank ( -- )
@@ -273,6 +291,138 @@ d# 15  constant hist-mask
   cr do-print-prompt
   line-buf line-len type
   cur-pos line-len - move-cursor
+;
+
+: to-up ( c -- c' )
+  dup h# 61 >= over h# 7a <= and if h# 20 - then
+;
+
+: word-prefix ( -- addr len )
+  cur-pos
+  begin dup 0> dup if drop line-buf over 1- + c@ bl <> then while
+    1-
+  repeat
+  dup line-buf + swap cur-pos swap -
+;
+
+: match-word? ( pfx pfx-len name name-len -- flag )
+  >r swap r>
+  over 0<= if 2drop 2drop false exit then
+  over < if drop 2drop false exit then
+  comp-nocase-xt execute
+;
+
+: common-len ( s1 l1 s2 l2 -- len )
+  rot min 0
+  begin
+    2dup > dup if
+      drop
+      3 pick over + c@ to-up
+      3 pick 2 pick + c@ to-up =
+    then
+  while
+    1+
+  repeat
+  nip nip nip
+;
+
+: scan-wid-complete ( pfx pfx-len wid -- )
+  ?dup 0= if 2drop exit then
+  @ begin ?dup while
+    >r 2dup
+    r@ lfa2name-xt execute
+    2dup to comp-nl to comp-np
+    match-word? if
+      comp-np comp-nl
+      comp-cnt 0= if
+        max-col min dup to comp-len
+        comp-buf swap move
+      else
+        comp-buf comp-len 2swap common-len to comp-len
+      then
+      comp-cnt 1+ to comp-cnt
+    then
+    r> @
+  repeat
+  2drop
+;
+
+: do-complete ( -- )
+  comp-nocase-xt 0= last-xt 0= or lfa2name-xt 0= or if
+    h# 07 emit exit
+  then
+  word-prefix dup 0<= if 2drop h# 07 emit exit then
+  max-col alloc-mem dup 0= if drop 2drop exit then
+  to comp-buf
+  0 to comp-len
+  0 to comp-cnt
+  2dup last-xt execute scan-wid-complete
+  forth-last-xt ?dup if
+    execute dup last-xt execute <> if
+      >r 2dup r> scan-wid-complete
+    else
+      drop
+    then
+  then
+  nip
+  ( pfx-len )
+  comp-cnt 0= if
+    drop h# 07 emit
+  else
+    comp-len over > if
+      comp-len over ?do
+        comp-buf i + c@ insert-char
+      loop
+      drop
+      comp-cnt 1 = if
+        cur-pos line-len = dup 0= if
+          drop line-buf cur-pos + c@ bl <>
+        then
+        if bl insert-char then
+      then
+    else
+      drop h# 07 emit
+    then
+  then
+  comp-buf max-col free-mem
+  0 to comp-buf
+;
+
+: scan-wid-list ( pfx pfx-len col wid -- col' )
+  ?dup 0= if >r 2drop r> exit then
+  @ begin ?dup while
+    >r
+    2 pick 2 pick r@ lfa2name-xt execute
+    2dup to comp-nl to comp-np
+    match-word? if
+      comp-np comp-nl
+      dup 1+ 2 pick + d# 78 > if
+        cr rot drop 0 -rot
+      then
+      dup 1+ >r type bl emit
+      r> +
+    then
+    r> @
+  repeat
+  >r 2drop r>
+;
+
+: do-list-matches ( -- )
+  comp-nocase-xt 0= last-xt 0= or lfa2name-xt 0= or if
+    h# 07 emit exit
+  then
+  word-prefix dup 0<= if 2drop h# 07 emit exit then
+  cr 0
+  2 pick 2 pick rot last-xt execute scan-wid-list
+  forth-last-xt ?dup if
+    execute dup last-xt execute <> if
+      >r 2 pick 2 pick rot r> scan-wid-list
+    else
+      drop
+    then
+  then
+  drop 2drop
+  do-redraw
 ;
 
 : handle-csi ( -- )
@@ -298,8 +448,16 @@ d# 15  constant hist-mask
 
 : handle-esc ( -- )
   key case
+    h# 46 of do-word-fwd endof         \ ESC F
     h# 66 of do-word-fwd endof         \ ESC f
+    h# 42 of do-word-back endof        \ ESC B
     h# 62 of do-word-back endof        \ ESC b
+    h# 44 of do-kill-word-fwd endof    \ ESC D
+    h# 64 of do-kill-word-fwd endof    \ ESC d
+    h# 48 of do-kill-word endof        \ ESC H
+    h# 68 of do-kill-word endof        \ ESC h
+    h# 08 of do-kill-word endof        \ ESC BS
+    h# 7f of do-kill-word endof        \ ESC DEL
     h# 5b of handle-csi endof          \ ESC [
     h# 4f of handle-ss3 endof          \ ESC O
   endcase
@@ -336,6 +494,7 @@ d# 15  constant hist-mask
 
 : handle-key ( ch -- )
   case
+    h# 00 of do-complete endof         \ ^Space
     h# 1b of handle-esc endof          \ ESC
     h# 0a of do-enter endof            \ LF
     h# 0d of do-enter endof            \ CR
@@ -348,9 +507,12 @@ d# 15  constant hist-mask
     h# 02 of do-left endof             \ ^B
     h# 06 of do-right endof            \ ^F
     h# 0b of do-kill-eol endof         \ ^K
+    h# 11 of key insert-char endof     \ ^Q
+    h# 12 of do-redraw endof           \ ^R
     h# 15 of do-kill-line endof        \ ^U
     h# 17 of do-kill-word endof        \ ^W
     h# 19 of do-yank endof             \ ^Y
+    h# 1f of do-list-matches endof     \ ^/
     h# 09 of do-tab endof              \ TAB
     h# 0c of do-redraw endof           \ ^L
     h# 0e of hist-down endof           \ ^N

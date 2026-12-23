@@ -59,6 +59,7 @@ variable QUIESCE-list
   PREPOST-list begin list-get while @ execute repeat
   POST-list begin list-get while @ execute repeat
   SYSTEM-list begin list-get while @ execute repeat
+  s" (install-memory-selftest)" $find if execute else 2drop then
 
   \ evaluate nvramrc script
   use-nvramrc? if

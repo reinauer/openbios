@@ -678,6 +678,124 @@ variable (bp-last)
   (arch-ra@) ?dup if till then
   ;
 
+: (arch-leaf-ra@)    ( -- addr )
+  s" %lr" $find if execute exit else 2drop then
+  (arch-ra@)
+  ;
+
+: returnl    ( -- )
+  state-valid @ 0= if
+    ." No valid client program state" cr exit
+  then
+  (arch-leaf-ra@) ?dup if till then
+  ;
+
+: skip    ( -- )
+  state-valid @ 0= if
+    ." No valid client program state" cr exit
+  then
+  (arch-pc@) (dis1) (arch-pc!)
+  .instruction
+  ;
+
+: (ppc-loop-exit)    ( pc btarget-xt -- exit-addr | 0 )
+  >r d# 64 0 do
+    dup lpeek 0= if drop 0 unloop r> drop exit then
+    dup d# 26 rshift h# 3f and
+    dup d# 16 = if
+      drop
+      dup 1 and 0= over h# 8000 and 0<> and if
+        drop 4 + unloop r> drop exit
+      then
+    else
+      d# 18 = if
+        dup 1 and 0= if
+          2dup r@ execute 2 pick u< if
+            drop 4 + unloop r> drop exit
+          then
+        then
+      then
+    then
+    drop 4 +
+  loop
+  drop 0 r> drop
+  ;
+
+: (sparc-back-branch?)    ( insn -- flag )
+  dup d# 30 rshift 3 and 0<> if drop false exit then
+  dup d# 22 rshift 7 and
+  case
+    1 of h# 40000 and 0<> endof
+    2 of h# 200000 and 0<> endof
+    3 of h# 200000 and 0<> endof
+    5 of h# 40000 and 0<> endof
+    6 of h# 200000 and 0<> endof
+    drop false swap
+  endcase
+  ;
+
+: (sparc-loop-exit)    ( pc -- exit-addr | 0 )
+  d# 64 0 do
+    dup lpeek 0= if drop 0 unloop exit then
+    (sparc-back-branch?) if
+      8 + unloop exit
+    then
+    4 +
+  loop
+  drop 0
+  ;
+
+: (x86-back-at?)    ( addr -- exit-addr | 0 )
+  dup cpeek 0= if drop 0 exit then
+  dup h# 70 h# 7f between
+  over h# e0 h# e3 between or
+  over h# eb = or if
+    drop dup 1+ cpeek if
+      h# 80 and if 2 + exit then
+    then
+    drop 0 exit
+  then
+  dup h# e9 = if
+    drop dup 1+ lpeek if
+      h# 80000000 and if 5 + exit then
+    then
+    drop 0 exit
+  then
+  h# 0f = if
+    dup 1+ cpeek if
+      h# 80 h# 8f between if
+        dup 2 + lpeek if
+          h# 80000000 and if 6 + exit then
+        then
+      then
+    then
+  then
+  drop 0
+  ;
+
+: (x86-loop-exit)    ( pc -- exit-addr | 0 )
+  dup (x86-back-at?) ?dup if nip exit then
+  drop 0
+  ;
+
+: (find-loop-exit)    ( pc -- exit-addr | 0 )
+  s" (ppc-b-target)" $find if (ppc-loop-exit) exit else 2drop then
+  s" (dis-sparc)" $find if drop (sparc-loop-exit) exit else 2drop then
+  s" (dis-x86)" $find if drop (x86-loop-exit) exit else 2drop then
+  drop 0
+  ;
+
+: finish-loop    ( -- )
+  state-valid @ 0= if
+    ." No valid client program state" cr exit
+  then
+  (arch-pc@) (find-loop-exit) ?dup if
+    till
+  else
+    ." No enclosing loop branch found" cr
+  then
+  ;
+
 : gos    ( n -- )
   state-valid @ 0= if
     drop ." No valid client program state" cr exit
