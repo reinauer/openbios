@@ -310,6 +310,49 @@ constant config-info.size
   2swap $setenv
 ;
   
+: (printenv-one) ( configptr -- )
+  dup >cf.name 2@
+  2dup type
+  dup d# 24 swap - 1 max spaces
+  2dup s" security-password" strcmp 0= if
+    2drop
+    s" ********"
+  else
+    s" /options" find-dev if
+      get-package-property if
+        0 0
+      else
+        2 pick >cf.flags @ 1 and if
+          2drop s" <binary>"
+        else
+          dup 0> if 2dup + 1- c@ 0= if 1- then then
+        then
+      then
+    else
+      2drop 0 0
+    then
+  then
+  dup >r type
+  d# 30 r> - 1 max spaces
+  dup >cf.flags @ 1 and if
+    drop s" <binary>" type
+  else
+    >cf.default 2@ dup 0>= if
+      type
+    else
+      2drop
+    then
+  then
+  cr
+;
+
+: (printenv-all) ( configptr -- )
+  ?dup if
+    dup >cf.next @ recurse
+    (printenv-one)
+  then
+;
+
 : printenv    ( "{param-name}<eol>" -- )
   parse-word dup if
     2dup s" security-password" strcmp 0= if
@@ -341,10 +384,9 @@ constant config-info.size
   then
   2drop
 
-  active-package
-  s" /options" find-device
-  .properties
-  active-package!
+  cr
+  ." Variable Name           Value                          Default Value" cr
+  config-root (printenv-all)
 ;
 
 : (set-default) ( configptr -- )

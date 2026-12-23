@@ -228,6 +228,31 @@ create (builtin-banner-buf) d# 128 allot
   drop
 ;
 
+: .version ( -- )
+  builtin-banner type cr
+;
+
+: .enet-addr ( -- )
+  0 begin " network" iterate-device-type ?dup while
+    dup " local-mac-address" rot get-package-property 0= if
+      dup d# 6 = if
+        drop (.bn-mac) cr drop exit
+      then
+      2drop
+    then
+    dup " mac-address" rot get-package-property 0= if
+      dup d# 6 = if
+        drop (.bn-mac) cr drop exit
+      then
+      2drop
+    then
+  repeat
+  (bn-idprom) if
+    d# 2 + (.bn-mac) cr exit
+  then
+  ." No network device found." cr
+;
+
 : (stdout-display?) ( -- flag )
   stdout @ ?dup 0= if false exit then
   ihandle>phandle " device_type" rot get-package-property if

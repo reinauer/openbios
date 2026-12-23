@@ -626,3 +626,84 @@ defer (probe-all)
 : probe-all    ( -- )
   (probe-all)
 ;
+
+: (.scsi-child) ( phandle -- )
+  >r
+  r@ get-nodename ."   " type
+  " reg" r@ get-package-property 0= if
+    dup d# 4 >= if
+      decode-int ."  Target " base @ >r decimal . r> base !
+    then
+    dup d# 4 >= if
+      decode-int ." Unit " base @ >r decimal . r> base !
+    then
+    2drop
+  then
+  " device_type" r> get-package-property 0= if
+    dup 0> if
+      2dup + 1- c@ 0= if 1- then
+      ." (" type ." )"
+    else
+      2drop
+    then
+  then
+  cr
+;
+
+: probe-scsi    ( -- )
+  0 >r
+  0 begin " scsi" iterate-device-type ?dup while
+    r> 1+ >r
+    dup get-package-path ." SCSI host: " type cr
+    dup " show-children" rot find-method if
+      drop
+      dup get-package-path " show-children" execute-device-method drop
+    else
+      dup >dn.child @
+      begin ?dup while
+        dup (.scsi-child)
+        >dn.peer @
+      repeat
+    then
+  repeat
+  r> 0= if ." No SCSI host adapters found." cr then
+;
+
+: probe-scsi-all    ( -- )
+  probe-scsi
+;
+
+: (eject-dev) ( dev-str dev-len -- )
+  2dup find-dev 0= if
+    ." Unable to locate device " type cr exit
+  then
+  drop
+  2dup open-dev ?dup 0= if
+    ." Unable to open device " type cr exit
+  then
+  -rot 2drop
+  dup ihandle>phandle " eject" rot find-method if
+    drop
+    dup " eject" rot ['] $call-method catch if
+      2drop 2drop ." eject failed." cr
+    then
+  else
+    ." Eject not supported on this device." cr
+  then
+  close-dev
+;
+
+: eject    ( "{device-specifier}<cr>" -- )
+  linefeed parse
+  begin dup 0> if over c@ bl <= else false then while 1 /string repeat
+  begin dup 0> if 2dup + 1- c@ bl <= else false then while 1- repeat
+  dup 0= if
+    2drop
+    " floppy" find-dev if
+      drop " floppy"
+    else
+      " cdrom"
+    then
+  then
+  (eject-dev)
+;

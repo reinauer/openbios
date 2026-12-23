@@ -15,9 +15,9 @@
  * wrap an array around the hex'ed dictionary file
  */
 
-/* 436K runtime dictionary in BSS; only the static snapshot lives in .rodata
+/* 444K runtime dictionary in BSS; only the static snapshot lives in .rodata
  * so openbios-builtin.elf stays well below the 512K PROM limit and 1M MemSiz. */
-#define DICTIONARY_SIZE (436 * 1024 / sizeof(ucell))
+#define DICTIONARY_SIZE (444 * 1024 / sizeof(ucell))
 #define DICTIONARY_BASE ((ucell)((char *)&forth_dictionary))
 
 static ucell forth_dictionary[DICTIONARY_SIZE];

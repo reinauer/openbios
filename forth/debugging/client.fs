@@ -189,6 +189,20 @@ variable loader-list
   begin dup 0> if 2dup + 1- c@ bl <= else false then while 1- repeat
 ;
 
+: (boot-nv-default) ( diag-name len norm-name len -- val-str val-len )
+  diagnostic-mode? if
+    2swap $find if
+      execute dup 0> if 2swap 2drop exit then
+      2drop
+    else
+      2drop
+    then
+  else
+    2swap 2drop
+  then
+  $find if execute else 2drop 0 0 then
+;
+
 : (find-bootdevice) ( param-str param-len -- bootpath-str bootpath-len)
   \ Parse the <param> string which is a space-separated list of one or
   \ more potential boot devices, and return the first one that can be
@@ -199,12 +213,12 @@ variable loader-list
   bl left-split 	\ bootpathstr bootpathstr-len bootdevstr bootdevstr-len
   dup 0= if
 
-    \ None specified. As per IEEE-1275 specification, search through each value
-    \ in boot-device and use the first that returns a valid ihandle on open.
+    \ None specified. Search diag-device (when diag-switch? is true) or
+    \ boot-device and use the first that returns a valid ihandle on open.
 
     2drop		\ drop the empty device string as we're going to use our own
 
-    s" boot-device" $find drop execute 
+    s" diag-device" s" boot-device" (boot-nv-default)
     begin dup 0> if over c@ bl <= else false then while 1 /string repeat
     bl left-split
     begin 
@@ -225,8 +239,8 @@ variable loader-list
 
   \ bootargs
   2swap (client-trim) dup 0= if
-    \ None specified, use default from nvram
-    2drop s" boot-file" $find drop execute
+    \ None specified, use diag-file (when diag-switch?) or boot-file
+    2drop s" diag-file" s" boot-file" (boot-nv-default)
   then
 
   \ Set the bootargs property
@@ -373,6 +387,12 @@ variable loader-list
   s" (go)" $find if
     execute
   then  
+  ;
+
+: ?go    ( -- )
+  state-valid @ 0<> if
+    go
+  then
   ;
 
 
