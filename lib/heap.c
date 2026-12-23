@@ -67,6 +67,10 @@ static void heap_insert_free(heap_block_t *d)
 		cur = cur->next;
 	}
 
+	/* Guard against double-free creating a cycle in the free list */
+	if (cur && (uintptr_t)cur == d_start)
+		return;
+
 	/* Coalesce with right neighbor if adjacent */
 	if (cur && d_end == (uintptr_t)cur) {
 		d->size += cur->size;

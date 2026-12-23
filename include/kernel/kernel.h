@@ -27,12 +27,13 @@
 #define FORTH_INTSTAT_DBG  	0x2
 
 extern volatile int 	interruptforth;
+extern ucell 		PC;
 extern int		enterforth( xt_t xt );
 extern void		panic(const char *error) __attribute__ ((noreturn));
 
 extern xt_t		findword(const char *s1);
-extern void		init_trampoline(ucell *t);
 extern void		forth_init(void);
+extern ucell		load_dictionary(const char *data, ucell len);
 
 /* arch kernel hooks */
 extern void 		exception(cell no);

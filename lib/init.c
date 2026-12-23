@@ -264,7 +264,7 @@ openbios_init( void )
 {
 	// Bind the saved program state context into Forth
 	PUSH(pointer2cell((void *)&__context));
-	feval("['] __context cell+ !");
+	feval("__context !");
 	
 	// Bind the C implementation of (go) into Forth
 	bind_func("(go)", forth_go);
