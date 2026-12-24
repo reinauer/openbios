@@ -250,6 +250,83 @@ long efi_read_fat(unsigned long file, uint64_t pos, void *buf, efi_uintn_t size)
 	return POP();
 }
 
+long efi_write_fat(unsigned long file, uint64_t pos, const void *buf,
+		   efi_uintn_t size)
+{
+	PUSH(pos);
+	PUSH(0);
+	if (call_method("seek", file, 2) || POP())
+		return -1;
+	PUSH(pointer2cell(buf));
+	PUSH(size);
+	if (call_method("write", file, 2))
+		return -1;
+	return POP();
+}
+
+int efi_truncate_fat(unsigned long file, uint64_t size)
+{
+	PUSH(size);
+	return !call_method("truncate", file, 1) && POP();
+}
+
+int efi_set_info_fat(unsigned long file, const struct efi_dirent *d)
+{
+	PUSH(d->attr);
+	PUSH(d->date);
+	PUSH(d->time);
+	return !call_method("set-file-info", file, 3) && POP();
+}
+
+int efi_create_fat(unsigned long dir, const struct efi_dirent *d)
+{
+	push_str(d->name);
+	PUSH(d->attr);
+	PUSH(d->date);
+	PUSH(d->time);
+	return !call_method("create-file", dir, 5) && POP();
+}
+
+int efi_remove_fat(unsigned long file)
+{
+	return !call_method("remove-file", file, 0) && POP();
+}
+
+int efi_rename_fat(unsigned long file, unsigned long dir, const char *name)
+{
+	ucell cluster;
+
+	if (call_method("first-cluster", dir, 0))
+		return 0;
+	cluster = POP();
+	push_str(name);
+	PUSH(cluster);
+	return !call_method("rename-file", file, 3) && POP();
+}
+
+int efi_same_fat(unsigned long file1, unsigned long file2)
+{
+	ucell dir, off;
+
+	if (call_method("file-id", file1, 0))
+		return 0;
+	off = POP();
+	dir = POP();
+	if (call_method("file-id", file2, 0))
+		return 0;
+	off -= POP();
+	dir -= POP();
+	return !off && !dir;
+}
+
+uint64_t efi_free_fat(unsigned long file)
+{
+	if (call_method("free-bytes", file, 0))
+		return 0;
+	POP();		/* the upper cell */
+	return POP();
+}
+
 /* The services keep their state, so that drivers can stay in memory */
 static int init_once(void)
 {

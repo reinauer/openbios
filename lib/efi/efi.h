@@ -66,6 +66,7 @@ typedef struct efi_event *efi_event_t;
 #define EFI_DEVICE_ERROR	EFI_ERROR(7)
 #define EFI_WRITE_PROTECTED	EFI_ERROR(8)
 #define EFI_OUT_OF_RESOURCES	EFI_ERROR(9)
+#define EFI_VOLUME_FULL		EFI_ERROR(11)
 #define EFI_MEDIA_CHANGED	EFI_ERROR(13)
 #define EFI_NOT_FOUND		EFI_ERROR(14)
 #define EFI_ACCESS_DENIED	EFI_ERROR(15)
@@ -442,6 +443,11 @@ typedef struct {
 } efi_file_system_info_t;
 
 #define EFI_FILE_MODE_READ	1ULL
+#define EFI_FILE_MODE_WRITE	2ULL
+#define EFI_FILE_MODE_CREATE	(1ULL << 63)
+#define EFI_FILE_READ_ONLY	0x01
+#define EFI_FILE_ARCHIVE	0x20
+#define EFI_FILE_VALID_ATTR	0x37
 #define EFI_FILE_DIRECTORY	0x10
 
 typedef struct efi_file {
@@ -576,7 +582,7 @@ efi_handle_t efi_next_volume(efi_handle_t last, unsigned long device);
 
 /* file.c */
 efi_file_system_t *efi_mount(unsigned long disk, uint64_t offset, uint64_t size,
-			     uint32_t block_size);
+			     uint32_t block_size, int read_only);
 efi_status_t efi_read_file(efi_handle_t volume, const efi_char16_t *path,
 			   void **data, efi_uintn_t *size);
 
@@ -636,6 +642,17 @@ void efi_close_fat(unsigned long file);
 void efi_stat_fat(unsigned long file, struct efi_dirent *d);
 int efi_readdir_fat(unsigned long dir, unsigned long index, struct efi_dirent *d);
 long efi_read_fat(unsigned long file, uint64_t pos, void *buf, efi_uintn_t size);
+/* Returns less than size if the volume is full, and -1 on errors */
+long efi_write_fat(unsigned long file, uint64_t pos, const void *buf,
+		   efi_uintn_t size);
+/* These return 0 on failure */
+int efi_truncate_fat(unsigned long file, uint64_t size);
+int efi_set_info_fat(unsigned long file, const struct efi_dirent *d);
+int efi_create_fat(unsigned long dir, const struct efi_dirent *d);
+int efi_remove_fat(unsigned long file);
+int efi_rename_fat(unsigned long file, unsigned long dir, const char *name);
+int efi_same_fat(unsigned long file1, unsigned long file2);
+uint64_t efi_free_fat(unsigned long file);	/* free bytes on the volume */
 
 /* Entry and exit of images, in assembly. efi_enter() returns the status of
  * the image, which either returns or ends up in efi_leave(). */

@@ -242,7 +242,8 @@ static struct disk *add_disk(const struct efi_disk_info *info, uint64_t start,
 				&efi_guid_disk_io, &d->dio, NULL);
 
 	fs = efi_mount(info->disk, start * info->block_size,
-		       blocks * info->block_size, info->block_size);
+		       blocks * info->block_size, info->block_size,
+		       info->removable);
 	if (fs)
 		efi_bs.install_protocol(&d->handle, &efi_guid_file_system, 0, fs);
 	return d;
