@@ -653,8 +653,45 @@ variable (in-noname)
   create over , +
   does> @ + ;
 
-\ Temporary compile support for interpret-mode control flow
-: init-tmp-comp ( -- ) ;
+\ Control flow in interpretation state (IEEE 1275 7.3.8)
+\ The first of these words starts a temporary, nameless definition. The word
+\ that ends the outermost structure also ends the definition, and runs it.
+0 value tmp-hdr                 \ header of the temporary definition
+0 value tmp-depth               \ number of structures still open
+
+: init-tmp-comp ( -- ) 0 to tmp-hdr ;
+
+: tmp-comp? ( -- flag )
+  state @ 0<> tmp-hdr 0<> and tmp-hdr cur-hdr @ = and ;
+
+: tmp-open ( -- )
+  state @ 0= if
+    :noname
+    cur-hdr @ to tmp-hdr
+    0 to tmp-depth
+  then
+  tmp-comp? if tmp-depth 1+ to tmp-depth then ;
+
+: tmp-close ( n -- )
+  tmp-comp? 0= if drop exit then
+  tmp-depth swap - to tmp-depth
+  tmp-depth 0> if exit then
+  0 to tmp-hdr
+  ['] ; execute execute ;
+
+: if     tmp-open [compile] if ; immediate
+: then   [compile] then   1 tmp-close ; immediate
+: begin  tmp-open [compile] begin ; immediate
+: while  tmp-comp? if tmp-open then [compile] while ; immediate
+: until  [compile] until  1 tmp-close ; immediate
+: again  [compile] again  1 tmp-close ; immediate
+: repeat [compile] repeat 2 tmp-close ; immediate
+: do     tmp-open [compile] do ; immediate
+: ?do    tmp-open [compile] ?do ; immediate
+: loop   [compile] loop   1 tmp-close ; immediate
+: +loop  [compile] +loop  1 tmp-close ; immediate
+: case   tmp-open [compile] case ; immediate
+: endcase [compile] endcase 1 tmp-close ; immediate
 
 \ Line input (simple fallback until packages/cmdline.fc loads)
 : expect ( addr max -- )
