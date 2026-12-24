@@ -402,6 +402,14 @@ typedef struct efi_block_io {
 	efi_status_t (EFIAPI *flush_blocks)(struct efi_block_io *);
 } efi_block_io_t;
 
+typedef struct efi_disk_io {
+	uint64_t revision;
+	efi_status_t (EFIAPI *read_disk)(struct efi_disk_io *, uint32_t,
+					 uint64_t, efi_uintn_t, void *);
+	efi_status_t (EFIAPI *write_disk)(struct efi_disk_io *, uint32_t,
+					  uint64_t, efi_uintn_t, void *);
+} efi_disk_io_t;
+
 /* Files */
 typedef struct {
 	uint16_t year;
@@ -517,6 +525,7 @@ extern const efi_guid_t efi_guid_device_path;
 extern const efi_guid_t efi_guid_text_input;
 extern const efi_guid_t efi_guid_text_output;
 extern const efi_guid_t efi_guid_block_io;
+extern const efi_guid_t efi_guid_disk_io;
 extern const efi_guid_t efi_guid_file_system;
 
 void efi_boottime_init(void);

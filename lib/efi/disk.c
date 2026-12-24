@@ -18,6 +18,7 @@
 
 struct disk {
 	efi_block_io_t bio;		/* first, see to_disk() */
+	efi_disk_io_t dio;
 	efi_block_io_media_t media;
 	efi_handle_t handle;
 	efi_device_path_t *path;
@@ -133,6 +134,78 @@ static efi_status_t EFIAPI disk_flush(efi_block_io_t *this)
 	return EFI_SUCCESS;
 }
 
+/*
+ * Disk I/O takes any offset and size in bytes. Blocks at the ends that are not
+ * complete go through a buffer.
+ */
+static efi_status_t disk_io(efi_disk_io_t *this, uint32_t media_id,
+			    uint64_t offset, efi_uintn_t size, uint8_t *buf,
+			    int write)
+{
+	struct disk *d = (void *)((char *)this - __builtin_offsetof(struct disk, dio));
+	uint32_t bs = d->media.block_size, skip;
+	uint64_t total = (d->media.last_block + 1) * bs;
+	uint8_t *block = NULL;
+	efi_status_t status = EFI_SUCCESS;
+	efi_uintn_t n;
+
+	if (efi_exited)
+		return EFI_UNSUPPORTED;
+	if (media_id != d->media.media_id)
+		return EFI_MEDIA_CHANGED;
+	if (write && d->media.read_only)
+		return EFI_WRITE_PROTECTED;
+	if (!buf || offset > total || size > total - offset)
+		return EFI_INVALID_PARAMETER;
+
+	while (size && status == EFI_SUCCESS) {
+		uint64_t lba = offset / bs;
+
+		skip = offset % bs;
+		if (!skip && size >= bs) {
+			n = size - size % bs;
+			status = write ? disk_write(&d->bio, media_id, lba, n, buf)
+				       : disk_read(&d->bio, media_id, lba, n, buf);
+		} else {
+			n = bs - skip;
+			if (n > size)
+				n = size;
+			if (!block)
+				block = efi_alloc(bs);
+			if (!block)
+				return EFI_OUT_OF_RESOURCES;
+			status = disk_read(&d->bio, media_id, lba, bs, block);
+			if (status == EFI_SUCCESS && write) {
+				memcpy(block + skip, buf, n);
+				status = disk_write(&d->bio, media_id, lba, bs,
+						    block);
+			} else if (status == EFI_SUCCESS) {
+				memcpy(buf, block + skip, n);
+			}
+		}
+		offset += n;
+		size -= n;
+		buf += n;
+	}
+	if (block)
+		efi_free(block);
+	return status;
+}
+
+static efi_status_t EFIAPI disk_io_read(efi_disk_io_t *this, uint32_t media_id,
+					uint64_t offset, efi_uintn_t size,
+					void *buf)
+{
+	return disk_io(this, media_id, offset, size, buf, 0);
+}
+
+static efi_status_t EFIAPI disk_io_write(efi_disk_io_t *this, uint32_t media_id,
+					 uint64_t offset, efi_uintn_t size,
+					 void *buf)
+{
+	return disk_io(this, media_id, offset, size, buf, 1);
+}
+
 static struct disk *add_disk(const struct efi_disk_info *info, uint64_t start,
 			     uint64_t blocks, efi_device_path_t *path)
 {
@@ -158,11 +231,15 @@ static struct disk *add_disk(const struct efi_disk_info *info, uint64_t start,
 	d->bio.read_blocks = disk_read;
 	d->bio.write_blocks = disk_write;
 	d->bio.flush_blocks = disk_flush;
+	d->dio.revision = 0x00010000;
+	d->dio.read_disk = disk_io_read;
+	d->dio.write_disk = disk_io_write;
 	for (last = &disks; *last; last = &(*last)->next)
 		;
 	*last = d;
 	efi_bs.install_multiple(&d->handle, &efi_guid_device_path, path,
-				&efi_guid_block_io, &d->bio, NULL);
+				&efi_guid_block_io, &d->bio,
+				&efi_guid_disk_io, &d->dio, NULL);
 
 	fs = efi_mount(info->disk, start * info->block_size,
 		       blocks * info->block_size, info->block_size);
