@@ -95,9 +95,17 @@ get_hash_size(void)
     return is_ppc64() ? MAX(HASH_SIZE, 1UL << 18) : HASH_SIZE;
 }
 
+/* Where setup_mmu() has put the hash table */
+static unsigned long our_hash_base;
+
+/* A client may have loaded SDR1 with a table of its own. In real mode we
+   are in one of our exception handlers, and SDR1 is ours. */
 static inline unsigned long
 get_hash_base(void)
 {
+    if ((mfmsr() & MSR_DR) && our_hash_base) {
+        return our_hash_base;
+    }
     return (mfsdr1() & SDR1_HTABORG_MASK);
 }
 
@@ -647,6 +655,7 @@ setup_mmu(unsigned long ramsize)
     ofmem->ramsize = ramsize;
 
     memcpy((void *)get_rom_base(), (void *)OF_CODE_START, OF_CODE_SIZE);
+    *(unsigned long *)global_ptr_real(&our_hash_base) = hash_base;
 
     patch_rfi();
 
