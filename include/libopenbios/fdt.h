@@ -1,5 +1,5 @@
 /*
- * Minimal flattened device tree (DTB) reader
+ * Minimal flattened device tree (DTB) support
  *
  * Copyright (C) 2026 Stefan Reinauer
  *
@@ -18,6 +18,7 @@ int fdt_valid(const void *dtb);
 u32 fdt_size(const void *dtb);
 const void *fdt_get_prop(const void *dtb, const char *compat, const char *prop,
 			 u32 *len);
+void *fdt_add_psci(const void *dtb, const char *method);
 void fdt_collect_memmap(const void *dtb, struct sys_info *info);
 
 #endif /* _H_LIBOPENBIOS_FDT */

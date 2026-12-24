@@ -52,10 +52,29 @@ void board_early_console_init(void)
 /*
  * QEMU passes the DTB address in a register only to Linux-style images. For
  * an ELF like this one the registers are 0 and the DTB is at the start of RAM.
+ *
+ * With secure firmware, QEMU leaves PSCI to that and does not describe it in
+ * the DTB. coreboot adds it only for FIT images.
  */
 unsigned long board_find_dtb(void)
 {
-	return fdt_valid((const void *)QEMU_VIRT_RAM_BASE) ? QEMU_VIRT_RAM_BASE : 0;
+	static const void *dtb;
+	void *copy;
+	u32 len;
+
+	if (dtb)
+		return (unsigned long)dtb;
+	dtb = (const void *)QEMU_VIRT_RAM_BASE;
+	if (!fdt_valid(dtb)) {
+		dtb = NULL;
+	} else if (arm64_below_el3() &&
+		   !fdt_get_prop(dtb, "arm,psci-1.0", "method", &len) &&
+		   !fdt_get_prop(dtb, "arm,psci-0.2", "method", &len)) {
+		copy = fdt_add_psci(dtb, "smc");
+		if (copy)
+			dtb = copy;
+	}
+	return (unsigned long)dtb;
 }
 
 void board_memmap_init(struct sys_info *info)

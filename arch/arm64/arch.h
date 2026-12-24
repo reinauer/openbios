@@ -20,6 +20,15 @@ static inline unsigned long arm64_current_el(void)
 	return (el >> 2) & 3;
 }
 
+/* Does this CPU have an EL3, and something else runs there? */
+static inline int arm64_below_el3(void)
+{
+	unsigned long pfr0;
+
+	__asm__("mrs %0, id_aa64pfr0_el1" : "=r"(pfr0));
+	return ((pfr0 >> 12) & 15) && arm64_current_el() < 3;
+}
+
 /* Is PSCI called with smc or with hvc? Provided by the board. */
 int arm64_psci_smc(void);
 

@@ -32,8 +32,9 @@ struct efi_platform {
 	uint32_t boot_hart;		/* RISC-V */
 };
 
-/* Tables that QEMU provides */
-const void *efi_qemu_acpi(void);
+/* Tables that QEMU provides. The flags are for the FADT, if it says that there
+ * is no PSCI. */
+const void *efi_qemu_acpi(uint8_t arm_boot_arch);
 const void *efi_qemu_smbios3(void);
 
 void arch_efi_platform(struct efi_platform *p);

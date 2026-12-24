@@ -154,6 +154,7 @@ static int run_command(const uint8_t *cmd)
 #define TABLE_LENGTH	4
 #define TABLE_CHECKSUM	9
 #define FADT_DSDT	40
+#define FADT_ARM_BOOT_ARCH	129
 #define FADT_X_DSDT	140
 
 static uint8_t *arena, *arena_end;
@@ -197,7 +198,7 @@ static uint8_t *copy_table(uint64_t addr)
 	return copy;
 }
 
-static void align_tables(uint8_t *rsdp)
+static void align_tables(uint8_t *rsdp, uint8_t arm_boot_arch)
 {
 	uint8_t *old, *xsdt, *table, *dsdt;
 	uint32_t len, i, j, next = TABLE_HEADER;
@@ -235,6 +236,11 @@ static void align_tables(uint8_t *rsdp)
 		if (memcmp(table, "FACP", 4) ||
 		    get32(table + TABLE_LENGTH) < FADT_X_DSDT + 8)
 			continue;
+		if (!(table[FADT_ARM_BOOT_ARCH] & 1)) {
+			table[FADT_ARM_BOOT_ARCH] |= arm_boot_arch;
+			fix_checksum(table, get32(table + TABLE_LENGTH),
+				     TABLE_CHECKSUM);
+		}
 		base = get64(table + FADT_X_DSDT);
 		if (!base)
 			base = get32(table + FADT_DSDT);
@@ -255,7 +261,7 @@ static void align_tables(uint8_t *rsdp)
 }
 
 /* Returns the RSDP, or NULL */
-const void *efi_qemu_acpi(void)
+const void *efi_qemu_acpi(uint8_t arm_boot_arch)
 {
 	uint32_t size, i;
 	uint8_t *script = efi_read_fw_cfg("etc/table-loader", &size);
@@ -272,7 +278,7 @@ const void *efi_qemu_acpi(void)
 	rsdp = find_file((const uint8_t *)"etc/acpi/rsdp");
 	if (!rsdp || rsdp->size < 36)
 		return NULL;
-	align_tables(rsdp->data);
+	align_tables(rsdp->data, arm_boot_arch);
 	return rsdp->data;
 }
 

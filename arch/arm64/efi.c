@@ -13,6 +13,8 @@
 #include "libopenbios/sys_info.h"
 #include "arch.h"
 
+#define FADT_PSCI_COMPLIANT	1		/* and called with smc */
+
 void arch_efi_platform(struct efi_platform *p)
 {
 	const void *dtb = (const void *)(uintptr_t)sys_info.boot_arg;
@@ -25,7 +27,8 @@ void arch_efi_platform(struct efi_platform *p)
 		for (i = 0; i < 8; i++)
 			p->rtc = p->rtc << 8 | reg[i];
 
-	p->acpi = efi_qemu_acpi();
+	/* QEMU does not know about the PSCI of secure firmware */
+	p->acpi = efi_qemu_acpi(arm64_below_el3() ? FADT_PSCI_COMPLIANT : 0);
 	p->smbios3 = efi_qemu_smbios3();
 	/* An operating system that gets both would have to choose */
 	if (!p->acpi && fdt_valid(dtb))

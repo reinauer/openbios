@@ -1,5 +1,5 @@
 /*
- * Minimal flattened device tree (DTB) reader
+ * Minimal flattened device tree (DTB) support
  *
  * Copyright (C) 2026 Stefan Reinauer
  *
@@ -8,6 +8,7 @@
  */
 
 #include "config.h"
+#include "libc/stdlib.h"
 #include "libc/string.h"
 #include "libopenbios/fdt.h"
 #include "libopenbios/sys_info.h"
@@ -182,6 +183,111 @@ static int is_node(const char *name, const char *want)
 
 	return !strncmp(name, want, len) &&
 	       (name[len] == '\0' || name[len] == '@');
+}
+
+static u8 *put32(u8 *p, u32 val)
+{
+	*p++ = val >> 24;
+	*p++ = val >> 16;
+	*p++ = val >> 8;
+	*p++ = val;
+	return p;
+}
+
+/* Put a string and fill it up to 4 bytes */
+static u8 *put_string(u8 *p, const char *s)
+{
+	u32 len = strlen(s) + 1, size = (len + 3) & ~3U;
+
+	memset(p, 0, size);
+	memcpy(p, s, len);
+	return p + size;
+}
+
+static u8 *put_prop(u8 *p, u32 name, const char *val)
+{
+	p = put32(p, FDT_PROP);
+	p = put32(p, strlen(val) + 1);
+	p = put32(p, name);
+	return put_string(p, val);
+}
+
+/*
+ * Copy a DTB and add a /psci node, which is also how to start the CPUs. The
+ * copy is as short as possible. Returns NULL if there is no memory for it.
+ */
+void *fdt_add_psci(const void *dtb, const char *method)
+{
+	/* The new property names go to the end of the strings */
+	static const char names[] = "compatible\0method\0enable-method";
+	enum { COMPATIBLE = 0, METHOD = 11, ENABLE_METHOD = 18 };
+	struct fdt_iter it;
+	u32 rsv, rsv_size, start, prev, strings_size, tok, n_nodes = 0;
+	int in_cpus = 0;
+	u8 *out, *p, *structs;
+
+	if (!fdt_start(&it, dtb))
+		return NULL;
+	start = it.pos;
+	strings_size = be32_load(it.base + 32);
+	if (strings_size > it.totalsize - it.off_strings)
+		return NULL;
+	rsv = be32_load(it.base + 16);
+	for (rsv_size = 16; ; rsv_size += 16) {
+		if (rsv > it.totalsize || rsv_size > it.totalsize - rsv)
+			return NULL;
+		if (!read_cells(it.base + rsv + rsv_size - 16, 2) &&
+		    !read_cells(it.base + rsv + rsv_size - 8, 2))
+			break;
+	}
+	while ((tok = fdt_next(&it)) != FDT_END)
+		if (tok == FDT_BEGIN_NODE)
+			n_nodes++;
+	if (it.depth)
+		return NULL;
+
+	/* Each node may get one property, and there is one new node */
+	out = malloc(40 + rsv_size + (it.pos - start) + n_nodes * 20 + 100 +
+		     strings_size + sizeof(names));
+	if (!out)
+		return NULL;
+	memcpy(out, it.base, 40);
+	memcpy(out + 40, it.base + rsv, rsv_size);
+	structs = p = out + 40 + rsv_size;
+
+	fdt_start(&it, dtb);
+	prev = start;
+	while ((tok = fdt_next(&it)) != FDT_END) {
+		if (tok == FDT_END_NODE && it.depth == 0) {
+			p = put32(p, FDT_BEGIN_NODE);
+			p = put_string(p, "psci");
+			p = put_prop(p, strings_size + COMPATIBLE,
+				     "arm,psci-1.0");
+			p = put_prop(p, strings_size + METHOD, method);
+			p = put32(p, FDT_END_NODE);
+		}
+		memcpy(p, it.base + prev, it.pos - prev);
+		p += it.pos - prev;
+		prev = it.pos;
+		if (tok != FDT_BEGIN_NODE)
+			continue;
+		if (it.depth == 2)
+			in_cpus = !strcmp(it.name, "cpus");
+		if (in_cpus && it.depth == 3 && is_node(it.name, "cpu"))
+			p = put_prop(p, strings_size + ENABLE_METHOD, "psci");
+	}
+	p = put32(p, FDT_END);
+
+	put32(out + 8, structs - out);
+	put32(out + 12, p - out);
+	put32(out + 16, 40);
+	put32(out + 32, strings_size + sizeof(names));
+	put32(out + 36, p - structs);
+	memcpy(p, it.base + it.off_strings, strings_size);
+	p += strings_size;
+	memcpy(p, names, sizeof(names));
+	put32(out + 4, p + sizeof(names) - out);
+	return out;
 }
 
 /*

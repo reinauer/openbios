@@ -138,6 +138,9 @@ int openbios(void)
 	collect_multiboot_info(&sys_info);
 #ifdef CONFIG_COREBOOT
 	collect_coreboot_info(&sys_info);
+	/* coreboot passes its own table in place of a DTB */
+	if (sys_info.cb.present && board_find_dtb())
+		sys_info.boot_arg = boot_arg = board_find_dtb();
 #endif
 	init_memmap(&sys_info);
 	arch_memory_init(&sys_info, (void *)(firmware_end() + FIRMWARE_HEAP_SIZE));
