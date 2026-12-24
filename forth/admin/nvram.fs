@@ -110,7 +110,7 @@ constant config-info.size
   true
 ;
 
-: str-config ( def-str len name len -- configp )
+: str-config ( def-str len name len -- )
   new-config >r
   ['] exec-str-conf r@ >cf.exec-xt !
   ['] check-str-conf r@ >cf.check-xt !
@@ -196,7 +196,7 @@ constant config-info.size
   2dup (parse-int) if drop true else false then
 ;
 
-: int-config ( def-str len name len -- configp )
+: int-config ( def-str len name len -- )
   new-config >r
   ['] exec-int-conf r@ >cf.exec-xt !
   ['] check-int-conf r@ >cf.check-xt !
@@ -210,7 +210,7 @@ constant config-info.size
   2dup (parse-hex-int) if drop true else false then
 ;
 
-: hex-config ( def-str len name len -- configp )
+: hex-config ( def-str len name len -- )
   new-config >r
   ['] exec-hex-conf r@ >cf.exec-xt !
   ['] check-hex-conf r@ >cf.check-xt !
@@ -231,7 +231,7 @@ constant config-info.size
   false
 ;
 
-: secmode-config ( def-str len name len -- configp )
+: secmode-config ( def-str len name len -- )
   new-config >r
   ['] exec-secmode-conf r@ >cf.exec-xt !
   ['] check-secmode-conf r@ >cf.check-xt !
@@ -256,7 +256,7 @@ constant config-info.size
   false
 ;
 
-: bool-config ( def-str len name len -- configp )
+: bool-config ( def-str len name len -- )
   new-config >r
   ['] exec-bool-conf r@ >cf.exec-xt !
   ['] check-bool-conf r@ >cf.check-xt !
@@ -283,7 +283,7 @@ constant config-info.size
     2swap
   else
     \ create string config type
-    2dup no-conf-def 2swap str-config drop
+    2dup no-conf-def 2swap str-config
   then
 
   2swap encode-string 2swap
