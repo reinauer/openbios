@@ -254,6 +254,11 @@ d# 64 instance value en-bulkout-mps
   h# 23 usb-req-clear-feature r> r> 0 0 hub-ctrl-req
 ;
 
+\ Only an xHCI controller wants to know this
+: up-set-hub-info ( adr #ports think-time -- )
+  " set-hub-info" up-method? if call-up else 3drop then
+;
+
 \ -------------------------------------------------------------------------
 \ Device enumeration & descriptor parsing
 \ -------------------------------------------------------------------------
@@ -278,6 +283,24 @@ d# 64 instance value en-bulkout-mps
   0 h# 00 usb-req-set-address gd-adr 0 0 0
   hub-ctrl-req
   d# 50 ms
+;
+
+\ An xHCI controller sets the address, and has to know where the device is.
+\ There may be more hubs between it and this one.
+: up-sets-address? ( -- flag )
+  " sets-address?" up-method? if call-up else false then
+;
+
+: up-address-device ( adr hub-addr hub-port speed -- ok? )
+  " address-device" up-method? if call-up else 2drop 2drop false then
+;
+
+: hub-set-address ( adr port speed -- ok? )
+  up-sets-address? if
+    >r hub-addr swap r> up-address-device
+  else
+    nip usb-set-address
+  then
 ;
 
 : usb-get-descriptor ( adr speed mps dtype dlen buf -- ok? )
@@ -483,7 +506,7 @@ d# 64 instance value en-bulkout-mps
   to en-adr
 
   0 en-eff-hub en-eff-port up-register-hub-port
-  en-adr en-spd usb-set-address 0= if exit then
+  en-adr en-port en-spd hub-set-address 0= if exit then
   en-adr en-eff-hub en-eff-port up-register-hub-port
 
   d# 64 alloc-mem to en-buf
@@ -560,6 +583,7 @@ d# 64 instance value en-bulkout-mps
 
   hd-buf 2+ c@ hub-max-ports min to hub-nports
   hd-buf 5 + c@ 2* d# 50 max to hub-pwron-ms
+  hub-addr hub-nports hd-buf 3 + c@ 5 rshift 3 and up-set-hub-info
   hd-buf d# 16 free-mem
 
   hub-nports 0 ?do
@@ -632,6 +656,18 @@ external
 
 : register-hub-port ( adr hub-addr hub-port -- )
   up-register-hub-port
+;
+
+: address-device ( adr hub-addr hub-port speed -- ok? )
+  up-address-device
+;
+
+: sets-address? ( -- flag )
+  up-sets-address?
+;
+
+: set-hub-info ( adr #ports think-time -- )
+  up-set-hub-info
 ;
 
 : usb-enumerate-port ( speed hub-addr hub-port -- adr | -1 )
