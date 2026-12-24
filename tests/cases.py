@@ -469,6 +469,32 @@ def test_nvram_reset(t):
         assert 'test-setting' in out, out
 
 
+@case('flash', 'flash')
+def test_flash(t):
+    """The second flash bank of the virt machines keeps the settings."""
+    with open(t.path('flash.img'), 'wb') as f:
+        f.truncate((64 if t.machine.target.startswith('arm') else 32) << 20)
+    flash = ['-drive', 'if=pflash,unit=1,format=raw,file=' +
+             t.path('flash.img')]
+    with t.boot(flash) as c:
+        assert 'Reset' in c.command('make-flash-map')
+    # More changes than there are slots in a block
+    with t.boot(flash) as c:
+        for i in range(40):
+            c.command('setenv boot-file setting-%d' % i)
+    with t.boot(flash) as c:
+        out = c.command('printenv boot-file')
+        assert 'setting-39' in out, out
+        out = c.command('make-flash-map')
+        assert 'undefined word' in out, out
+    # The first block has the flash map. Each change takes the next slot.
+    with open(t.path('flash.img'), 'rb') as f:
+        data = f.read(3 << 18)[1 << 18:]
+    slots = [data[i:i + 8] for i in range(0, len(data), 0x2000)]
+    equal([int.from_bytes(s[4:], 'little') if s[:4] == b'OBNV' else 0
+           for s in slots], list(range(1, 41)) + [0] * 24, 'slots')
+
+
 @case('available', 'mac')
 def test_available(t):
     """The hash table of the firmware is not free memory."""

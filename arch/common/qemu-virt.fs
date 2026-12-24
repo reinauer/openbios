@@ -84,6 +84,23 @@ include config.fs
 [THEN]
 [THEN]
 
+[IFDEF] CONFIG_DRIVER_CFI_FLASH
+  \ The first bank is for the firmware, the second one for its settings
+  " cfi-flash" " reg" " fdt-prop" evaluate if
+    d# 32 = if
+      " /" find-device
+      new-device
+        d# 20 + 4 decode-int nip nip encode-int " address" property
+        4 encode-int " bank-width" property
+        2 encode-int " device-width" property
+        " cfi-flash" eval-fcode-module
+      finish-device
+    else
+      drop
+    then
+  then
+[THEN]
+
   set-memory-reg
   init-load-base
 
@@ -119,6 +136,15 @@ include config.fs
     0= if
       " screen" " output-device" $setenv
     then
+  then
+; SYSTEM-initializer
+
+\ The settings from the flash replace the defaults
+:noname
+  " (arch-nvram-size)" $find if
+    drop " (nvconf-init)" evaluate
+  else
+    2drop
   then
 ; SYSTEM-initializer
 

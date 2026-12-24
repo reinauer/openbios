@@ -61,6 +61,24 @@ device-end
   0 to my-self
 [THEN]
 
+[IFDEF] CONFIG_DRIVER_CFI_FLASH
+  \ The boot flash, if it is not behind a SPI controller
+  " (flash-size)" $find if
+    drop
+  else
+    2drop
+    " /firmware/coreboot" find-dev if
+      " flash-window" rot get-package-property 0= if
+        " /" find-device
+        new-device
+          " address" property
+          " cfi-flash" eval-fcode-module
+        finish-device
+      then
+    then
+  then
+[THEN]
+
 [IFDEF] CONFIG_DRIVER_PC_SERIAL
   " ttya" find-dev if
     drop
@@ -190,6 +208,15 @@ device-end
       " /builtin/console" " input-device" $setenv
       " /builtin/console" " output-device" $setenv
     then
+  then
+; SYSTEM-initializer
+
+\ The settings from the flash replace the defaults
+:noname
+  " (arch-nvram-size)" $find if
+    drop " (nvconf-init)" evaluate
+  else
+    2drop
   then
 ; SYSTEM-initializer
 
