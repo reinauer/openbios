@@ -61,6 +61,9 @@ h# 120 constant lfn-buf-sz              \ 288 B (20 LFN slots * 13 = 260 + NUL)
 0 instance value file-attr
 0 instance value file-date
 0 instance value file-time
+0 instance value file-dir               \ first cluster of its directory
+-1 instance value file-off              \ offset of its entry there, -1 for the root
+0 instance value file-nlfn              \ entries of its long name
 
 \ Per-instance O(1) sequential cluster cursor
 0 instance value cur-cidx               \ logical cluster index cached
@@ -71,6 +74,7 @@ h# 120 constant lfn-buf-sz              \ 288 B (20 LFN slots * 13 = 260 + NUL)
 -1 instance value sec-cached-hi
 0 instance value fat-buf                \ 1 KiB FAT table cache
 -1 instance value fat-cached-off
+0 instance value inst-gen
 
 0 instance value vol-name-buf           \ 11 B volume label
 0 instance value vol-name-len
@@ -149,7 +153,15 @@ h# 120 constant lfn-buf-sz              \ 288 B (20 LFN slots * 13 = 260 + NUL)
 0 value v-fat-buf
 -1 value v-fat-off                      \ cached byte offset inside FAT (-1=none)
 
+0 value fat-gen                         \ changes with every write to a volume
+
 : load-inst-vol ( -- )
+  inst-gen fat-gen <> if
+    \ Another instance may have changed what is in our buffers
+    -1 to sec-cached-lo  -1 to sec-cached-hi
+    -1 to fat-cached-off
+    fat-gen to inst-gen
+  then
   my-parent to v-ih
   inst-seek-xt to v-seek-xt
   inst-read-xt to v-read-xt
@@ -218,12 +230,16 @@ h# 120 constant lfn-buf-sz              \ 288 B (20 LFN slots * 13 = 260 + NUL)
 0 value bpb-totsec
 0 value bpb-rdir-secs
 0 value bpb-nclus
+true value bpb-mirror?                  \ write to all FATs
+0 value bpb-fsinfo                      \ FAT32 sector with the free count, or 0
 0 value bpb-vol-buf                     \ optional 11B buffer for label copy
 0 value bpb-vol-len
 
 \ Validate a 512-byte FAT BPB buffer and populate v-* globals
 : parse-bpb ( bpb -- ok? )
   0 to bpb-vol-len
+  true to bpb-mirror?
+  0 to bpb-fsinfo
 
   \ Reject exFAT ("EXFAT   ") and NTFS ("NTFS    ") boot sectors
   dup 3 + 8 " EXFAT   " str=? if drop false exit then
@@ -305,11 +321,13 @@ h# 120 constant lfn-buf-sz              \ 288 B (20 LFN slots * 13 = 260 + NUL)
       dup h# 28 + get-le16 dup h# 80 and if
         h# 0f and dup bpb-nfats u>= if 2drop false exit then
         bpb-fatsz * v-fat-sec + to v-fat-sec
+        false to bpb-mirror?
       else
         drop
       then
       dup h# 2c + get-le32 dup 2 u< if 2drop false exit then
       to v-root-clus
+      dup h# 30 + get-le16 dup h# ffff = if drop 0 then to bpb-fsinfo
     then
   then
 
@@ -353,6 +371,11 @@ h# 120 constant lfn-buf-sz              \ 288 B (20 LFN slots * 13 = 260 + NUL)
 0 value fc-win
 0 value fc-in
 
+\ Changes to the FAT are collected in the window. fat-write.fs sets the word
+\ that writes them back.
+0 value fat-dirty-end                   \ end of the changes, 0 = none
+0 value fat-flush-xt
+
 : fat-ensure ( byte-off -- ptr|0 )
   \ Align cache window to 512-byte boundary; 1 KiB window guarantees >= 512B ahead
   dup h# 1ff invert and to fc-win
@@ -360,6 +383,8 @@ h# 120 constant lfn-buf-sz              \ 288 B (20 LFN slots * 13 = 260 + NUL)
   drop
 
   fc-win v-fat-off <> if
+    fat-dirty-end if fat-flush-xt execute then
+    -1 to v-fat-off
     v-fat-sec 0 v-bps d*u fc-win 0 d+   \ ( pos.lo pos.hi )
     v-fat-buf fat-cache-sz 2swap read-bytes 0= if
       \ Fallback to 512B read at end of tiny FAT12 floppies
@@ -373,21 +398,26 @@ h# 120 constant lfn-buf-sz              \ 288 B (20 LFN slots * 13 = 260 + NUL)
   v-fat-buf fc-in +
 ;
 
-\ Return next cluster in FAT chain, or 0 on EOF / error
-: next-cluster ( clus -- next|0 )
-  dup 2 u< if drop 0 exit then
+\ Read an entry of the FAT. Returns 1, which is no valid entry, on errors
+: fat@ ( clus -- value )
   v-fat-bits d# 12 = if
-    dup dup 1 rshift + fat-ensure dup 0= if nip exit then
+    dup dup 1 rshift + fat-ensure dup 0= if 2drop 1 exit then
     get-le16 swap 1 and if 4 rshift else h# 0fff and then
   else
     v-fat-bits d# 16 = if
-      1 lshift fat-ensure dup 0= if exit then
+      1 lshift fat-ensure dup 0= if drop 1 exit then
       get-le16
     else
-      2 lshift fat-ensure dup 0= if exit then
-      get-le32 h# 0fff h# ffff swap wljoin and
+      2 lshift fat-ensure dup 0= if drop 1 exit then
+      get-le32 h# ffff h# 0fff wljoin and
     then
   then
+;
+
+\ Return next cluster in FAT chain, or 0 on EOF / error
+: next-cluster ( clus -- next|0 )
+  dup 2 u< if drop 0 exit then
+  fat@
   dup 2 u< over v-eof-mark u>= or if drop 0 then
 ;
 
@@ -409,6 +439,7 @@ h# 120 constant lfn-buf-sz              \ 288 B (20 LFN slots * 13 = 260 + NUL)
 
 0 value lfn-valid
 0 value lfn-expect
+0 value lfn-total
 0 value lfn-cksum
 0 value lfn-len
 0 value sfn-len
@@ -459,7 +490,7 @@ h# 120 constant lfn-buf-sz              \ 288 B (20 LFN slots * 13 = 260 + NUL)
   dup h# 40 and if
     h# 3f and
     dup 1 d# 20 between 0= if drop reset-lfn exit then
-    to lfn-expect
+    dup to lfn-expect to lfn-total
     lf-ent d# 13 + c@ to lfn-cksum
     wk-lfn-buf lfn-buf-sz 0 fill
     true to lfn-valid
@@ -574,6 +605,9 @@ h# 120 constant lfn-buf-sz              \ 288 B (20 LFN slots * 13 = 260 + NUL)
 0 value ent-date
 0 value ent-time
 0 value ent-has-lfn
+0 value ent-dir                         \ where the entry is, see file-dir
+-1 value ent-off
+0 value ent-nlfn
 
 0 value sr-comp-len
 0 value sr-found
@@ -583,6 +617,8 @@ h# 120 constant lfn-buf-sz              \ 288 B (20 LFN slots * 13 = 260 + NUL)
 0 value sr-rsec
 0 value sr-rrem
 0 value sr-off
+0 value sr-dir
+0 value sr-total                        \ offset in the directory
 0 value sr-ent
 0 value sr-list-mode                    \ false = search, true = print for `dir`
 -1 value sr-index                       \ >= 0: find the entry with this number
@@ -638,7 +674,12 @@ h# 120 constant lfn-buf-sz              \ 288 B (20 LFN slots * 13 = 260 + NUL)
   then
 
   to ent-attr
-  sr-ent entry-cluster to ent-clus
+  \ ".." in a directory of the root has cluster 0
+  sr-ent entry-cluster
+  dup 0= ent-attr attr-dir and 0<> and if drop v-root-clus then
+  to ent-clus
+  sr-dir to ent-dir
+  sr-total to ent-off
   sr-ent d# 28 + get-le32 to ent-size
   sr-ent d# 24 + get-le16 to ent-date
   sr-ent d# 22 + get-le16 to ent-time
@@ -654,6 +695,7 @@ h# 120 constant lfn-buf-sz              \ 288 B (20 LFN slots * 13 = 260 + NUL)
   else
     false to ent-has-lfn
   then
+  ent-has-lfn if lfn-total else 0 then to ent-nlfn
   sr-ent decode-sfn
 
   sr-index 0>= if
@@ -689,13 +731,15 @@ h# 120 constant lfn-buf-sz              \ 288 B (20 LFN slots * 13 = 260 + NUL)
   begin sr-off v-bps u< sr-done 0= and while
     wk-sec-buf sr-off + handle-dir-entry
     sr-off d# 32 + to sr-off
+    sr-total d# 32 + to sr-total
   repeat
 ;
 
 \ Walk either fixed FAT12/16 root (dir-clus == 0) or cluster-chained dir
 : walk-fat-dir ( dir-clus list? -- found? )
   to sr-list-mode
-  to sr-clus
+  dup to sr-clus to sr-dir
+  0 to sr-total
   false to sr-found
   false to sr-done
   reset-lfn
@@ -744,6 +788,9 @@ h# 120 constant lfn-buf-sz              \ 288 B (20 LFN slots * 13 = 260 + NUL)
   0 to ent-date
   0 to ent-time
   attr-dir to ent-attr
+  0 to ent-dir
+  -1 to ent-off
+  0 to ent-nlfn
 
   begin
     begin
@@ -865,6 +912,10 @@ external
   ent-attr to file-attr
   ent-date to file-date
   ent-time to file-time
+  ent-dir to file-dir
+  ent-off to file-off
+  ent-nlfn to file-nlfn
+  fat-gen to inst-gen
   0 to cur-cidx
   file-clus to cur-clus
 
@@ -1070,6 +1121,10 @@ h# 104 buffer: de-name
     false
   then
 ;
+
+fload fat-write.fs
+
+external
 
 : block-size ( -- size )
   fs-bps

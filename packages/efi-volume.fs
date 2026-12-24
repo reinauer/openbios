@@ -51,4 +51,12 @@ external
   read-xt my-parent call-package
 ;
 
+: write ( addr len -- actual )
+  " write" parent-method ?dup if
+    my-parent call-package
+  else
+    2drop -1
+  then
+;
+
 end0

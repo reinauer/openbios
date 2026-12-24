@@ -102,6 +102,85 @@ def fat16(files, mib=8, label='TEST'):
     return (out + bytes(data)).ljust(total * SECTOR, b'\0')
 
 
+def read_fat16(image):
+    """The files of a volume made by fat16(), with the consistency checked.
+
+    Returns a dictionary like the one fat16() takes. Directories end in '/'
+    and contain None."""
+    per_cluster, reserved, fats, root_entries = struct.unpack_from(
+        '<BHBH', image, 13)
+    fat_sectors, = struct.unpack_from('<H', image, 22)
+    size = per_cluster * SECTOR
+    fat_bytes = fat_sectors * SECTOR
+    root = reserved * SECTOR + fats * fat_bytes
+    first_data = root + root_entries * 32
+    clusters = (len(image) - first_data) // size
+    tables = [image[reserved * SECTOR + i * fat_bytes:][:fat_bytes]
+              for i in range(fats)]
+    assert all(t == tables[0] for t in tables), 'the FATs are different'
+    fat = struct.unpack_from('<%dH' % (clusters + 2), tables[0])
+    used = set()
+
+    def chain(cluster):
+        data = b''
+        while cluster < 0xfff8:
+            assert 2 <= cluster < clusters + 2, 'bad cluster %#x' % cluster
+            assert cluster not in used, 'cluster %#x used twice' % cluster
+            used.add(cluster)
+            start = first_data + (cluster - 2) * size
+            data += image[start:start + size]
+            cluster = fat[cluster]
+        return data
+
+    files = {}
+
+    def directory(data, path, this, parent):
+        long_name = ''
+        checksum = None
+        for pos in range(0, len(data), 32):
+            entry = data[pos:pos + 32]
+            if entry[0] == 0:
+                break
+            if entry[0] == 0xe5:
+                assert not long_name, 'long name without a file'
+                continue
+            if entry[11] == 0x0f:
+                part = (entry[1:11] + entry[14:26] + entry[28:32]).decode(
+                    'utf-16le')
+                long_name = part.split('\0')[0] + long_name
+                assert checksum in (None, entry[13]), 'checksum'
+                checksum = entry[13]
+                continue
+            if entry[11] & 8:
+                continue
+            cluster, length = struct.unpack_from('<HI', entry, 26)
+            name = entry[:8].decode().strip()
+            if entry[8:11].strip():
+                name += '.' + entry[8:11].decode().strip()
+            if name in ('.', '..'):
+                assert cluster == (this if name == '.' else parent), name
+                continue
+            if long_name:
+                total = 0
+                for byte in entry[:11]:
+                    total = ((total & 1) << 7) + (total >> 1) + byte & 0xff
+                assert total == checksum, 'checksum of ' + long_name
+                name = long_name
+            long_name, checksum = '', None
+            if entry[11] & 0x10:
+                files[path + name + '/'] = None
+                directory(chain(cluster), path + name + '/', cluster, this)
+            else:
+                contents = chain(cluster) if cluster else b''
+                assert (len(contents) + size - 1) // size == (
+                    length + size - 1) // size, 'clusters of ' + name
+                files[path + name] = contents[:length]
+    directory(image[root:first_data], '', 0, 0)
+    lost = {n for n in range(2, clusters + 2) if fat[n]} - used
+    assert not lost, 'lost clusters: %s' % sorted(lost)[:10]
+    return files
+
+
 def mbr(primary, logical=(), start=2048):
     """A disk with an MBR. Partitions are (type, contents) pairs."""
     def entry(kind, lba, sectors):

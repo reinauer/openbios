@@ -219,6 +219,85 @@ def first_disk(machine):
     return [k for k in machine.disks if k not in ('usb', 'sbus')][:1]
 
 
+def writable_disks(machine):
+    # The drivers for the SCSI controllers of the old machines only read
+    return [k for k in machine.disks if k not in ('scsi', 'sbus')]
+
+
+@case('fat-write', params=writable_disks)
+def test_fat_write(t, kind):
+    """Create, write, shorten, rename and delete files."""
+    volume = image.fat16({'OLD.TXT': image.pattern(5000, 1),
+                          'SUB/GONE.BIN': image.pattern(3000, 2)})
+    data = image.pattern(0x9000, 3)
+    disk = t.disk(kind, image.mbr([(6, volume)])
+                  if mbr_disk(t.machine) else volume)
+    where = '%s:%s,\\' % ('udisk' if kind == 'usb' else 'disk',
+                         '1' if mbr_disk(t.machine) else '')
+    with t.boot(disk) as c:
+        c.command('hex 0 value ih 0 value ok? 0 value bb')
+        c.command('9000 alloc-mem to bb')
+        c.command(': m ( ... str len -- ... ) ih $call-method ;')
+        # Like image.pattern()
+        c.command(': pattern ( seed addr len -- ) bounds do '
+                  '41c64e6d * 3039 + ffffffff and dup lbsplit '
+                  'i 3 + c! i 2+ c! i 1+ c! i c! 4 +loop drop ;')
+        c.command('3 bb 9000 pattern')
+
+        def use(path):
+            assert number(c, '" %s%s" open-dev to ih ih' % (where, path)), path
+
+        def true(line):
+            assert number(c, line), line
+
+        use('')
+        for name, attr in (('A long file name.text', 0x20), ('NEW.BIN', 0x20),
+                           ('A new directory', 0x10)):
+            true('" %s" %x 5c22 1822 " create-file" m' % (name, attr))
+        for i in range(12):
+            true('" Another long name, number %d" 20 5c22 0 " create-file" m'
+                 % i)
+        c.command('ih close-dev')
+        use('a long file name.text')
+        for start, length in ((0, 0x123), (0x123, 0x5000), (0x5123, 0x3edd)):
+            equal(number(c, 'bb %x + %x " write" m' % (start, length)),
+                  length, 'bytes written')
+        c.command('ih close-dev')
+        use('NEW.BIN')
+        number(c, 'bb 3000 " write" m')
+        true('1001 " truncate" m')
+        number(c, '800 0 " seek" m')
+        equal(number(c, 'bb 10 " write" m'), 0x10, 'bytes written')
+        c.command('ih close-dev')
+        use('sub\\gone.bin')
+        true('" remove-file" m')
+        c.command('ih close-dev')
+        use('A new directory')
+        c.command('" first-cluster" m value dir ih close-dev')
+        use('SUB')
+        true('" moved" dir " rename-file" m')
+        c.command('ih close-dev')
+        use('another long name, number 11')
+        true('" OTHER.TXT" 0 " rename-file" m')
+        c.command('ih close-dev')
+        equal(c.command('depth .').split()[0], '0', 'stack depth')
+    with open(t.path('disk.img'), 'rb') as f:
+        after = f.read()
+    if mbr_disk(t.machine):
+        after = after[2048 * 512:][:len(volume)]
+    expected = {'OLD.TXT': image.pattern(5000, 1),
+                'A long file name.text': data,
+                'NEW.BIN': data[:0x800] + data[:0x10] + data[0x810:0x1001],
+                'A new directory/': None, 'A new directory/moved/': None,
+                'OTHER.TXT': b''}
+    expected.update({'Another long name, number %d' % i: b''
+                     for i in range(11)})
+    found = image.read_fat16(after)
+    equal(sorted(found), sorted(expected), 'files')
+    for name in expected:
+        assert found[name] == expected[name], 'contents of ' + name
+
+
 FILES = [image.fat16({'PART%d.TXT' % n: b'partition %d\r\n' % n,
                       'SUB/DATA.BIN': image.pattern(5000, n)}, label='P%d' % n)
          for n in range(1, 5)]
