@@ -133,10 +133,29 @@ void mdelay(unsigned int msecs)
 }
 #endif
 
+/* ( port buf bytes -- ) Block transfers for the IDE driver */
+static void x86_port_insw(void)
+{
+	ucell bytes = POP();
+	void *buf = cell2pointer(POP());
+
+	insw(POP(), buf, bytes / 2);
+}
+
+static void x86_port_outsw(void)
+{
+	ucell bytes = POP();
+	const void *buf = cell2pointer(POP());
+
+	outsw(POP(), buf, bytes / 2);
+}
+
 static void
 arch_init( void )
 {
 	openbios_init();
+	bind_func("(port-insw)", x86_port_insw);
+	bind_func("(port-outsw)", x86_port_outsw);
 	modules_init();
 	arch_bind_hooks();
 #ifdef CONFIG_COREBOOT

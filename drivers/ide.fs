@@ -272,6 +272,10 @@ false value pio-write?
   ide-mmio? if rb! else do-ioc! then
 ;
 
+\ Optional block transfers for port I/O ( port buf bytes -- )
+" (port-insw)"  $find 0= if 2drop 0 then value port-insw-xt
+" (port-outsw)" $find 0= if 2drop 0 then value port-outsw-xt
+
 : ide-insw ( buf bytes -- )
   ide-mmio? if
     ide-reg-data ide-port-addr -rot     ( port buf bytes )
@@ -280,6 +284,9 @@ false value pio-write?
       2+
     loop
     2drop
+  else port-insw-xt if
+    ide-reg-data ide-port-addr -rot
+    port-insw-xt execute
   else
     ide-reg-data ide-port-addr -rot     ( port buf bytes )
     2/ 0 ?do
@@ -287,7 +294,7 @@ false value pio-write?
       2+
     loop
     2drop
-  then
+  then then
 ;
 
 : ide-outsw ( buf bytes -- )
@@ -298,6 +305,9 @@ false value pio-write?
       2+
     loop
     2drop
+  else port-outsw-xt if
+    ide-reg-data ide-port-addr -rot
+    port-outsw-xt execute
   else
     ide-reg-data ide-port-addr -rot
     2/ 0 ?do
@@ -305,26 +315,27 @@ false value pio-write?
       2+
     loop
     2drop
-  then
+  then then
 ;
 
+\ Each access to the alternate status register takes at least 100 ns
 : ide-400ns ( -- )
   ide-reg-astatus ide-b@ drop
   ide-reg-astatus ide-b@ drop
   ide-reg-astatus ide-b@ drop
   ide-reg-astatus ide-b@ drop
-  1 ms
 ;
 
 \ Wait until BUSY clears (up to 5s). Returns ( stat err? ).
 : ide-wait-stat ( ok-mask bad-mask -- stat err? )
   ide-400ns
   0                                    ( ok-mask bad-mask stat )
-  d# 5000 0 do
+  d# 6000 0 do
     drop
     ide-reg-status ide-b@
     dup stat-busy and 0= if leave then
-    1 ms
+    \ Data usually follows within microseconds, so do not sleep at first
+    i d# 1000 >= if 1 ms then
   loop                                 ( ok-mask bad-mask stat )
   dup to tf-stat
   dup rot and if
@@ -381,7 +392,7 @@ false value pio-write?
       then
     then
     drop
-    ide-400ns
+    1 ms
   loop
   true
 ;
