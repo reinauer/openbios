@@ -553,14 +553,18 @@ extern char __vectors_end[];
 
 static void patch_rfi(void)
 {
-    uint32_t* ptr;
-    uint32_t* vec_start = (uint32_t*) 0x100UL;
-    uint32_t* vec_end = (uint32_t*) (__vectors_end - __vectors);
+    /* Integers, as these addresses are not in any object that the compiler
+     * knows. It may drop the end of a loop over such pointers. */
+    uintptr_t addr;
+    const uintptr_t vec_start = 0x100;
+    const uintptr_t vec_end = (uintptr_t)__vectors_end - (uintptr_t)__vectors;
 
     if (!is_ppc64())
         return;
 
-    for (ptr = vec_start; ptr != vec_end; ptr++)  {
+    for (addr = vec_start; addr < vec_end; addr += sizeof(uint32_t)) {
+        volatile uint32_t *ptr = (volatile uint32_t *)addr;
+
         if (*ptr == RFI)
             *ptr = RFID;
     }
