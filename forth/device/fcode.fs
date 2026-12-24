@@ -136,6 +136,13 @@ defer fcode-c@             \ get byte
   then
   ;
 
+\ w, and l, for FCode programs. Unlike our own words they do not align, so
+\ that packed tables can be built with them.
+
+: fcode-w, ( w -- ) here 2 allot unaligned-w! ;
+: fcode-l, ( quad -- ) here 4 allot unaligned-l! ;
+
+
 \ fcode-offset
 \   get offset from FCode stream.
 
