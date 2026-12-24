@@ -36,8 +36,8 @@ create (boot-cmd-buf) d# 256 allot
   (boot-cmd-buf) (bh-len) (bh-halt?)
 ;
 
-: boot		( "{param-text}<cr>" -- )
-  linefeed parse
+\ Boot with the text that would follow the boot command
+: $boot		( str len -- )
   (boot-parse-args) >r
 
   s" (security-check-boot)" $find if execute else 2drop then
@@ -61,6 +61,10 @@ create (boot-cmd-buf) d# 256 allot
   r> 0= if
     ?go
   then
+;
+
+: boot		( "{param-text}<cr>" -- )
+  linefeed parse $boot
 ;
 
 : (no-boot-menu) ( -- )
