@@ -143,6 +143,26 @@ ofmem_set_property( phandle_t ph, const char *name, const char *buf, int len )
 	fword("encode-property");
 }
 
+/* Set a property to a list of cells. The list is converted in place. */
+static void
+ofmem_set_cells( phandle_t ph, const char *name, ucell *cells, int count )
+{
+	int size = sizeof(ucell);
+
+#ifdef CONFIG_PPC64
+	/* An address has two cells here, and each cell of a property 32 bits */
+	uint32_t *out = (uint32_t *)cells;
+	int i;
+
+	for (i = 0; i < count; i++) {
+		ucell value = cells[i];
+		memcpy(&out[i], &(uint32_t){ value }, sizeof(uint32_t));
+	}
+	size = sizeof(uint32_t);
+#endif
+	ofmem_set_property(ph, name, (char *)cells, count * size);
+}
+
 phandle_t s_phandle_memory = 0;
 phandle_t s_phandle_mmu = 0;
 
@@ -188,8 +208,7 @@ static void ofmem_update_mmu_translations( void )
 		ncells += ofmem_arch_get_translation_entry_size();
 	}
 
-	ofmem_set_property(s_phandle_mmu, "translations",
-			(char*)trans_prop, ncells * sizeof(trans_prop[0]));
+	ofmem_set_cells(s_phandle_mmu, "translations", trans_prop, ncells);
 
 }
 
@@ -257,8 +276,7 @@ static void ofmem_update_memory_available( phandle_t ph, range_t *range,
 		ncells += ofmem_arch_get_available_entry_size(ph);
 	}
 
-	ofmem_set_property(ph, "available",
-			(char*)prop, ncells * sizeof(prop[0]));
+	ofmem_set_cells(ph, "available", prop, ncells);
 }
 
 static void ofmem_update_translations( void )
