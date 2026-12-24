@@ -58,6 +58,9 @@ volatile int ppc_peek_fault = 0;
 
 #define OF_CODE_START	0xfff00000UL
 #define OF_CODE_SIZE    0x00100000
+/* The linker script leaves a gap in the ROM for the NVRAM of New World Macs */
+#define NVRAM_START	0xfff04000UL
+#define NVRAM_SIZE	0x00004000UL
 #define IO_BASE			0x80000000UL
 
 #ifdef __powerpc64__
@@ -268,6 +271,11 @@ static phys_addr_t
 ea_to_phys(unsigned long ea, ucell *mode)
 {
     phys_addr_t phys;
+
+    if (ea >= NVRAM_START && ea < NVRAM_START + NVRAM_SIZE) {
+        *mode = ofmem_arch_io_translation_mode(ea);
+        return ea;
+    }
 
     if (ea >= OF_CODE_START && ea <= 0xffffffffUL) {
         /* ROM into RAM */
@@ -649,4 +657,6 @@ ofmem_init(void)
     ofmem_claim_phys(ofmem->ramsize - OF_CODE_SIZE, OF_CODE_SIZE, 0);
     ofmem_claim_virt(OF_CODE_START, OF_CODE_SIZE, 0);
     ofmem_map(ofmem->ramsize - OF_CODE_SIZE, OF_CODE_START, OF_CODE_SIZE, 0);
+    ofmem_map(NVRAM_START, NVRAM_START, NVRAM_SIZE,
+              ofmem_arch_io_translation_mode(NVRAM_START));
 }
