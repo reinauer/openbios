@@ -156,6 +156,40 @@ variable keyboard-phandle 0 keyboard-phandle !
   device-end
 ;
 
+0 value bl-buf
+0 value bl-len
+
+: bl-cat ( str len -- )
+  tuck bl-buf bl-len + swap move
+  bl-len + to bl-len
+;
+
+: bl-add ( dev dev-len file file-len -- dev dev-len )
+  bl-len if s"  " bl-cat then
+  2over bl-cat s" :," bl-cat bl-cat
+;
+
+\ Set boot-device to what to try on the given devices, one device per line
+: ppc-set-boot-device ( str len -- )
+  dup 1+ h# 40 * over 5 * +            ( str len size )
+  dup alloc-mem to bl-buf 0 to bl-len
+  -rot
+  begin dup while
+    linefeed left-parse-string         ( size rest rest-len dev dev-len )
+    dup if
+      s" \\:tbxi"           bl-add     \ Mac OS
+      s" \ppc\bootinfo.txt" bl-add     \ CHRP boot script
+      s" %BOOT"             bl-add     \ boot block of the disk
+      s" \yaboot"           bl-add     \ Linux
+      s" ofwboot"           bl-add     \ OpenBSD
+    then
+    2drop
+  repeat
+  2drop
+  bl-buf bl-len encode-string " boot-device" property
+  bl-buf swap free-mem
+;
+
 : ppc-set-chosen-cpu ( path-str path-len -- )
   open-dev ?dup if
     " /chosen" find-device

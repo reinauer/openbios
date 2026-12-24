@@ -975,7 +975,7 @@ arch_of_init(void)
     const char *stdin_path, *stdout_path, *boot_path;
     uint32_t temp = 0;
     char *boot_device, *bootorder_file;
-    uint32_t bootorder_sz, sz;
+    uint32_t bootorder_sz;
     ofmem_t *ofmem = ofmem_arch_get_private();
     ucell load_base;
 
@@ -1226,40 +1226,15 @@ arch_of_init(void)
                 break;
             }
 
-            snprintf(buf, sizeof(buf),
-                     "%s:,\\\\:tbxi "
-                     "%s:,\\ppc\\bootinfo.txt "
-                     "%s:,%%BOOT",
-                     boot_path, boot_path, boot_path);
-
-            push_str(buf);
-            fword("encode-string");
-            push_str("boot-device");
-            fword("property");
+            push_str(boot_path);
+            fword("ppc-set-boot-device");
         }
 
         free(boot_device);
     } else {
-        sz = bootorder_sz * (3 * 2);
-        boot_device = malloc(sz);
-        memset(boot_device, 0, sz);
-
-        while ((boot_path = strsep(&bootorder_file, "\n")) != NULL) {
-            snprintf(buf, sizeof(buf),
-                     "%s:,\\\\:tbxi "
-                     "%s:,\\ppc\\bootinfo.txt "
-                     "%s:,%%BOOT ",
-                     boot_path, boot_path, boot_path);
-
-            strncat(boot_device, buf, sz);
-        }
-
-        push_str(boot_device);
-        fword("encode-string");
-        push_str("boot-device");
-        fword("property");
-
-        free(boot_device);
+        push_str(bootorder_file);
+        fword("ppc-set-boot-device");
+        free(bootorder_file);
     }
 
     /* Set up other properties */
