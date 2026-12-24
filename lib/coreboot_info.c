@@ -270,6 +270,39 @@ static int parse_cb_table_depth(const struct cb_header *head,
 			}
 			break;
 
+		case CB_TAG_BOOT_MEDIA_PARAMS:
+			if (rec->size >= sizeof(struct cb_boot_media_params)) {
+				const struct cb_boot_media_params *media =
+					(const struct cb_boot_media_params *)rec;
+				if (media->boot_media_size <= 0x80000000 &&
+				    media->fmap_offset < media->boot_media_size) {
+					cb->flash_size = media->boot_media_size;
+					cb->fmap_offset = media->fmap_offset;
+				}
+			}
+			break;
+
+		case CB_TAG_SPI_FLASH:
+			if (rec->size >= offsetof(struct cb_spi_flash, window_count)) {
+				const struct cb_spi_flash *flash =
+					(const struct cb_spi_flash *)rec;
+				cb->flash_erase_size = flash->sector_size;
+				cb->flash_erase_command = flash->erase_cmd;
+				/* The last window has the flash map and CBFS */
+				if (rec->size >= sizeof(*flash) &&
+				    flash->window_count &&
+				    flash->window_count <=
+				    (rec->size - sizeof(*flash)) /
+				    sizeof(flash->windows[0])) {
+					const struct cb_flash_window *w =
+						&flash->windows[flash->window_count - 1];
+					cb->window_offset = w->flash_base;
+					cb->window_size = w->size;
+					cb->window_phys = w->host_base;
+				}
+			}
+			break;
+
 		default:
 			break;
 		}
@@ -277,6 +310,15 @@ static int parse_cb_table_depth(const struct cb_header *head,
 		rec_ptr += rec->size;
 	}
 
+#ifdef CONFIG_X86
+	/* PCs have the last 16 MiB of the flash below 4 GiB */
+	if (!cb->window_size && cb->flash_size) {
+		cb->window_size = cb->flash_size < 0x1000000 ?
+				  cb->flash_size : 0x1000000;
+		cb->window_offset = cb->flash_size - cb->window_size;
+		cb->window_phys = 0x100000000ULL - cb->window_size;
+	}
+#endif
 	cb->present = 1;
 	info->firmware = "coreboot";
 	return 1;
@@ -416,6 +458,24 @@ void coreboot_dt_init(const struct sys_info *info)
 				 (ucell)(uintptr_t)phys_to_virt(cb->acpi_rsdp));
 		set_int_property(get_cur_dev(), "acpi-rsdp-phys",
 				 (ucell)cb->acpi_rsdp);
+	}
+	if (cb->flash_size) {
+		set_int_property(get_cur_dev(), "flash-size", cb->flash_size);
+		set_int_property(get_cur_dev(), "fmap-offset", cb->fmap_offset);
+	}
+	if (cb->flash_erase_size && cb->flash_erase_command) {
+		set_int_property(get_cur_dev(), "flash-erase-size",
+				 cb->flash_erase_size);
+		set_int_property(get_cur_dev(), "flash-erase-command",
+				 cb->flash_erase_command);
+	}
+	if (cb->window_size) {
+		set_int_property(get_cur_dev(), "flash-window",
+				 (ucell)(uintptr_t)phys_to_virt((uintptr_t)cb->window_phys));
+		set_int_property(get_cur_dev(), "flash-window-offset",
+				 cb->window_offset);
+		set_int_property(get_cur_dev(), "flash-window-size",
+				 cb->window_size);
 	}
 	if (cb->has_fb && cb->fb_phys && cb->fb_width && cb->fb_height) {
 		set_int_property(get_cur_dev(), "fb-address",

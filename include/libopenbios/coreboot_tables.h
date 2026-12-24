@@ -180,6 +180,33 @@ struct cb_tsc_info {
 };
 
 /* Parsed coreboot payload metadata */
+struct cb_boot_media_params {
+	uint32_t tag;
+	uint32_t size;
+	cb_uint64_t fmap_offset;
+	cb_uint64_t cbfs_offset;
+	cb_uint64_t cbfs_size;
+	cb_uint64_t boot_media_size;
+};
+
+struct cb_flash_window {
+	uint32_t flash_base;
+	uint32_t host_base;
+	uint32_t size;
+};
+
+struct cb_spi_flash {
+	uint32_t tag;
+	uint32_t size;
+	uint32_t flash_size;
+	uint32_t sector_size;
+	uint8_t erase_cmd;
+	uint8_t flags;
+	uint16_t reserved;
+	uint32_t window_count;
+	struct cb_flash_window windows[];
+};
+
 struct coreboot_info {
 	int present;
 
@@ -217,6 +244,15 @@ struct coreboot_info {
 	uint64_t acpi_rsdp;
 	uint64_t pcie_ecam_base;
 	uint32_t tsc_khz;
+
+	uint32_t flash_size;		/* of the boot medium, 0: unknown */
+	uint32_t fmap_offset;		/* in the boot medium */
+	uint32_t flash_erase_size;
+	uint8_t  flash_erase_command;
+	/* Where a part of the boot medium can be read in memory */
+	uint32_t window_offset;
+	uint32_t window_size;
+	uint64_t window_phys;
 };
 
 struct sys_info;

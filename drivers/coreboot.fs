@@ -7,7 +7,8 @@
 \   /firmware/coreboot/acpi           - ACPI RSDP handoff node
 \
 \ Also publishes global Forth diagnostic commands `cbmem-log` and
-\ `cbmem-timestamps` when the corresponding coreboot tables are present.
+\ `cbmem-timestamps` when the corresponding coreboot tables are present,
+\ and `fmap` and `cbfs`, which list the contents of the boot flash.
 \
 \ Copyright (C) 2026 Stefan Reinauer
 \
@@ -210,6 +211,140 @@ headerless
 ;
 
 \ =========================================================================
+\ Flash map and CBFS, read from the memory window of the boot flash
+\ =========================================================================
+
+0 value fl-window                      \ virtual address, or 0
+0 value fl-start                       \ the part of the flash that it shows
+0 value fl-size
+0 value fl-map                         \ address of the flash map
+
+: be-w@ ( addr -- u16 ) dup 1+ c@ swap c@ bwjoin ;
+: be-l@ ( addr -- u32 )
+  dup 2+ be-w@ swap be-w@ wljoin
+;
+
+\ Address of a part of the flash, or 0 when it is not in the window
+: flash>window ( offset size -- addr | 0 )
+  over fl-start u< if 2drop 0 exit then
+  over + fl-start - fl-size u> if drop 0 exit then
+  fl-start - fl-window +
+;
+
+: init-flash-window ( -- )
+  " flash-window" my-int-prop 0= if exit then to fl-window
+  " flash-window-offset" my-int-prop 0= if exit then to fl-start
+  " flash-window-size" my-int-prop 0= if exit then to fl-size
+  " fmap-offset" my-int-prop 0= if exit then
+  d# 56 flash>window ?dup if
+    dup " __FMAP__" comp 0= if to fl-map else drop then
+  then
+;
+
+\ Strings here end with a zero or at the end of their field
+: type-field ( addr max -- )
+  bounds ?do
+    i c@ dup if emit else drop leave then
+  loop
+;
+
+: .hex8 ( u -- ) base @ >r hex 8 u.r r> base ! ;
+
+: fmap-area ( index -- addr ) d# 42 * d# 56 + fl-map + ;
+: #fmap-areas ( -- n ) fl-map d# 54 + le-w@ ;
+
+: fmap-dump ( -- )
+  fl-map 0= if ." coreboot: no flash map" cr exit then
+  ."   offset     size  name" cr
+  #fmap-areas 0 ?do
+    i fmap-area
+    dup le-l@ .hex8 space
+    dup 4 + le-l@ .hex8 2 spaces
+    8 + d# 32 type-field cr
+  loop
+;
+
+: .cbfs-type ( type -- )
+  case
+    h# 01 of " bootblock" endof
+    h# 02 of " cbfs header" endof
+    h# 10 of " legacy stage" endof
+    h# 11 of " stage" endof
+    h# 20 of " payload" endof
+    h# 21 of " fit payload" endof
+    h# 30 of " option rom" endof
+    h# 40 of " bootsplash" endof
+    h# 50 of " raw" endof
+    h# 53 of " microcode" endof
+    h# 60 of " fsp" endof
+    h# 61 of " mrc" endof
+    h# 70 of " struct" endof
+    h# aa of " cmos default" endof
+    h# ab of " spd" endof
+    h# ac of " mrc cache" endof
+    h# 1aa of " cmos layout" endof
+    " unknown" rot
+  endcase
+  type
+;
+
+\ Size after decompression, from the attributes of a file
+: cbfs-unpacked ( file -- size true | false )
+  dup d# 16 + le-l@ 0= if drop false exit then
+  dup d# 20 + be-l@ over + swap        ( end file )
+  dup d# 16 + be-l@ +                  ( end attribute )
+  begin 2dup 8 + u> while
+    dup be-l@ h# 42435a4c = if         \ "BCZL": compression
+      dup 8 + be-l@ if d# 12 + be-l@ nip true else 2drop false then
+      exit
+    then
+    dup 4 + be-l@ dup 8 < if 3drop false exit then
+    +
+  repeat
+  2drop false
+;
+
+0 value fs-start
+0 value fs-end
+
+: .cbfs-file ( file -- )
+  dup d# 12 + le-l@ dup 0= swap h# ffff dup wljoin = or if drop exit then
+  dup fs-start - .hex8 space
+  dup 8 + be-l@ .hex8 space
+  dup cbfs-unpacked if .hex8 else 8 spaces then 2 spaces
+  dup d# 24 + over d# 16 + be-l@ ?dup if else over d# 20 + be-l@ then
+  d# 24 - 0 max d# 128 min type-field
+  ."  (" d# 12 + be-l@ .cbfs-type ." )" cr
+;
+
+: cbfs-list ( area -- )
+  dup le-l@ over 4 + le-l@ tuck flash>window ( area size start )
+  dup 0= if 3drop exit then
+  dup " LARCHIVE" comp if 3drop exit then
+  dup to fs-start + to fs-end          ( area )
+  ." CBFS in " 8 + d# 32 type-field cr
+  ."   offset     size unpacked  name" cr
+  fs-start
+  begin dup d# 24 + fs-end u<= while   ( file )
+    dup " LARCHIVE" comp 0= if
+      dup .cbfs-file
+      dup d# 20 + be-l@ over 8 + be-l@ +
+      \ A wrong length must not send us backwards or out of the window
+      dup 0= over fs-end fs-start - u> or if 2drop exit then
+      + d# 63 + d# 63 invert and
+    else
+      d# 64 +
+    then
+  repeat
+  drop
+;
+
+: cbfs-dump ( -- )
+  fl-map 0= if ." coreboot: no flash map" cr exit then
+  #fmap-areas 0 ?do i fmap-area cbfs-list loop
+;
+
+\ =========================================================================
 \ Framebuffer child helpers
 \ =========================================================================
 
@@ -387,6 +522,9 @@ headerless
   then
   to cb-root-ph
 
+  init-flash-window
+  " fmap" ['] fmap-dump (is-user-word)
+  " cbfs" ['] cbfs-dump (is-user-word)
   init-framebuffer-child
   init-cbmem-console-child
   init-timestamps-child
