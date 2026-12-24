@@ -22,6 +22,7 @@ pkg-fcode-$(CONFIG_GPT_PARTS)       += gpt-parts
 pkg-fcode-$(CONFIG_MBR_PARTS)       += mbr-parts
 pkg-fcode-$(CONFIG_NTFS)            += ntfs-file-system
 pkg-fcode-y                         += nvram
+pkg-fcode-$(CONFIG_EFI)             += pe-loader
 pkg-fcode-$(CONFIG_LOADER_PREP)     += prep-loader
 pkg-fcode-$(CONFIG_SUN_PARTS)       += sun-parts
 pkg-fcode-$(CONFIG_UFS)             += ufs-file-system

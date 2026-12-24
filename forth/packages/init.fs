@@ -91,4 +91,8 @@
 [IFDEF] CONFIG_LOADER_BZIMAGE
   s" bzimage-loader" init-fcode-package
 [THEN]
+\ Linux kernels can be PE files too, so this has to come after bzimage-loader
+[IFDEF] CONFIG_EFI
+  s" pe-loader" init-fcode-package
+[THEN]
 ;

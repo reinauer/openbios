@@ -11,6 +11,7 @@
 #include "libopenbios/arch.h"
 #include "libopenbios/bindings.h"
 #include "libopenbios/console.h"
+#include "libopenbios/efi.h"
 #include "libopenbios/heap.h"
 #include "asm/types.h"
 #include "kernel/kernel.h"
@@ -183,6 +184,9 @@ arch_init( void )
 	PUSH((ucell)(uintptr_t)phys_to_virt(x86_load_base_phys));
 	feval("to load-base");
 	bind_func("(x86-bzimage-init)", x86_bzimage_init);
+#ifdef CONFIG_EFI
+	efi_bind_forth();
+#endif
 
 	bind_func("(x86-peek)", x86_arch_peek);
 	bind_func("(x86-poke)", x86_arch_poke);

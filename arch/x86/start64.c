@@ -14,6 +14,7 @@
 #include "config.h"
 #include "kernel/kernel.h"
 #include "libopenbios/bindings.h"
+#include "libopenbios/efi.h"
 #include "libopenbios/initprogram.h"
 #include "libopenbios/sys_info.h"
 #include "boot.h"
@@ -208,9 +209,16 @@ struct context *switch_to(struct context *ctx)
 /* Start a loaded program */
 unsigned int start_elf(void)
 {
+	ucell type;
+
 	feval("load-state >ls.file-type @");
-	if (POP() == 14)	/* bzimage */
+	type = POP();
+	if (type == 14)		/* bzimage */
 		return x86_bzimage_go();
+#ifdef CONFIG_EFI
+	if (type == LS_PE)
+		return efi_go();
+#endif
 
 	/* Keep the state the program left for .registers */
 	__context = switch_to(__context);
