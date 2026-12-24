@@ -98,11 +98,13 @@ variable QUIESCE-list
       then
       (stdout-display?) if d# 10 ms then
     loop
+    \ An error must not get past this point, there is nothing to catch it
     if
-      interactive-boot
+      ['] interactive-boot catch
     else
-      boot-command evaluate
+      boot-command ['] evaluate catch dup if nip nip then
     then
+    ?dup if print-status then
   then
 
   outer-interpreter
