@@ -7,7 +7,9 @@
 #include "libopenbios/sys_info.h"
 #include "relocate.h"
 
-#define ALIGNMENT 16
+/* The image moves by whole pages, so memory that is aligned for a device at
+ * its virtual address is also aligned at its physical address */
+#define ALIGNMENT 4096UL
 
 /* Return the highest address below 4 GiB that has room for the image and
  * does not overlap its current location, or 0 */
@@ -29,7 +31,7 @@ unsigned long relocate_target(const struct sys_info *info,
 	if (segsize < prog_size+ALIGNMENT)
 	    continue;
 	addr = info->memrange[i].base + segsize - prog_size;
-	addr &= ~(ALIGNMENT-1);
+	addr -= (addr - prog_addr) & (ALIGNMENT-1);
 	if (addr >= prog_addr && addr < prog_addr + prog_size)
 	    continue;
 	if (prog_addr >= addr && prog_addr < addr + prog_size)
