@@ -60,6 +60,7 @@ h# 10000 constant vblk-max-xfer
 d# 10000 constant vring-timeout-ms
 
 0 constant vblk-t-in
+1 constant vblk-t-out
 
 headerless
 
@@ -479,15 +480,17 @@ vblk-sector-size value v-blk-size
 0 instance value rd-blk
 0 instance value rd-iova
 0 instance value rd-bytes
+false instance value rd-write?
 
-: vblk-read-one ( addr blk# #blks -- ok? )
+: vblk-transfer ( addr blk# #blks -- ok? )
   v-blk-size * to rd-bytes
   to rd-blk
   to rd-virt
   rd-virt rd-bytes vblk-dma-map-in to rd-iova
+  rd-virt rd-iova rd-bytes do-dma-sync
 
   \ Descriptor 0: VirtioBlkOuthdr
-  vblk-t-in v-req-buf buf-le-l!
+  rd-write? if vblk-t-out else vblk-t-in then v-req-buf buf-le-l!
   d# 99 v-req-buf 4 + buf-le-l!
   rd-blk cell-split v-req-buf 8 + buf-le-x!
   h# ff v-req-buf d# 16 + c!
@@ -498,7 +501,8 @@ vblk-sector-size value v-blk-size
 
   \ Descriptor 1: data buffer
   rd-iova cell-split
-  rd-bytes vring-desc-f-write vring-hidden-chain or vring-desc-f-next or
+  rd-bytes rd-write? if 0 else vring-desc-f-write then
+  vring-hidden-chain or vring-desc-f-next or
   vq-send-buf
 
   \ Descriptor 2: status byte
@@ -543,14 +547,16 @@ external
 
 0 instance value rb-done
 
-: read-blocks ( addr blk# #blks -- #actual )
+headerless
+
+: rw-blocks ( addr blk# #blks -- #actual )
   dup 0<= if 3drop 0 exit then
   v-configured? 0= if 3drop 0 exit then
   0 to rb-done                         ( addr blk# rem )
   begin dup 0> while
     dup max-transfer block-size / min  ( addr blk# rem chunk )
     3 pick 3 pick 2 pick                 ( addr blk# rem chunk addr blk# chunk )
-    vblk-read-one 0= if
+    vblk-transfer 0= if
       drop 3drop rb-done exit
     then
     dup rb-done + to rb-done
@@ -560,6 +566,16 @@ external
     rot r> block-size * + -rot         ( addr' blk#' rem' )
   repeat
   3drop rb-done
+;
+
+external
+
+: read-blocks ( addr blk# #blks -- #actual )
+  false to rd-write? rw-blocks
+;
+
+: write-blocks ( addr blk# #blks -- #actual )
+  true to rd-write? rw-blocks
 ;
 
 : open ( -- flag )
@@ -607,6 +623,14 @@ external
   then
 ;
 
+: write ( addr len -- actual )
+  deblk-ih ?dup if
+    " write" rot $call-method
+  else
+    2drop -1
+  then
+;
+
 : seek ( pos.lo pos.hi -- status )
   deblk-ih ?dup if
     " seek" rot $call-method
@@ -635,7 +659,8 @@ external
   vblk-configure 0= if 1 exit then
   v-cap-lo 0= v-cap-hi 0= and if 2 exit then
   v-blk-size alloc-mem dup 0= if drop 3 exit then
-  dup 0 1 vblk-read-one
+  false to rd-write?
+  dup 0 1 vblk-transfer
   swap v-blk-size free-mem
   if 0 else 4 then
 ;

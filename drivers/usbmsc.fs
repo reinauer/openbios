@@ -44,6 +44,7 @@ h# 03 constant scsi-req-sense
 h# 12 constant scsi-inquiry
 h# 25 constant scsi-read-capacity
 h# 28 constant scsi-read-10
+h# 2a constant scsi-write-10
 
 d# 512   constant def-msc-blksize
 h# 10000 constant msc-max-xfer          \ 64 KiB max-transfer
@@ -456,9 +457,11 @@ d# 16 instance buffer: scsi-cdb
   true
 ;
 
-: scsi-read-10-chunk ( addr blk# #blks -- ok? )
+false instance value rw-write?
+
+: scsi-rw-10-chunk ( addr blk# #blks -- ok? )
   scsi-cdb d# 16 0 fill
-  scsi-read-10 scsi-cdb c!
+  rw-write? if scsi-write-10 else scsi-read-10 then scsi-cdb c!
   over lbsplit
   scsi-cdb 2 + c!
   scsi-cdb 3 + c!
@@ -469,7 +472,7 @@ d# 16 instance buffer: scsi-cdb
   scsi-cdb 8 + c!
   nip                                  ( addr #blks )
   msc-blk-size *                       ( addr bytes )
-  scsi-cdb d# 10 2swap true msc-bot-cmd
+  scsi-cdb d# 10 2swap rw-write? 0= msc-bot-cmd
   bot-stat-ok =
 ;
 
@@ -509,14 +512,16 @@ external
 
 0 instance value rb-done
 
-: read-blocks ( addr blk# #blks -- #actual )
+headerless
+
+: rw-blocks ( addr blk# #blks -- #actual )
   dup 0<= if 3drop 0 exit then
   msc-init-device 0= if 3drop 0 exit then
   0 to rb-done
   begin dup 0> while
     dup max-transfer block-size / 1 max min  ( addr blk# rem chunk )
     3 pick 3 pick 2 pick                 ( addr blk# rem chunk addr blk# chunk )
-    scsi-read-10-chunk 0= if
+    scsi-rw-10-chunk 0= if
       drop 3drop rb-done exit
     then
     dup rb-done + to rb-done
@@ -526,6 +531,16 @@ external
     rot r> block-size * + -rot
   repeat
   3drop rb-done
+;
+
+external
+
+: read-blocks ( addr blk# #blks -- #actual )
+  false to rw-write? rw-blocks
+;
+
+: write-blocks ( addr blk# #blks -- #actual )
+  true to rw-write? rw-blocks
 ;
 
 : open ( -- flag )
@@ -551,6 +566,14 @@ external
 : read ( addr len -- actual )
   deblk-ih ?dup if
     " read" rot $call-method
+  else
+    2drop -1
+  then
+;
+
+: write ( addr len -- actual )
+  deblk-ih ?dup if
+    " write" rot $call-method
   else
     2drop -1
   then

@@ -302,9 +302,10 @@ create tgt-nblks   vscsi-max-targets cells allot
 
 0 value sc-data-iova
 0 value sc-data-len
+false value sc-write?                   \ the data goes to the device
 
-\ Execute prepared CDB in v-scratch[19..50] for target `tid` with optional
-\ device-writable data-in buffer (data-iova data-len).
+\ Execute prepared CDB in v-scratch[19..50] for target `tid` with an optional
+\ data buffer (data-iova data-len).
 : vscsi-exec ( tid data-iova data-len -- ok? )
   to sc-data-len to sc-data-iova
   \ Fill lun[8] = { 1, tid, 0x40, 0, 0, 0, 0, 0 }
@@ -323,19 +324,22 @@ create tgt-nblks   vscsi-max-targets cells allot
   v-scratch-iova cell-split rq-desc buf-le-x!
   vscsi-req-sz rq-desc 8 + buf-le-l!
   vring-desc-f-next rq-desc d# 12 + buf-le-w!
-  1 rq-desc d# 14 + buf-le-w!
+  \ Data to the device comes before the response, data from it after that
+  sc-write? if 2 else 1 then rq-desc d# 14 + buf-le-w!
 
-  \ Desc 1: virtio_scsi_cmd_resp (108B, device-writable, NEXT -> 2 if data)
+  \ Desc 1: virtio_scsi_cmd_resp (108B, device-writable)
   v-scratch-iova d# 64 + cell-split rq-desc d# 16 + buf-le-x!
   vscsi-resp-sz rq-desc d# 16 + 8 + buf-le-l!
   sc-data-len 0> if
-    vring-desc-f-write vring-desc-f-next or rq-desc d# 16 + d# 12 + buf-le-w!
-    2 rq-desc d# 16 + d# 14 + buf-le-w!
-    \ Desc 2: data-in buffer (device-writable)
+    vring-desc-f-write sc-write? 0= if vring-desc-f-next or then
+    rq-desc d# 16 + d# 12 + buf-le-w!
+    sc-write? if 0 else 2 then rq-desc d# 16 + d# 14 + buf-le-w!
+    \ Desc 2: data buffer
     sc-data-iova cell-split rq-desc d# 32 + buf-le-x!
     sc-data-len rq-desc d# 32 + 8 + buf-le-l!
-    vring-desc-f-write rq-desc d# 32 + d# 12 + buf-le-w!
-    0 rq-desc d# 32 + d# 14 + buf-le-w!
+    sc-write? if vring-desc-f-next else vring-desc-f-write then
+    rq-desc d# 32 + d# 12 + buf-le-w!
+    sc-write? if 1 else 0 then rq-desc d# 32 + d# 14 + buf-le-w!
   else
     vring-desc-f-write rq-desc d# 16 + d# 12 + buf-le-w!
     0 rq-desc d# 16 + d# 14 + buf-le-w!
@@ -402,17 +406,21 @@ create tgt-nblks   vscsi-max-targets cells allot
 0 value rb-iova
 0 value rb-bytes
 
-: vscsi-read-chunk ( addr blk# #blks tid -- ok? )
-  to rb-tid to rb-cnt to rb-blk to rb-addr
+: vscsi-rw-chunk ( addr blk# #blks tid write? -- ok? )
+  >r to rb-tid to rb-cnt to rb-blk to rb-addr
   tgt-bs rb-tid cells + @ to rb-bs
   rb-cnt rb-bs * to rb-bytes
   rb-addr rb-bytes do-dma-map-in to rb-iova
 
   clear-cdb
-  h# 28 v-scratch d# 19 + c!           \ SCSI READ(10)
+  r@ if h# 2a else h# 28 then          \ SCSI WRITE(10) or READ(10)
+  v-scratch d# 19 + c!
   rb-blk v-scratch d# 21 + buf-be-l!   \ LBA (BE u32)
   rb-cnt v-scratch d# 26 + buf-be-w!   \ Transfer length (BE u16)
+  rb-addr rb-iova rb-bytes do-dma-sync
+  r> to sc-write?
   rb-tid rb-iova rb-bytes vscsi-exec   ( ok? )
+  false to sc-write?
   rb-addr rb-iova rb-bytes do-dma-sync
   rb-addr rb-iova rb-bytes do-dma-map-out
 ;
@@ -503,9 +511,12 @@ overload
 0 value rbs-done
 0 value rbs-tid
 0 value rbs-bs
+false value rbs-write?
 
-: (vscsi-read-blocks) ( addr blk# #blks tid -- #actual )
-  to rbs-tid
+headerless
+
+: vscsi-rw-blocks ( addr blk# #blks tid write? -- #actual )
+  to rbs-write? to rbs-tid
   dup 0<= if 3drop 0 exit then
   v-configured? 0= if 3drop 0 exit then
   tgt-bs rbs-tid cells + @ dup 0<= if drop 3drop 0 exit then
@@ -513,7 +524,7 @@ overload
   0 to rbs-done                        ( addr blk# rem )
   begin dup 0> while
     dup vscsi-max-xfer rbs-bs / min    ( addr blk# rem chunk )
-    3 pick 3 pick 2 pick rbs-tid vscsi-read-chunk 0= if
+    3 pick 3 pick 2 pick rbs-tid rbs-write? vscsi-rw-chunk 0= if
       drop 3drop rbs-done exit
     then
     dup rbs-done + to rbs-done
@@ -522,6 +533,16 @@ overload
     rot r> rbs-bs * + -rot
   repeat
   3drop rbs-done
+;
+
+external
+
+: (vscsi-read-blocks) ( addr blk# #blks tid -- #actual )
+  false vscsi-rw-blocks
+;
+
+: (vscsi-write-blocks) ( addr blk# #blks tid -- #actual )
+  true vscsi-rw-blocks
 ;
 
 : quiesce ( -- )
@@ -574,6 +595,7 @@ headerless
   " : #blocks vscsi-unit "(22 20)(vscsi-nblks)"(22) $call-parent ;" vscsi-eval
   " : max-transfer "(22 20)(vscsi-max-xfer)"(22) $call-parent ;" vscsi-eval
   " : read-blocks vscsi-unit "(22 20)(vscsi-read-blocks)"(22) $call-parent ;" vscsi-eval
+  " : write-blocks vscsi-unit "(22 20)(vscsi-write-blocks)"(22) $call-parent ;" vscsi-eval
   " : load "(22 20)(load-dev)"(22) $find if my-self swap execute else 2drop drop 0 then ;" vscsi-eval
   " : selftest vscsi-unit "(22 20)(vscsi-probe)"(22) $call-parent if 0 else 1 then ;" vscsi-eval
   " : close close-deblocker ;" vscsi-eval
