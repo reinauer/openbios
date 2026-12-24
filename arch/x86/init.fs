@@ -6,6 +6,16 @@ include config.fs
 
 " /" find-device
 
+\ DMA is coherent, and bus addresses are physical addresses
+external
+: dma-alloc   ( size -- virt ) alloc-mem ;
+: dma-free    ( virt size -- ) free-mem ;
+: dma-map-in  ( virt size cacheable? -- devaddr )
+  2drop " (virt>phys)" $find if execute else 2drop then
+;
+: dma-map-out ( virt devaddr size -- ) 3drop ;
+: dma-sync    ( virt devaddr size -- ) 3drop ;
+
 new-device
   " memory" device-name
   external

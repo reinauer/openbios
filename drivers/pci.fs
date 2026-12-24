@@ -2903,6 +2903,34 @@ defer scan-pci-bus-vec
   d# 16 lshift d# 16 lshift swap u32 or
 ;
 
+" (memmap@)" (find-xt) value memmap@-xt
+
+\ Find room for memory BARs between 2 GiB and 0xf0000000. The memory map is
+\ sorted. Skip RAM, and reserved regions like the PCIe configuration space.
+: set-x86-mem-window ( -- )
+  h# 80000000 u32 to pci-mem-cursor
+  h# f0000000 u32 to pci-mem-limit
+  memmap@-xt 0= if exit then
+  0 begin dup memmap@-xt execute while  ( index base.lo base.hi size.lo size.hi type )
+    2drop swap if                      ( index base size )
+      2drop
+    else
+      over + u32                       ( index base end )
+      over pci-mem-limit u< over pci-mem-cursor u> and if
+        over pci-mem-cursor h# 10000000 + u< if
+          to pci-mem-cursor drop
+        else
+          drop to pci-mem-limit
+        then
+      else
+        2drop
+      then
+    then
+    1+
+  repeat
+  drop
+;
+
 : configure-pci-platform-params ( -- )
   detect-pci-platform
   pci-plat case
@@ -3003,8 +3031,7 @@ defer scan-pci-bus-vec
     0               to pci-cfg-base
     0               to pci-cfg-len
     0               to pci-host-mem-off
-    h# 80000000 u32 to pci-mem-cursor
-    h# f0000000 u32 to pci-mem-limit
+    set-x86-mem-window
     0               to pci-io-base
     h# 00001000     to pci-io-cursor
     h# 00010000     to pci-io-limit

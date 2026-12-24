@@ -140,6 +140,20 @@ static void x86_elf_map(void)
 	PUSH(pointer2cell(phys_to_virt(POP())));
 }
 
+/* ( phys.lo phys.hi size -- virt ) */
+static void x86_pci_map_io(void)
+{
+	POP();
+	POP();
+	x86_elf_map();
+}
+
+/* ( virt -- phys ) */
+static void x86_virt_to_phys(void)
+{
+	PUSH(virt_to_phys(cell2pointer(POP())));
+}
+
 /* ( port buf bytes -- ) Block transfers for the IDE driver */
 static void x86_port_insw(void)
 {
@@ -162,6 +176,8 @@ arch_init( void )
 {
 	openbios_init();
 	bind_func("(elf-map)", x86_elf_map);
+	bind_func("(pci-map-io)", x86_pci_map_io);
+	bind_func("(virt>phys)", x86_virt_to_phys);
 	bind_func("(port-insw)", x86_port_insw);
 	bind_func("(port-outsw)", x86_port_outsw);
 	modules_init();
