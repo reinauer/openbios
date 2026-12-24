@@ -91,8 +91,8 @@ h# 800 cells h# 800 + constant /fcode-local-table
   \ protect against stack overflow/underflow
   0 0 0 0 0 0 depth >r
   
-  ['] (feval) catch if
-    cr ." byte-load: exception caught!" cr
+  ['] (feval) catch ?dup if
+    cr ." byte-load: exception " (.) type ."  caught!" cr
   then
 
   s" fcode-debug?" evaluate if
