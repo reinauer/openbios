@@ -59,14 +59,120 @@ static void add_reg(struct sys_info *info, const u8 *reg, u32 len,
 			   read_cells(reg + acells * 4, scells), type);
 }
 
+/* Position in the structure block. fdt_next() describes the token it read. */
+struct fdt_iter {
+	const u8 *base;
+	u32 totalsize, off_strings;
+	u32 pos;
+	int depth;		/* 1 in the root node */
+	const char *name;	/* of the node or property */
+	const u8 *val;		/* of the property */
+	u32 len;
+};
+
 /* Return the string at an offset, or NULL if it does not end inside the DTB */
-static const char *get_string(const u8 *base, u32 totalsize, u32 offs)
+static const char *get_string(const struct fdt_iter *it, u32 offs)
 {
 	u32 i;
 
-	for (i = offs; i < totalsize; i++)
-		if (!base[i])
-			return (const char *)(base + offs);
+	for (i = offs; i < it->totalsize; i++)
+		if (!it->base[i])
+			return (const char *)(it->base + offs);
+	return NULL;
+}
+
+static int fdt_start(struct fdt_iter *it, const void *dtb)
+{
+	if (!fdt_valid(dtb))
+		return 0;
+	memset(it, 0, sizeof(*it));
+	it->base = dtb;
+	it->totalsize = fdt_size(dtb);
+	it->pos = be32_load(it->base + 8);
+	it->off_strings = be32_load(it->base + 12);
+	return it->totalsize >= 40 && it->pos < it->totalsize &&
+	       it->off_strings < it->totalsize;
+}
+
+/* Returns FDT_BEGIN_NODE, FDT_END_NODE or FDT_PROP, and FDT_END at the end or
+ * if the DTB is damaged */
+static u32 fdt_next(struct fdt_iter *it)
+{
+	u32 tok, offs;
+
+	do {
+		if (it->pos + 4 > it->totalsize)
+			return FDT_END;
+		tok = be32_load(it->base + it->pos);
+		it->pos += 4;
+	} while (tok == FDT_NOP);
+
+	switch (tok) {
+	case FDT_BEGIN_NODE:
+		it->name = get_string(it, it->pos);
+		if (!it->name)
+			return FDT_END;
+		it->depth++;
+		it->pos = (it->pos + (u32)strlen(it->name) + 1 + 3) & ~3U;
+		return tok;
+	case FDT_END_NODE:
+		it->depth--;
+		return tok;
+	case FDT_PROP:
+		if (it->pos + 8 > it->totalsize)
+			return FDT_END;
+		it->len = be32_load(it->base + it->pos);
+		offs = be32_load(it->base + it->pos + 4);
+		if (offs >= it->totalsize - it->off_strings)
+			return FDT_END;
+		it->name = get_string(it, it->off_strings + offs);
+		it->pos += 8;
+		it->val = it->base + it->pos;
+		if (!it->name || it->len > it->totalsize - it->pos)
+			return FDT_END;
+		it->pos = (it->pos + it->len + 3) & ~3U;
+		return tok;
+	default:
+		return FDT_END;
+	}
+}
+
+/* Look for a string in a list of strings */
+static int has_string(const u8 *list, u32 len, const char *want)
+{
+	u32 i, size = strlen(want) + 1;
+
+	for (i = 0; i + size <= len; i++)
+		if ((!i || !list[i - 1]) && !memcmp(list + i, want, size))
+			return 1;
+	return 0;
+}
+
+/* Get a property of the first node that is compatible with compat */
+const void *fdt_get_prop(const void *dtb, const char *compat, const char *prop,
+			 u32 *len)
+{
+	struct fdt_iter it, node;
+	u32 tok;
+
+	if (!fdt_start(&it, dtb))
+		return NULL;
+	node = it;
+	while ((tok = fdt_next(&it)) != FDT_END) {
+		if (tok == FDT_BEGIN_NODE)
+			node = it;
+		if (tok != FDT_PROP || strcmp(it.name, "compatible") ||
+		    !has_string(it.val, it.len, compat))
+			continue;
+		/* Properties come before the nodes below */
+		while (fdt_next(&node) == FDT_PROP) {
+			if (!strcmp(node.name, prop)) {
+				*len = node.len;
+				return node.val;
+			}
+		}
+		return NULL;
+	}
 	return NULL;
 }
 
@@ -84,82 +190,44 @@ static int is_node(const char *name, const char *want)
  */
 void fdt_collect_memmap(const void *dtb, struct sys_info *info)
 {
-	const u8 *base = (const u8 *)dtb;
-	u32 totalsize, off_struct, off_strings, pos;
+	struct fdt_iter it;
 	/* #address-cells and #size-cells of the root and /reserved-memory */
 	u32 acells[2] = { 2, 2 }, scells[2] = { 1, 1 };
 	enum { OTHER, MEMORY, RESERVED } node = OTHER;
-	int depth = 0;
+	u32 pos, tok;
 
-	if (!fdt_valid(dtb))
+	if (!fdt_start(&it, dtb))
 		return;
 
-	totalsize   = fdt_size(dtb);
-	off_struct  = be32_load(base + 8);
-	off_strings = be32_load(base + 12);
-	if (totalsize < 40 || off_struct >= totalsize || off_strings >= totalsize)
-		return;
-
-	for (pos = be32_load(base + 16); pos <= totalsize - 16; pos += 16) {
-		u64 size = read_cells(base + pos + 8, 2);
+	for (pos = be32_load(it.base + 16); pos <= it.totalsize - 16; pos += 16) {
+		u64 size = read_cells(it.base + pos + 8, 2);
 
 		if (!size)
 			break;
-		memmap_add(info, read_cells(base + pos, 2), size,
+		memmap_add(info, read_cells(it.base + pos, 2), size,
 			   MEMRANGE_RESERVED);
 	}
 
-	pos = off_struct;
-	while (pos + 4 <= totalsize) {
-		u32 tok = be32_load(base + pos);
+	while ((tok = fdt_next(&it)) != FDT_END) {
+		if (tok == FDT_BEGIN_NODE && it.depth == 2)
+			node = is_node(it.name, "memory") ? MEMORY :
+			       is_node(it.name, "reserved-memory") ?
+			       RESERVED : OTHER;
+		if (tok != FDT_PROP)
+			continue;
 
-		pos += 4;
-		if (tok == FDT_BEGIN_NODE) {
-			const char *name = get_string(base, totalsize, pos);
-
-			if (!name)
-				break;
-			depth++;
-			if (depth == 2)
-				node = is_node(name, "memory") ? MEMORY :
-				       is_node(name, "reserved-memory") ?
-				       RESERVED : OTHER;
-			pos = (pos + (u32)strlen(name) + 1 + 3) & ~3U;
-		} else if (tok == FDT_END_NODE) {
-			depth--;
-		} else if (tok == FDT_PROP) {
-			const char *name;
-			const u8 *val;
-			u32 len, offs;
-
-			if (pos + 8 > totalsize)
-				break;
-			len  = be32_load(base + pos);
-			offs = be32_load(base + pos + 4);
-			if (offs >= totalsize - off_strings)
-				break;
-			name = get_string(base, totalsize, off_strings + offs);
-			pos += 8;
-			val = base + pos;
-			if (!name || len > totalsize - pos)
-				break;
-			pos = (pos + len + 3) & ~3U;
-
-			if (depth == 1 || (depth == 2 && node == RESERVED)) {
-				if (len == 4 && !strcmp(name, "#address-cells"))
-					acells[depth - 1] = be32_load(val);
-				if (len == 4 && !strcmp(name, "#size-cells"))
-					scells[depth - 1] = be32_load(val);
-			} else if (!strcmp(name, "reg")) {
-				if (depth == 2 && node == MEMORY)
-					add_reg(info, val, len, acells[0],
-						scells[0], MEMRANGE_RAM);
-				if (depth == 3 && node == RESERVED)
-					add_reg(info, val, len, acells[1],
-						scells[1], MEMRANGE_RESERVED);
-			}
-		} else if (tok != FDT_NOP) {
-			break;
+		if (it.depth == 1 || (it.depth == 2 && node == RESERVED)) {
+			if (it.len == 4 && !strcmp(it.name, "#address-cells"))
+				acells[it.depth - 1] = be32_load(it.val);
+			if (it.len == 4 && !strcmp(it.name, "#size-cells"))
+				scells[it.depth - 1] = be32_load(it.val);
+		} else if (!strcmp(it.name, "reg")) {
+			if (it.depth == 2 && node == MEMORY)
+				add_reg(info, it.val, it.len, acells[0],
+					scells[0], MEMRANGE_RAM);
+			if (it.depth == 3 && node == RESERVED)
+				add_reg(info, it.val, it.len, acells[1],
+					scells[1], MEMRANGE_RESERVED);
 		}
 	}
 }

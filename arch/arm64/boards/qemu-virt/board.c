@@ -10,6 +10,7 @@
 #include "config.h"
 #include "asm/types.h"
 #include "asm/io.h"
+#include "libc/string.h"
 #include "libopenbios/bindings.h"
 #include "libopenbios/console.h"
 #include "libopenbios/fdt.h"
@@ -63,11 +64,35 @@ void board_memmap_init(struct sys_info *info)
 	memmap_add(info, QEMU_VIRT_RAM_BASE, 128 * 1024 * 1024, MEMRANGE_RAM);
 }
 
+/*
+ * The secure firmware or the hypervisor implements PSCI, and the instruction
+ * that calls it depends on that. The device tree tells which one. Without a
+ * device tree, code at EL2 has only secure firmware above it.
+ */
 static void psci_call(unsigned long fn)
 {
-	register unsigned long x0 __asm__("x0") = fn;
+	register unsigned long x0 __asm__("x0");
+	const void *dtb = (const void *)(uintptr_t)sys_info.boot_arg;
+	const char *method;
+	unsigned long el;
+	u32 len;
+	int smc;
 
-	__asm__ __volatile__("hvc #0" : "+r"(x0) :: "memory");
+	__asm__ __volatile__("mrs %0, CurrentEL" : "=r"(el));
+	smc = (el >> 2) == 2;
+	method = fdt_get_prop(dtb, "arm,psci-1.0", "method", &len);
+	if (!method)
+		method = fdt_get_prop(dtb, "arm,psci-0.2", "method", &len);
+	if (method && len == 4)
+		smc = !memcmp(method, "smc", 4);
+
+	x0 = fn;
+	if (smc)
+		__asm__ __volatile__("smc #0" : "+r"(x0) ::
+				     "x1", "x2", "x3", "memory");
+	else
+		__asm__ __volatile__("hvc #0" : "+r"(x0) ::
+				     "x1", "x2", "x3", "memory");
 }
 
 void board_power_off(void)

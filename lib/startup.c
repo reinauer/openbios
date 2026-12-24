@@ -12,6 +12,7 @@
 #include "asm/io.h"
 #include "kernel/kernel.h"
 #include "kernel/stack.h"
+#include "libc/stdlib.h"
 #include "libc/string.h"
 #include "libopenbios/arch.h"
 #include "libopenbios/bindings.h"
@@ -62,12 +63,33 @@ static void platform_boot(void)
 {
 }
 
+/* ( compat-str compat-len prop-str prop-len -- addr len true | false )
+ * Get a property from the device tree that the previous stage has passed */
+static void fdt_prop(void)
+{
+	char *prop = pop_fstr_copy(), *compat = pop_fstr_copy();
+	const void *val = NULL;
+	u32 len;
+
+	if (prop && compat)
+		val = fdt_get_prop((const void *)(uintptr_t)sys_info.boot_arg,
+				   compat, prop, &len);
+	free(prop);
+	free(compat);
+	if (val) {
+		PUSH(pointer2cell(val));
+		PUSH(len);
+	}
+	PUSH(val ? (ucell)-1 : 0);
+}
+
 static void arch_init(void)
 {
 	openbios_init();
 	modules_init();
 	arch_bind_hooks();
 	bind_func("platform-boot", platform_boot);
+	bind_func("fdt-prop", fdt_prop);
 	board_init(&sys_info);
 	device_end();
 }
