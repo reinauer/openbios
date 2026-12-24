@@ -465,7 +465,16 @@ real_entry:
 	 * Bottom
 	 */
 
-	addis	r1, r3, -16		/* ramsize - 1MB */
+	/* Stay in the first 256 MB, see OF_LAYOUT_LIMIT in ofmem.c.
+	 * setup_mmu gets the RAM size in r3.
+	 */
+	mr	r1, r3
+	lis	r4, 0x1000
+	cmplw	r1, r4
+	ble	1f
+	mr	r1, r4
+1:
+	addis	r1, r1, -16		/* top - 1MB */
 
 	/* setup hash table */
 
