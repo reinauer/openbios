@@ -86,12 +86,12 @@
 
   \ create open-deblocker
   " open-deblocker" is-func-begin
-  dup , ['] (open-deblocker) ,
+  dup compile, ['] (open-deblocker) compile,
   is-func-end
 
   \ create close-deblocker
   " close-deblocker" is-func-begin
-  dup , ['] @ , ['] close-package ,
+  dup compile, ['] @ compile, ['] close-package compile,
   is-func-end
   
   ( save-ph deblk-xt R: deblocker-ph  )
