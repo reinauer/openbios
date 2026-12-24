@@ -232,6 +232,14 @@ static int parse_cb_table_depth(const struct cb_header *head,
 			}
 			break;
 
+		case CB_TAG_TIMESTAMPS:
+			if (rec->size >= sizeof(struct cb_cbmem_ref)) {
+				const struct cb_cbmem_ref *ref =
+					(const struct cb_cbmem_ref *)rec;
+				cb->timestamps = ref->cbmem_addr;
+			}
+			break;
+
 		case CB_TAG_ACPI_RSDP:
 			if (rec->size >= sizeof(struct cb_cbmem_ref)) {
 				const struct cb_cbmem_ref *ref =
@@ -364,62 +372,88 @@ void coreboot_dt_init(const struct sys_info *info)
 		set_property(openprom, "coreboot-version", cb->version,
 			     strlen(cb->version) + 1);
 
-	/* Expose coreboot firmware handoff node */
-	push_str("/");
-	fword("find-device");
+	/* Expose coreboot firmware hierarchy under /firmware/coreboot;
+	 * drivers/coreboot.fs builds child nodes (framebuffer, cbmem-console,
+	 * timestamps, acpi) and registers display + diagnostic commands. */
+	if (find_dev("/firmware")) {
+		push_str("/firmware");
+		fword("find-device");
+	} else {
+		push_str("/");
+		fword("find-device");
+		fword("new-device");
+		push_str("firmware");
+		fword("device-name");
+		fword("is-open");
+		fword("finish-device");
+		push_str("/firmware");
+		fword("find-device");
+	}
+
 	fword("new-device");
 	push_str("coreboot");
 	fword("device-name");
-	if (cb->cbmem_console)
-		set_int_property(get_cur_dev(), "cbmem-console",
-				 (ucell)cb->cbmem_console);
-	if (cb->acpi_rsdp)
-		set_int_property(get_cur_dev(), "acpi-rsdp",
-				 (ucell)cb->acpi_rsdp);
+	set_property(get_cur_dev(), "compatible", "coreboot", 9);
+	if (cb->version)
+		set_property(get_cur_dev(), "version", cb->version,
+			     strlen(cb->version) + 1);
 	if (cb->pcie_ecam_base)
 		set_int_property(get_cur_dev(), "pcie-ecam",
 				 (ucell)cb->pcie_ecam_base);
 	if (cb->tsc_khz)
 		set_int_property(get_cur_dev(), "tsc-khz",
 				 (ucell)cb->tsc_khz);
-	fword("finish-device");
-
-	/* Wire coreboot linear framebuffer into Forth display stack */
-	if (cb->has_fb && cb->fb_phys && cb->fb_width && cb->fb_height) {
-		push_str("/");
-		fword("find-device");
-		fword("new-device");
-		push_str("coreboot-fb");
-		fword("device-name");
-		push_str("display");
-		fword("device-type");
-		set_int_property(get_cur_dev(), "width", cb->fb_width);
-		set_int_property(get_cur_dev(), "height", cb->fb_height);
-		set_int_property(get_cur_dev(), "depth", cb->fb_bpp);
-		set_int_property(get_cur_dev(), "linebytes", cb->fb_stride);
-		set_int_property(get_cur_dev(), "address", (ucell)cb->fb_phys);
-		fword("finish-device");
-
-		feval("\" setup-video\" $find");
-		if (POP()) {
-			ucell xt = POP();
-			PUSH((ucell)cb->fb_phys);
-			feval("to openbios-video-addr");
-			PUSH((ucell)cb->fb_width);
-			feval("to openbios-video-width");
-			PUSH((ucell)cb->fb_height);
-			feval("to openbios-video-height");
-			PUSH((ucell)cb->fb_bpp);
-			feval("to depth-bits");
-			PUSH((ucell)cb->fb_stride);
-			feval("to line-bytes");
-			PUSH(xt);
-			fword("execute");
-		} else {
-			POP();
-			POP();
-		}
+	if (cb->cbmem_console) {
+		set_int_property(get_cur_dev(), "cbmem-console",
+				 (ucell)(uintptr_t)phys_to_virt(cb->cbmem_console));
+		set_int_property(get_cur_dev(), "cbmem-console-phys",
+				 (ucell)cb->cbmem_console);
 	}
+	if (cb->timestamps) {
+		set_int_property(get_cur_dev(), "timestamps",
+				 (ucell)(uintptr_t)phys_to_virt(cb->timestamps));
+		set_int_property(get_cur_dev(), "timestamps-phys",
+				 (ucell)cb->timestamps);
+	}
+	if (cb->acpi_rsdp) {
+		set_int_property(get_cur_dev(), "acpi-rsdp",
+				 (ucell)(uintptr_t)phys_to_virt(cb->acpi_rsdp));
+		set_int_property(get_cur_dev(), "acpi-rsdp-phys",
+				 (ucell)cb->acpi_rsdp);
+	}
+	if (cb->has_fb && cb->fb_phys && cb->fb_width && cb->fb_height) {
+		set_int_property(get_cur_dev(), "fb-address",
+				 (ucell)(uintptr_t)phys_to_virt(cb->fb_phys));
+		set_int_property(get_cur_dev(), "fb-phys-address",
+				 (ucell)cb->fb_phys);
+		set_int_property(get_cur_dev(), "fb-width", cb->fb_width);
+		set_int_property(get_cur_dev(), "fb-height", cb->fb_height);
+		set_int_property(get_cur_dev(), "fb-depth", cb->fb_bpp);
+		set_int_property(get_cur_dev(), "fb-linebytes", cb->fb_stride);
+		set_int_property(get_cur_dev(), "fb-red-mask-pos",
+				 cb->fb_red_pos);
+		set_int_property(get_cur_dev(), "fb-red-mask-size",
+				 cb->fb_red_size);
+		set_int_property(get_cur_dev(), "fb-green-mask-pos",
+				 cb->fb_green_pos);
+		set_int_property(get_cur_dev(), "fb-green-mask-size",
+				 cb->fb_green_size);
+		set_int_property(get_cur_dev(), "fb-blue-mask-pos",
+				 cb->fb_blue_pos);
+		set_int_property(get_cur_dev(), "fb-blue-mask-size",
+				 cb->fb_blue_size);
+	}
+	feval("\" eval-fcode-module\" $find");
+	if (POP()) {
+		ucell xt = POP();
+		push_str("coreboot");
+		PUSH(xt);
+		fword("execute");
+	} else {
+		POP();
+		POP();
+	}
+	fword("finish-device");
 
 	/* Wire coreboot serial console into pc-serial FCode driver if available */
 	if (cb->has_serial && cb->serial_base) {

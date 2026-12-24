@@ -213,6 +213,7 @@ struct coreboot_info {
 	uint8_t mac_addr[6];
 
 	uint64_t cbmem_console;
+	uint64_t timestamps;
 	uint64_t acpi_rsdp;
 	uint64_t pcie_ecam_base;
 	uint32_t tsc_khz;
