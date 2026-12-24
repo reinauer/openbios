@@ -11,8 +11,17 @@
 #include "libopenbios/efi.h"
 #include "openbios.h"
 
+/* Real mode interrupt vector of the video BIOS */
+#define VIDEO_VECTOR	(0x10 * 4)
+
 void arch_efi_platform(struct efi_platform *p)
 {
+	/* Windows changes modes with the video BIOS if there is one, and then
+	 * does not draw to the framebuffer of the graphics output protocol.
+	 * UEFI systems have none, so hide the one a PC BIOS has left. This is
+	 * assembly as compilers take a pointer to page 0 for a mistake. */
+	__asm__ __volatile__("movl $0, %c0" : : "i"(VIDEO_VECTOR) : "memory");
+
 	p->acpi = x86_find_rsdp();
 	x86_find_smbios(&p->smbios, &p->smbios3);
 	x86_acpi_s5(&p->pm1a_cnt, &p->s5_typ_a, &p->pm1b_cnt, &p->s5_typ_b);
