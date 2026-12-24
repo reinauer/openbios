@@ -42,6 +42,7 @@ h# 80       constant esp-cmd-dma
 h# 07       constant esp-stat-pmask
 h# 03       constant esp-statp
 h# 10       constant esp-stat-tcnt
+h# 80 constant esp-stat-intr
 
 h# 08       constant esp-intr-fdone
 h# 10       constant esp-intr-bserv
@@ -332,12 +333,17 @@ create esp-alias-buf d# 48 allot
 0 value cmd-stat
 0 value cmd-intr
 
+\ Reading the interrupt register clears the status register, so the status
+\ must be read first. It is left in cmd-stat.
 : esp-wait-irq ( -- intr | 0 )
   0
   esp-irq-timeout 0 do
-    esp-intrpt esp-reg@
-    dup esp-intr-bserv esp-intr-fdone or esp-intr-dc or and if
-      nip leave
+    esp-status esp-reg@ dup esp-stat-intr and if
+      to cmd-stat
+      esp-intrpt esp-reg@
+      dup esp-intr-bserv esp-intr-fdone or esp-intr-dc or and if
+        nip leave
+      then
     then
     drop
   loop
@@ -368,7 +374,6 @@ create esp-alias-buf d# 48 allot
     -1 exit
   then
 
-  esp-status esp-reg@ to cmd-stat
   cmd-stat esp-stat-tcnt and esp-stat-tcnt <> if
     cmd-stat -1 or exit
   then
@@ -388,7 +393,6 @@ create esp-alias-buf d# 48 allot
       -1 exit
     then
 
-    esp-status esp-reg@ to cmd-stat
     cmd-stat esp-stat-tcnt and esp-stat-tcnt <> if
       cmd-stat -1 or exit
     then
