@@ -1,5 +1,5 @@
-/* lib.c
- * tag: simple function library
+/*
+ * C runtime shared by all bare-metal targets: printk() and the allocator
  *
  * Copyright (C) 2003-2026 Stefan Reinauer
  *
@@ -7,17 +7,18 @@
  * the copyright and warranty status of this work.
  */
 
-#include "config.h"
-#include "asm/types.h"
 #include <stdarg.h>
+#include "config.h"
+#include "kernel/kernel.h"
 #include "libc/stdlib.h"
 #include "libc/vsprintf.h"
-#include "kernel/kernel.h"
 #include "libopenbios/heap.h"
+#ifdef CONFIG_OFMEM
+#include "libopenbios/ofmem.h"
+#endif
 
-/* Format a string and print it on the screen, just like the libc
- * function printf.
- */
+/* ppc has its own printk() that marks firmware output with ">>" */
+#ifndef CONFIG_PPC
 int printk(const char *fmt, ...)
 {
 	char *p, buf[512];
@@ -32,29 +33,24 @@ int printk(const char *fmt, ...)
 		putchar(*p);
 	return i;
 }
-
-#define EARLY_HEAP_SIZE (32 * 1024)
-static char early_heap[EARLY_HEAP_SIZE];
-static int early_heap_init;
-
-static void x86_ensure_heap(void)
-{
-	if (!early_heap_init) {
-		early_heap_init = 1;
-		heap_add_region(early_heap, sizeof(early_heap));
-	}
-}
+#endif
 
 void *malloc(size_t size)
 {
-	x86_ensure_heap();
+#ifdef CONFIG_OFMEM
+	return ofmem_malloc(size);
+#else
 	return heap_alloc(size);
+#endif
 }
 
 void *realloc(void *ptr, size_t size)
 {
-	x86_ensure_heap();
+#ifdef CONFIG_OFMEM
+	return ofmem_realloc(ptr, size);
+#else
 	return heap_realloc(ptr, size);
+#endif
 }
 
 void free(void *ptr)

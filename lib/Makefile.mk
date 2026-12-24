@@ -15,7 +15,7 @@ lib-y := \
 lib-$(CONFIG_DRIVER_FW_CFG) += fw_cfg.o
 lib-$(CONFIG_OFMEM)         += ofmem_common.o
 ifeq ($(CONFIG_HOST_UNIX),)
-lib-y                       += elf_info.o heap.o
+lib-y                       += elf_info.o heap.o runtime.o
 lib-$(CONFIG_COREBOOT)      += coreboot_info.o
 endif
 

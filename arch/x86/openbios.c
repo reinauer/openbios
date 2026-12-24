@@ -41,6 +41,9 @@ static const pci_arch_t default_pci_host = {
 unsigned long x86_heap_phys_base;
 static unsigned long x86_load_base_phys = 0x00400000UL;
 
+/* Serves malloc() until init_memory() knows the memory map */
+static char early_heap[32 * 1024];
+
 static void init_memory(void)
 {
 	/* Carve an 8 MiB firmware heap right below relocated OpenBIOS if RAM allows,
@@ -162,6 +165,8 @@ int openbios(void)
 	uart_init(CONFIG_SERIAL_PORT, CONFIG_SERIAL_SPEED);
 #endif
 #endif
+
+	heap_add_region(early_heap, sizeof(early_heap));
 
         collect_sys_info(&sys_info);
 

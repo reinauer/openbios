@@ -35,9 +35,6 @@ extern xt_t		findword(const char *s1);
 extern void		forth_init(void);
 extern ucell		load_dictionary(const char *data, ucell len);
 
-/* arch kernel hooks */
-extern void 		exception(cell no);
-
 #ifdef FCOMPILER
 extern void		include_file( const char *str );
 extern void		encode_file( const char *str );

@@ -7,7 +7,6 @@
  * the copyright and warranty status of this work.
  */
 
-#include <stdarg.h>
 #include "config.h"
 #include "asm/types.h"
 #include "asm/io.h"
@@ -50,41 +49,6 @@ void __divide_error(void)
 	printk("panic: division by zero\n");
 	for (;;)
 		__asm__ __volatile__("wfi");
-}
-
-int printk(const char *fmt, ...)
-{
-	char *p, buf[512];
-	va_list args;
-	int i;
-
-	va_start(args, fmt);
-	i = vsnprintf(buf, sizeof(buf), fmt, args);
-	va_end(args);
-
-	for (p = buf; *p; p++)
-		putchar(*p);
-	return i;
-}
-
-void *malloc(size_t size)
-{
-	return heap_alloc(size);
-}
-
-void *realloc(void *ptr, size_t size)
-{
-	return heap_realloc(ptr, size);
-}
-
-void free(void *ptr)
-{
-	heap_free(ptr);
-}
-
-void exception(cell no)
-{
-	printk("Forth exception: " FMT_cell "\n", no);
 }
 
 static void riscv64_get_msecs(void)

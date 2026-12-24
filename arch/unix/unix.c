@@ -446,14 +446,6 @@ static void init_memory(void)
 	fword("init-mem");
 }
 
-void exception(__attribute__((unused)) cell no)
-{
-	/*
-	 * this is a noop since the dictionary has to take care
-	 * itself of errors it generates outside of the bootstrap
-	 */
-}
-
 static void
 unix_arch_peek(void)
 {

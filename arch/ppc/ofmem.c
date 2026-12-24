@@ -242,24 +242,6 @@ pa2va(phys_addr_t pa)
         return (unsigned long)pa;
 }
 
-void *
-malloc(size_t size)
-{
-    return ofmem_malloc(size);
-}
-
-void
-free(void *ptr)
-{
-    ofmem_free(ptr);
-}
-
-void *
-realloc(void *ptr, size_t size)
-{
-    return ofmem_realloc(ptr, size);
-}
-
 
 /************************************************************************/
 /*	misc								*/

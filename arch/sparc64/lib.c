@@ -16,24 +16,6 @@
 
 #include "arch/sparc64/ofmem_sparc64.h"
 
-/* Format a string and print it on the screen, just like the libc
- * function printf.
- */
-int printk( const char *fmt, ... )
-{
-        char *p, buf[512];
-	va_list args;
-	int i;
-
-	va_start(args, fmt);
-        i = vsnprintf(buf, sizeof(buf), fmt, args);
-	va_end(args);
-
-	for( p=buf; *p; p++ )
-		putchar(*p);
-	return i;
-}
-
 static unsigned long heap_slab_va;
 static phys_addr_t heap_slab_pa;
 static unsigned long heap_slab_size;
@@ -67,21 +49,6 @@ pa2va(phys_addr_t pa)
     if (heap_slab_size && pa >= heap_slab_pa && pa < heap_slab_pa + heap_slab_size)
         return heap_slab_va + (unsigned long)(pa - heap_slab_pa);
     return pa;
-}
-
-void *malloc(size_t size)
-{
-	return ofmem_malloc(size);
-}
-
-void* realloc( void *ptr, size_t size )
-{
-	return ofmem_realloc(ptr, size);
-}
-
-void free(void *ptr)
-{
-	ofmem_free(ptr);
 }
 
 void ofmem_walk_boot_map(translation_entry_cb cb)
