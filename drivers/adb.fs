@@ -590,6 +590,35 @@ create adb-keymap
 : (adb-mouse-close) ( -- )
 ;
 
+\ Register 0 of a mouse has two bytes, dy and dx. Their top bits are the
+\ buttons, 0 when pressed. Without news the mouse does not answer.
+: adb-7bit ( byte -- n )  h# 7f and dup h# 40 and if h# 80 - then ;
+
+: adb-mouse-poll ( -- dx dy buttons true | false )
+  adb-mouse-addr 0= if false exit then
+  adb-mouse-addr 0 adb-rx-buf adb-reg-get 2 < if false exit then
+  adb-rx-buf 1+ c@ adb-7bit
+  adb-rx-buf c@ adb-7bit
+  adb-rx-buf c@ h# 80 and if 0 else 1 then
+  adb-rx-buf 1+ c@ h# 80 and if 0 else 2 then or
+  true
+;
+
+\ Device Support Extensions recommended practice, 4.2
+: (adb-mouse-get-event) ( ms -- dx dy buttons true | false )
+  ?dup 0= if
+    begin adb-mouse-poll until true exit
+  then
+  get-msecs +                          ( end )
+  begin
+    adb-mouse-poll if 3 roll drop true exit then
+    dup get-msecs - 0>
+  while
+    1 ms
+  repeat
+  drop false
+;
+
 \ -------------------------------------------------------------------------
 \ Shared ADB bus unit helpers
 \ -------------------------------------------------------------------------
@@ -646,6 +675,7 @@ create adb-keymap
   ['] (adb-kbd-keymap)  " (adb-kbd-keymap)"  install-user-word
   ['] (adb-mouse-open)  " (adb-mouse-open)"  install-user-word
   ['] (adb-mouse-close) " (adb-mouse-close)" install-user-word
+  ['] (adb-mouse-get-event) " (adb-mouse-get-event)" install-user-word
 ;
 
 : adb-install-bus-methods ( -- )
@@ -711,9 +741,18 @@ create adb-keymap
   " external" evaluate
   " : open (adb-mouse-open) ;" evaluate
   " : close (adb-mouse-close) ;" evaluate
+  " : get-event (adb-mouse-get-event) ;" evaluate
   finish-device
 
   " mouse" " adb-mouse" append-child-alias
+  \ A USB mouse sets this alias, too, and takes precedence
+  " /aliases" do-find-dev if
+    " mouse" rot get-package-property if
+      " mouse" " mouse" append-child-alias
+    else
+      2drop
+    then
+  then
 ;
 
 : adb-has-children? ( -- flag )
