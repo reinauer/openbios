@@ -321,6 +321,13 @@ create dev-sizes    d# 7 cells allot
   2swap prop-contains?
 ;
 
+: cur-has-compat? ( str len -- flag )
+  " compatible" cur-phandle get-package-property if
+    2drop false exit
+  then
+  2swap prop-contains?
+;
+
 : root-int? ( str len -- val )
   " /" do-find-dev if
     ph-int? 0= if 1 then
@@ -2473,6 +2480,8 @@ defer scan-pci-bus-vec
 : set-host-bridge-reg ( -- )
   pci-plat plat-sabre = if exit then
   pci-cfg-len 0= if exit then
+  \ The board code has set it
+  pci-plat plat-gpex = " reg" has-prop? and if exit then
   " #address-cells" root-int?
   pci-cfg-base swap encode-host-cell
   " #size-cells" root-int?
@@ -2899,6 +2908,10 @@ defer scan-pci-bus-vec
   " qemu,riscv-server-ref" root-has-compat? if
     plat-gpex to pci-plat exit
   then
+  \ The board code found the bridge in a device tree
+  " pci-host-ecam-generic" cur-has-compat? if
+    plat-gpex to pci-plat exit
+  then
   fw-cfg-i16-xt ?dup if
     fw-cfg-machine-id swap execute
     case
@@ -2945,6 +2958,38 @@ defer scan-pci-bus-vec
     1+
   repeat
   drop
+;
+
+\ Read "reg" and "ranges" if the board code has set them. Memory BARs go to
+\ the window below 4 GiB.
+: decode-u64 ( prop len -- prop' len' u64 )
+  decode-int >r decode-int r> mk64
+;
+
+: use-bridge-props ( -- )
+  " reg" cur-phandle get-package-property 0= if
+    decode-u64 dup to pci-cfg-addr to pci-cfg-base
+    decode-u64 to pci-cfg-len
+    2drop
+  then
+  " ranges" cur-phandle get-package-property if exit then
+  begin dup d# 28 >= while
+    decode-int d# 24 rshift 3 and >r
+    decode-int drop decode-int >r
+    decode-u64 >r decode-u64           ( prop len size  R: space child parent )
+    r> r> r> case                      ( prop len size parent child )
+      pci-space-io of
+        drop to pci-io-base to pci-io-limit
+      endof
+      pci-space-mem32 of
+        dup to pci-mem-cursor
+        - to pci-host-mem-off
+        pci-mem-cursor + to pci-mem-limit
+      endof
+      drop 2drop                       ( prop len size )
+    endcase
+  repeat
+  2drop
 ;
 
 : configure-pci-platform-params ( -- )
@@ -3039,6 +3084,7 @@ defer scan-pci-bus-vec
       h# 00010000             to pci-io-limit
       h# 20 pci-irq-map ! h# 21 pci-irq-map 1 cells + !
       h# 22 pci-irq-map 2 cells + ! h# 23 pci-irq-map 3 cells + !
+      use-bridge-props
     endof
     \ plat-x86 (i440FX)
     cfg-mode-pio to pci-cfg-mode
@@ -3075,7 +3121,7 @@ defer scan-pci-bus-vec
     0 scan-sabre-pci-bus
   else
     pci-plat plat-gpex = if
-      set-host-ranges-gpex
+      " ranges" has-prop? 0= if set-host-ranges-gpex then
     else
       set-host-ranges-ppc
     then

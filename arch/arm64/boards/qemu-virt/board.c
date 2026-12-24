@@ -109,8 +109,20 @@ void board_reset_all(void)
 		__asm__ __volatile__("wfe");
 }
 
+/* ( virt devaddr size -- ) Order memory and device accesses */
+static void dma_sync(void)
+{
+	POP();
+	POP();
+	POP();
+	__asm__ __volatile__("dsb sy" ::: "memory");
+}
+
 void board_init(struct sys_info *info)
 {
+	PUSH_xt(bind_noname_func(dma_sync));
+	feval("to (dma-sync)");
+
 #ifdef CONFIG_COREBOOT
 	coreboot_dt_init(info);
 #else

@@ -18,6 +18,13 @@ include config.fs
   : open true ;
   : close ;
 
+  \ Devices see the same addresses as the CPU, and its caches
+  : dma-alloc   ( size -- virt ) alloc-mem ;
+  : dma-free    ( virt size -- ) free-mem ;
+  : dma-map-in  ( virt size cacheable? -- devaddr ) 2drop ;
+  : dma-map-out ( virt devaddr size -- ) (dma-sync) ;
+  : dma-sync    ( virt devaddr size -- ) (dma-sync) ;
+
 new-device
   " memory" device-name
   " memory" device-type

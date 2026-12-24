@@ -15,6 +15,39 @@ include config.fs
   ."   Type 'help' for detailed information" cr
 ; DIAG-initializer
 
+[IFDEF] CONFIG_DRIVER_PCI
+\ Get a property of the bridge from the device tree of QEMU. lib/startup.c
+\ adds fdt-prop when the firmware starts.
+: virt-pci-fdt-prop ( name-str name-len -- addr len true | false )
+  " pci-host-ecam-generic" 2swap " fdt-prop" evaluate
+;
+
+: virt-pci-prop ( name-str name-len -- )
+  2dup 2>r virt-pci-fdt-prop if
+    2r> property
+  else
+    2r> 2drop
+  then
+;
+
+: virt-probe-pci ( -- )
+  " reg" virt-pci-fdt-prop 0= if exit then 2drop
+  " /" find-device
+  " /" open-dev to my-self
+  new-device
+    " pci" device-name
+    " pci" device-type
+    " compatible" virt-pci-prop
+    " reg" virt-pci-prop
+    " ranges" virt-pci-prop
+    " pci" eval-fcode-module
+  finish-device
+  0 to my-self
+  " /aliases" find-device
+  " /pci" encode-string " pci" property
+;
+[THEN]
+
 : qemu-virt-probe-devices ( -- )
   \ coreboot may already have added /serial
   " /serial" find-dev if drop else virt-make-serial then
@@ -53,6 +86,10 @@ include config.fs
 
   set-memory-reg
   init-load-base
+
+[IFDEF] CONFIG_DRIVER_PCI
+  virt-probe-pci
+[THEN]
 
   device-end
 ;
