@@ -5,6 +5,10 @@
 \ PIO (ioc@/ioc!) and MMIO (rb@/rb!), configurable io-base/reg-shift,
 \ Scancode Set 1 and Set 2 translation, and 8042 controller/child methods.
 \
+\ Run this in the node of the keyboard. It creates a second node next to it
+\ for the mouse, and leaves that open for finish-device. Both devices share
+\ one data register. Whoever reads it keeps the bytes for the other one.
+\
 \ Copyright (C) 2026 Stefan Reinauer
 \
 \ Based on earlier OpenBIOS C driver:
@@ -44,6 +48,9 @@ headerless
 " ioc@" (find-xt) value ioc@-xt
 " ioc!" (find-xt) value ioc!-xt
 " active-package" (find-xt) value active-pkg-xt
+" find-dev"         (find-xt) value find-dev-xt
+" get-package-path" (find-xt) value get-pkg-path-xt
+" (property)"       (find-xt) value (property)-xt
 
 : do-ioc@ ( port -- val )
   ioc@-xt ?dup if execute else drop 0 then
@@ -54,12 +61,17 @@ headerless
 ;
 
 \ -------------------------------------------------------------------------
+\ Where the controller is. The keyboard and the mouse share it.
+\ -------------------------------------------------------------------------
+
+def-kbd-iobase value kbd-base
+false value kbd-mmio?
+0 value kbd-shift
+
+\ -------------------------------------------------------------------------
 \ Per-instance keyboard state
 \ -------------------------------------------------------------------------
 
-def-kbd-iobase instance value kbd-base
-false instance value kbd-mmio?
-0 instance value kbd-shift
 1 instance value kbd-scancode-set      \ 1 = translated Set 1, 2 = raw Set 2
 false instance value key-ext?
 false instance value key-break?
@@ -222,6 +234,41 @@ create kbd-set2>set1
 ;
 
 \ -------------------------------------------------------------------------
+\ Bytes that came from the keyboard and from the mouse
+\ -------------------------------------------------------------------------
+
+\ A ring has the index to read, the index to write, and the data
+d# 64 constant /ring
+create key-ring  2 cells /ring + allot
+create aux-ring  2 cells /ring + allot
+
+: ring-reset ( ring -- )  2 cells 0 fill ;
+: ring-empty? ( ring -- flag )  dup @ swap cell+ @ = ;
+: ring-next ( index -- index' )  1+ /ring 1- and ;
+
+: ring-put ( byte ring -- )
+  dup cell+ @ ring-next over @ = if 2drop exit then
+  tuck dup cell+ @ + 2 cells + c!      ( ring )
+  cell+ dup @ ring-next swap !
+;
+
+: ring-get ( ring -- byte )
+  dup dup @ + 2 cells + c@ swap        ( byte ring )
+  dup @ ring-next swap !
+;
+
+key-ring ring-reset
+aux-ring ring-reset
+
+\ Take what the controller has
+: kbd-pump ( -- )
+  /ring 0 do
+    kbd-stat@ dup h# ff = over kbd-stat-obf and 0= or if drop leave then
+    kbd-data@ swap kbd-stat-aux and if aux-ring else key-ring then ring-put
+  loop
+;
+
+\ -------------------------------------------------------------------------
 \ Scancode Set 1 / Set 2 decoding
 \ -------------------------------------------------------------------------
 
@@ -299,14 +346,8 @@ create kbd-set2>set1
 ;
 
 : kbd-poll-one ( -- )
-  kbd-stat@ dup kbd-stat-obf and 0= if
-    drop exit
-  then
-  kbd-stat-aux and if
-    \ Discard mouse packet byte when polling keyboard
-    kbd-data@ drop exit
-  then
-  kbd-data@
+  key-ring ring-empty? if exit then
+  key-ring ring-get
   kbd-xlate-scancode dup 0= if drop exit then
 
   key-ext? if
@@ -355,7 +396,7 @@ create kbd-set2>set1
 
 : kbd-dataready? ( -- flag )
   kbd-fifo-cnt 0> if true exit then
-  begin kbd-stat@ kbd-stat-obf and 0<> while
+  begin kbd-pump key-ring ring-empty? 0= while
     kbd-poll-one
     kbd-fifo-cnt 0> if true exit then
   repeat
@@ -548,5 +589,138 @@ headerless
 ;
 
 pc-kbd-init
+
+\ -------------------------------------------------------------------------
+\ Mouse
+\ -------------------------------------------------------------------------
+
+\ The tokenizer would not accept this directly, because the new-device of
+\ the keyboard is not in this file
+" finish-device new-device" evaluate
+
+h# a8 constant ctrl-aux-enable
+h# d4 constant ctrl-aux-write          \ the next byte goes to the mouse
+h# f4 constant aux-cmd-enable          \ start to send movements
+h# f5 constant aux-cmd-disable
+h# ff constant aux-cmd-reset
+h# fa constant aux-ack
+h# aa constant aux-test-ok
+
+: aux-write ( byte -- )
+  kbd-wait-ibf
+  ctrl-aux-write kbd-stat!
+  kbd-wait-ibf
+  kbd-data!
+  kbd-wait-ibf
+;
+
+: aux-byte ( ms -- byte true | false )
+  get-msecs +                          ( end )
+  begin
+    kbd-pump
+    aux-ring ring-empty? 0= if drop aux-ring ring-get true exit then
+    dup get-msecs - 0>
+  while
+    1 ms
+  repeat
+  drop false
+;
+
+\ Movements can be in front of the answer
+: aux-cmd ( byte -- ok? )
+  aux-write
+  d# 16 0 do
+    d# 50 aux-byte 0= if false unloop exit then
+    aux-ack = if true unloop exit then
+  loop
+  false
+;
+
+\ The first byte of a packet has the buttons, the signs, and a bit that is
+\ always set. The mouse counts dy upwards.
+create aux-packet  4 allot
+0 value aux-count
+
+: packet> ( -- dx dy buttons )
+  aux-packet 1+ c@ aux-packet c@ h# 10 and if h# 100 - then
+  aux-packet 2+ c@ aux-packet c@ h# 20 and if h# 100 - then negate
+  aux-packet c@ 7 and
+;
+
+: aux-poll ( -- dx dy buttons true | false )
+  begin
+    kbd-pump
+    aux-ring ring-empty? 0=
+  while
+    aux-ring ring-get                  ( byte )
+    aux-count 0= over 8 and 0= and if
+      drop                             \ not the start of a packet
+    else
+      aux-packet aux-count + c!
+      aux-count 1+ dup to aux-count
+      3 = if 0 to aux-count packet> true exit then
+    then
+  repeat
+  false
+;
+
+external
+
+: open ( -- flag )
+  aux-ring ring-reset
+  0 to aux-count
+  kbd-stat@ h# ff = if false exit then
+  kbd-wait-ibf
+  ctrl-aux-enable kbd-stat!
+  \ The reset ends modes with longer packets. It takes most mice less than
+  \ half a second, and 0 follows, the ID of a mouse.
+  aux-cmd-reset aux-cmd 0= if false exit then
+  d# 1000 aux-byte 0= if false exit then
+  aux-test-ok <> if false exit then
+  d# 50 aux-byte if drop then
+  aux-cmd-enable aux-cmd
+;
+
+: close ( -- )
+  aux-cmd-disable aux-cmd drop
+  aux-ring ring-reset
+;
+
+\ Device Support Extensions recommended practice, 4.2
+: get-event ( ms -- dx dy buttons true | false )
+  ?dup 0= if
+    begin aux-poll until true exit
+  then
+  get-msecs +                          ( end )
+  begin
+    aux-poll if 3 roll drop true exit then
+    dup get-msecs - 0>
+  while
+    1 ms
+  repeat
+  drop false
+;
+
+headerless
+
+\ A USB mouse sets the alias, too, and takes precedence
+0 value aliases-ph
+
+: aux-set-alias ( -- )
+  active-pkg-xt 0= get-pkg-path-xt 0= or if exit then
+  find-dev-xt 0= (property)-xt 0= or if exit then
+  " /aliases" find-dev-xt execute 0= if exit then
+  to aliases-ph
+  " mouse" aliases-ph get-package-property 0= if 2drop exit then
+  active-pkg-xt execute get-pkg-path-xt execute
+  encode-string " mouse" aliases-ph (property)-xt execute
+;
+
+" mouse" device-name
+" mouse" device-type
+1 encode-int " reg" property
+3 encode-int " #buttons" property
+" pnpPNP,f03" encode-string " compatible" property
+aux-set-alias
 
 end0
