@@ -1502,6 +1502,15 @@ headerless
   scan-ports
 ;
 
+\ "address" has a second cell if it is above 4 GiB
+: registers ( -- addr | 0 )
+  " address" cur-phandle ?dup 0= if 2drop 0 exit then
+  get-package-property if 0 exit then
+  dup 8 < if decode-int nip nip exit then
+  decode-int -rot decode-int nip nip   ( hi lo )
+  swap d# 32 lshift or
+;
+
 : usbxhci-init ( -- )
   active-pkg-xt ?dup if execute else 0 then
   dup 0= if drop my-self ?dup if ihandle>phandle else 0 then then
@@ -1519,7 +1528,7 @@ headerless
     cur-phandle ?dup if swap execute else drop then
   then
 
-  " address" prop-int? if to x-cap then
+  registers to x-cap
   xhci-hw-init
 ;
 

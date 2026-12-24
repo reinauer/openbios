@@ -2976,8 +2976,8 @@ create gem-mac 6 allot
         dp-bdf pci-reg-command + cfg-w@ pci-cmd-mem or pci-cmd-bus-master or
         dp-bdf pci-reg-command + cfg-w!
         pci-reg-bar0 pci-bar>pci-addr if
-          map-bar32 ?dup if
-            encode-int " address" property
+          pci-phys>virt ?dup if
+            encode-address " address" property
           then
         then
         " usbxhci" run-fcode-module drop
