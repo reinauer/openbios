@@ -624,11 +624,22 @@ variable fc-tmp-depth
   ;
 
 
+\ Outside of definitions a forward branch moves the FCode stream. Offsets
+\ count from the first byte of the offset, which has already been read.
+
+: fc-skip ( offset -- )
+  ?fcode-offset16 if 2 else 1 then -
+  fcode-spread * fcode-stream + to fcode-stream
+  ;
+
+
 \ bbranch ( -- )
 \   Unconditional branch FCode. Followed by FCode-offset.
 
 : bbranch
-  fcode-offset 0< if
+  fcode-offset
+  state @ 0= over 0> and if fc-skip exit then
+  0< if
     fc-cf-top 3 = if
       fc-cf-pop drop
       fc-cf-pop drop
@@ -652,7 +663,11 @@ variable fc-tmp-depth
 \   Conditional branch FCode. Followed by FCode-offset.
 
 : b?branch
-  fcode-offset dup 0< if
+  fcode-offset
+  state @ 0= over 0> and if
+    swap if drop else fc-skip then exit
+  then
+  dup 0< if
     drop
     fc-cf-pop drop
     postpone until
