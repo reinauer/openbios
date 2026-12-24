@@ -574,13 +574,15 @@ s" true"     s" scroll-lock"          bool-config
 
 [IFDEF] CONFIG_PPC
 \ ---- PPC ----
+\ Mac OS X reads and writes the addresses as well, and takes a number
+\ without 0x for decimal
 s" false"    s" little-endian?"       bool-config
 s" false"    s" real-mode?"           bool-config
-s" -1"       s" real-base"            hex-config
-s" -1"       s" real-size"            hex-config
-s" 4000000"  s" load-base"            hex-config
-s" -1"       s" virt-base"            hex-config
-s" -1"       s" virt-size"            hex-config
+s" -1"       s" real-base"            int-config
+s" -1"       s" real-size"            int-config
+s" 0x4000000" s" load-base"           int-config
+s" -1"       s" virt-base"            int-config
+s" -1"       s" virt-size"            int-config
 s" true"     s" vga-ndrv?"            bool-config
 [THEN]
 
