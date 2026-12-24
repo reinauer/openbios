@@ -9,11 +9,17 @@ include auto.conf.mak
 ODIR := .
 HOSTCC := gcc
 
+# $(call cc-option,compiler,flag): flag if the compiler accepts it, else empty.
+# Lets GCC-only warnings coexist with clang (e.g. Apple's "gcc" on macOS).
+cc-option = $(shell $(1) -Werror $(2) -c -x c /dev/null -o /dev/null >/dev/null 2>&1 && echo $(2))
+GCC_ONLY_WARNINGS := -Wbuiltin-declaration-mismatch -Wno-maybe-uninitialized
+
 HOSTCFLAGS += -O2 -g -DFCOMPILER -DBOOTSTRAP $(CROSSCFLAGS)
 HOSTCFLAGS += -Wall -Wredundant-decls -Wshadow -Wpointer-arith
 HOSTCFLAGS += -Wstrict-prototypes -Wmissing-declarations -Wundef -Wendif-labels
 HOSTCFLAGS += -Wstrict-aliasing -Wwrite-strings -Wmissing-prototypes -Wnested-externs
-HOSTCFLAGS += -Wbuiltin-declaration-mismatch -Wimplicit-fallthrough -Woverride-init -Wno-maybe-uninitialized
+HOSTCFLAGS += -Wimplicit-fallthrough -Woverride-init
+HOSTCFLAGS += $(foreach f,$(GCC_ONLY_WARNINGS),$(call cc-option,$(HOSTCC),$(f)))
 HOSTCFLAGS += -W
 HOSTCFLAGS += -MMD -MP -MT $@ -MF '$(@:.o=.d)'
 HOSTINCLUDES := -I$(SRCDIR)/include -I$(SRCDIR)/kernel -I$(SRCDIR)/kernel/include -iquote $(ODIR)/target/include
@@ -30,7 +36,8 @@ CFLAGS += -Os -g -DNATIVE_BITWIDTH_EQUALS_HOST_BITWIDTH -USWAP_ENDIANNESS
 CFLAGS += -Wall -Wredundant-decls -Wshadow -Wpointer-arith
 CFLAGS += -Wstrict-prototypes -Wmissing-declarations -Wundef -Wendif-labels
 CFLAGS += -Wstrict-aliasing -Wwrite-strings -Wmissing-prototypes -Wnested-externs
-CFLAGS += -Wbuiltin-declaration-mismatch -Wimplicit-fallthrough -Woverride-init -Wno-maybe-uninitialized
+CFLAGS += -Wimplicit-fallthrough -Woverride-init
+CFLAGS += $(foreach f,$(GCC_ONLY_WARNINGS),$(call cc-option,$(CC),$(f)))
 CFLAGS += -Werror
 CFLAGS += -MMD -MP -MT $@ -MF '$(@:.o=.d)'
 INCLUDES := -I$(SRCDIR)/include -I$(SRCDIR)/kernel -I$(ODIR)/target/include
