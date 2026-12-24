@@ -111,6 +111,71 @@ int efi_write_disk(unsigned long disk, uint64_t block, uint64_t count,
 	return transfer("write-blocks", disk, block, count, buf);
 }
 
+static uint32_t display_int(phandle_t ph, const char *name)
+{
+	int ok;
+	uint32_t val = get_int_property(ph, name, &ok);
+
+	return ok ? val : 0;
+}
+
+static void read_display(struct efi_display_info *info)
+{
+	phandle_t ph = info->device;
+
+	info->framebuffer = display_int(ph, "phys-address");
+	if (!info->framebuffer)
+		info->framebuffer = display_int(ph, "address");
+	info->width = display_int(ph, "width");
+	info->height = display_int(ph, "height");
+	info->depth = display_int(ph, "depth");
+	info->stride = display_int(ph, "linebytes");
+	/* Only a coreboot framebuffer can have another order than BGR */
+	info->red_first = get_property(ph, "fb-red-mask-pos", NULL) &&
+			  !display_int(ph, "fb-red-mask-pos");
+}
+
+int efi_open_display(struct efi_display_info *info)
+{
+	phandle_t ph = find_dev("screen");
+
+	if (!ph)
+		ph = dt_iterate_type(0, "display");
+	if (!ph)
+		return 0;
+	PUSH_ph(ph);
+	if (eword("get-package-path", 1) || eword("open-dev", 2))
+		return 0;
+	info->display = POP_ih();
+	if (!info->display)
+		return 0;
+	info->pci_address = display_int(ph, "vendor-id") ? display_int(ph, "reg") : 0;
+	info->device = ph;
+	read_display(info);
+	return info->framebuffer != 0;
+}
+
+int efi_display_mode_ok(struct efi_display_info *info, uint32_t width,
+			uint32_t height)
+{
+	PUSH(width);
+	PUSH(height);
+	PUSH(32);
+	return !call_method("mode-ok?", info->display, 3) && POP();
+}
+
+int efi_set_display_mode(struct efi_display_info *info, uint32_t width,
+			 uint32_t height)
+{
+	PUSH(width);
+	PUSH(height);
+	PUSH(32);
+	if (call_method("set-mode", info->display, 3) || !POP())
+		return -1;
+	read_display(info);
+	return 0;
+}
+
 unsigned long efi_open_fat(unsigned long disk, uint64_t offset, const char *path)
 {
 	char number[17];
@@ -190,6 +255,7 @@ static int init_once(void)
 	done = 1;
 	efi_boottime_init();
 	efi_console_init();
+	efi_graphics_init();
 	efi_disk_init();
 	return 1;
 }

@@ -332,6 +332,38 @@ typedef struct {
 	efi_status_t (EFIAPI *unload)(efi_handle_t);
 } efi_loaded_image_t;
 
+/* Graphics */
+enum { EFI_PIXEL_RGBX, EFI_PIXEL_BGRX, EFI_PIXEL_BITMASK, EFI_PIXEL_BLT_ONLY };
+enum { EFI_BLT_FILL, EFI_BLT_FROM_VIDEO, EFI_BLT_TO_VIDEO, EFI_BLT_MOVE, EFI_BLT_MAX };
+
+typedef struct {
+	uint32_t version;
+	uint32_t horizontal, vertical;
+	uint32_t pixel_format;
+	uint32_t red_mask, green_mask, blue_mask, reserved_mask;
+	uint32_t pixels_per_line;
+} efi_graphics_info_t;
+
+typedef struct {
+	uint32_t max_mode;
+	uint32_t mode;
+	efi_graphics_info_t *info;
+	efi_uintn_t info_size;
+	uint64_t framebuffer;
+	efi_uintn_t framebuffer_size;
+} efi_graphics_mode_t;
+
+typedef struct efi_graphics {
+	efi_status_t (EFIAPI *query_mode)(struct efi_graphics *, uint32_t,
+					  efi_uintn_t *, efi_graphics_info_t **);
+	efi_status_t (EFIAPI *set_mode)(struct efi_graphics *, uint32_t);
+	efi_status_t (EFIAPI *blt)(struct efi_graphics *, uint32_t *, uint32_t,
+				   efi_uintn_t, efi_uintn_t, efi_uintn_t,
+				   efi_uintn_t, efi_uintn_t, efi_uintn_t,
+				   efi_uintn_t);
+	efi_graphics_mode_t *mode;
+} efi_graphics_t;
+
 /* Block devices */
 typedef struct {
 	uint32_t media_id;
@@ -524,6 +556,9 @@ efi_status_t efi_read_file(efi_handle_t volume, const efi_char16_t *path,
 /* console.c */
 void efi_console_init(void);
 
+/* graphics.c */
+void efi_graphics_init(void);
+
 /* bridge.c, the only file that calls Forth */
 void efi_putchar(int c);
 int efi_getchar(void);			/* -1 if there is none */
@@ -543,6 +578,23 @@ int efi_open_next_disk(struct efi_disk_info *info);
 int efi_read_disk(unsigned long disk, uint64_t block, uint64_t count, void *buf);
 int efi_write_disk(unsigned long disk, uint64_t block, uint64_t count,
 		   const void *buf);
+
+struct efi_display_info {
+	unsigned long device;		/* phandle */
+	unsigned long display;		/* ihandle */
+	uint32_t pci_address;		/* configuration address, or 0 */
+	uint64_t framebuffer;
+	uint32_t width, height, depth, stride;
+	int red_first;			/* red is the lowest byte */
+};
+
+/* Open the display and read its current mode. Returns 0 if there is none. */
+int efi_open_display(struct efi_display_info *info);
+int efi_display_mode_ok(struct efi_display_info *info, uint32_t width,
+			uint32_t height);
+/* Change to a mode with 32 bits per pixel. Returns nonzero on failure. */
+int efi_set_display_mode(struct efi_display_info *info, uint32_t width,
+			 uint32_t height);
 
 struct efi_dirent {
 	char name[0x104 + 1];
