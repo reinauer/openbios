@@ -88,6 +88,12 @@ variable locals-dict-buf
 : null-align ( -- )
   here dup align here swap - 0 fill ;
 
+\ The W, of the VTForth kernel always puts the low byte first. IEEE 1275
+\ wants the byte order of w! here.
+: w, ( w -- )
+  here 1 and allot
+  here 2 allot w! ;
+
 : l, ( quad -- )
   here 3 and ?dup if 4 swap - allot then
   here 4 allot l! ;
