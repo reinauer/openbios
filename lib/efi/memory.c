@@ -14,8 +14,11 @@
 #include "libopenbios/sys_info.h"
 #include "efi.h"
 
-/* Only this much is mapped, so nothing is allocated above it */
-#define ALLOC_LIMIT	(1ULL << 32)
+/* Memory below this is preferred, some devices cannot reach more */
+#define LOW_LIMIT	(1ULL << 32)
+
+/* Nothing is allocated above the memory that is mapped */
+static uint64_t mapped_limit;
 
 #define MAX_REGIONS	512
 
@@ -110,6 +113,17 @@ static uint32_t region_type(enum memrange_type type)
 	}
 }
 
+/* A cleared page for page tables, or NULL */
+static void *alloc_table(void)
+{
+	uint64_t page;
+
+	if (efi_allocate_pages(EFI_ALLOCATE_ANY_PAGES, EFI_BOOT_SERVICES_DATA, 1,
+			       &page) != EFI_SUCCESS)
+		return NULL;
+	return memset((void *)page, 0, EFI_PAGE_SIZE);
+}
+
 /* The memory map has byte granularity. A page that is shared by several
  * ranges gets the type of the least usable one, which has the highest
  * number. */
@@ -117,16 +131,16 @@ void efi_memory_init(void)
 {
 	const struct memrange *r = sys_info.memrange;
 	int n = sys_info.n_memranges;
+	uint64_t end;
 	int i;
 
 	n_regions = 0;
 	for (i = 0; i < n; i++) {
 		uint64_t start = r[i].base >> EFI_PAGE_SHIFT;
-		uint64_t end = (r[i].base + r[i].size - 1) >> EFI_PAGE_SHIFT;
 		uint32_t type = region_type(r[i].type);
 		struct region *last;
 
-		end++;
+		end = ((r[i].base + r[i].size - 1) >> EFI_PAGE_SHIFT) + 1;
 		if (r[i].type == MEMRANGE_RAM) {
 			/* Pages that are RAM only in part are not usable */
 			start = (r[i].base + EFI_PAGE_SIZE - 1) >> EFI_PAGE_SHIFT;
@@ -151,6 +165,13 @@ void efi_memory_init(void)
 			insert_region(n_regions, start, end, type);
 	}
 	map_key++;
+
+	mapped_limit = LOW_LIMIT;
+	for (end = 0, i = 0; i < (int)n_regions; i++)
+		if (regions[i].type == EFI_CONVENTIONAL_MEMORY)
+			end = regions[i].end << EFI_PAGE_SHIFT;
+	if (end > LOW_LIMIT)
+		mapped_limit = arch_efi_map_memory(end, alloc_table);
 }
 
 efi_uintn_t efi_memory_map_key(void)
@@ -167,10 +188,33 @@ efi_status_t efi_reserve(uint64_t base, uint64_t size, uint32_t type)
 				  EFI_PAGES(base + size - memory), &memory);
 }
 
+/* Allocate between two page numbers, from the top down */
+static efi_status_t allocate_below(uint64_t bottom, uint64_t limit, uint32_t type,
+				   efi_uintn_t pages, uint64_t *memory)
+{
+	efi_status_t status;
+	int i;
+
+	for (i = n_regions - 1; i >= 0; i--) {
+		uint64_t first = regions[i].start > bottom ? regions[i].start : bottom;
+		uint64_t end = regions[i].end < limit ? regions[i].end : limit;
+
+		if (regions[i].type != EFI_CONVENTIONAL_MEMORY ||
+		    end < first + pages)
+			continue;
+		status = set_type(i, end - pages, end, type);
+		if (status == EFI_SUCCESS)
+			*memory = (end - pages) << EFI_PAGE_SHIFT;
+		return status;
+	}
+	return EFI_OUT_OF_RESOURCES;
+}
+
 efi_status_t EFIAPI efi_allocate_pages(uint32_t how, uint32_t type,
 				       efi_uintn_t pages, uint64_t *memory)
 {
-	uint64_t limit = ALLOC_LIMIT >> EFI_PAGE_SHIFT;
+	uint64_t limit = mapped_limit >> EFI_PAGE_SHIFT;
+	uint64_t low = LOW_LIMIT >> EFI_PAGE_SHIFT;
 	uint64_t start;
 	efi_status_t status;
 	int i;
@@ -200,21 +244,11 @@ efi_status_t EFIAPI efi_allocate_pages(uint32_t how, uint32_t type,
 	    (*memory >> EFI_PAGE_SHIFT) < limit)
 		limit = (*memory + 1) >> EFI_PAGE_SHIFT;
 
-	/* From the top down. Page 0 stays free, it would look like NULL. */
-	for (i = n_regions - 1; i >= 0; i--) {
-		uint64_t first = regions[i].start ? regions[i].start : 1;
-		uint64_t end = regions[i].end < limit ? regions[i].end : limit;
-
-		if (regions[i].type != EFI_CONVENTIONAL_MEMORY ||
-		    end < first + pages)
-			continue;
-		start = end - pages;
-		status = set_type(i, start, end, type);
-		if (status == EFI_SUCCESS)
-			*memory = start << EFI_PAGE_SHIFT;
-		return status;
-	}
-	return EFI_OUT_OF_RESOURCES;
+	/* Page 0 stays free, it would look like NULL */
+	status = allocate_below(1, limit < low ? limit : low, type, pages, memory);
+	if (status != EFI_SUCCESS && limit > low)
+		status = allocate_below(low, limit, type, pages, memory);
+	return status;
 }
 
 efi_status_t EFIAPI efi_free_pages(uint64_t memory, efi_uintn_t pages)
@@ -223,7 +257,7 @@ efi_status_t EFIAPI efi_free_pages(uint64_t memory, efi_uintn_t pages)
 	int i;
 
 	if ((memory & (EFI_PAGE_SIZE - 1)) || !pages ||
-	    pages > (ALLOC_LIMIT >> EFI_PAGE_SHIFT))
+	    pages > (mapped_limit >> EFI_PAGE_SHIFT))
 		return EFI_INVALID_PARAMETER;
 	i = find_region(start, start + pages);
 	if (i < 0 || regions[i].type == EFI_CONVENTIONAL_MEMORY)

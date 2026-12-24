@@ -30,4 +30,8 @@ struct efi_platform {
 
 void arch_efi_platform(struct efi_platform *p);
 
+/* Map the memory from 4 GiB up to end one to one. alloc_page returns cleared
+ * pages for page tables. Returns the end of the memory that is mapped. */
+uint64_t arch_efi_map_memory(uint64_t end, void *(*alloc_page)(void));
+
 #endif /* _H_LIBOPENBIOS_EFI */
