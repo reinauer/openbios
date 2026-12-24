@@ -86,9 +86,9 @@ endef
 define add-fcode
 FCODE_FILES += $(ODIR)/$(2)
 FCODE_MODULE_FILES += $(ODIR)/$(2)
-FCODE_MODULE_SPECS += $(3)=$(ODIR)/$(2)
+FCODE_MODULE_SPECS += $(foreach name,$(3),$(name)=$(ODIR)/$(2))
 $(ODIR)/$(2): $(SRCDIR)/$(1)
-	$$(call quiet-command,mkdir -p $$(dir $$@) && $$(TOKE) -o $$@ $$<,"  TOKE  $$(TARGET_DIR)$$@")
+	$$(call quiet-command,mkdir -p $$(dir $$@) && $$(TOKE) -I $$(dir $$<) -o $$@ $$(notdir $$<),"  TOKE  $$(TARGET_DIR)$$@")
 endef
 
 define add-romasset
@@ -205,7 +205,7 @@ include $(SRCDIR)/arch/Makefile.mk
 # Core Forth dictionaries are packed per-target via add-dict with $(VTF_KERNEL_IMG)
 
 # Generated FCode/asset module table
-$(ODIR)/target/include/fcode-modules.h: $(FCODE_MODULE_FILES) $(SRCDIR)/config/scripts/gen-fcode-modules
+$(ODIR)/target/include/fcode-modules.h: $(FCODE_MODULE_FILES) $(SRCDIR)/config/scripts/gen-fcode-modules $(SRCDIR)/drivers/Makefile.mk $(SRCDIR)/packages/Makefile.mk
 	$(call quiet-command,sh $(SRCDIR)/config/scripts/gen-fcode-modules $@ $(FCODE_MODULE_SPECS),"  GEN   $(TARGET_DIR)$@")
 
 $(ODIR)/target/lib/fcode_modules.o: $(ODIR)/target/include/fcode-modules.h
