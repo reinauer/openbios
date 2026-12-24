@@ -4,13 +4,15 @@ ifeq ($(CONFIG_BOARD_RISCV_SERVER_REF),y)
 BOARD_DIR := arch/riscv64/boards/riscv-server-ref
 else
 BOARD_DIR := arch/riscv64/boards/qemu-virt
+BOARD_FS := arch/common/qemu-virt.fs
 endif
 
 FORTH_INCDIRS += $(SRCDIR)/arch/riscv64 $(SRCDIR)/$(BOARD_DIR)
 
 OPENBIOS_RISCV64_DICT_SRCS := \
 	$(BOARD_DIR)/tree.fs \
-	$(BOARD_DIR)/init.fs
+	$(BOARD_DIR)/init.fs \
+	$(BOARD_FS)
 
 $(eval $(call add-dict,openbios-riscv64,openbios,$(OPENBIOS_RISCV64_DICT_SRCS)))
 

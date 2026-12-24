@@ -6,7 +6,8 @@ FORTH_INCDIRS += $(SRCDIR)/arch/arm $(SRCDIR)/$(BOARD_DIR)
 
 OPENBIOS_ARM_DICT_SRCS := \
 	$(BOARD_DIR)/tree.fs \
-	$(BOARD_DIR)/init.fs
+	$(BOARD_DIR)/init.fs \
+	arch/common/qemu-virt.fs
 
 $(eval $(call add-dict,openbios-arm,openbios,$(OPENBIOS_ARM_DICT_SRCS)))
 

@@ -1,4 +1,4 @@
-\ tag: QEMU RISC-V virt device probing and console setup
+\ tag: QEMU RISC-V virt addresses for arch/common/qemu-virt.fs
 \
 \ Copyright (C) 2026 Stefan Reinauer
 \
@@ -10,97 +10,20 @@ include config.fs
 \ Fallback load address; init-load-base computes it from the memory map
 s" 82000000" s" load-base" hex-config
 
-:noname
-  ."   Type 'help' for detailed information" cr
-; DIAG-initializer
+h# 10100000 constant virt-fw-cfg
 
-: qemu-virt-probe-devices ( -- )
+: virt-make-serial ( -- )
 [IFDEF] CONFIG_DRIVER_PC_SERIAL
-  \ Only create default NS16550A node if coreboot did not already add /serial
-  " /serial" find-dev if
-    drop
-  else
-    " /" find-device
-    new-device
-      " serial" device-name
-      " serial" device-type
-      " ns16550a" encode-string " compatible" property
-      1 encode-int " mmio?" property
-      h# 10000000 encode-int " address" property
-      0 encode-int " reg-shift" property
-      d# 3686400 encode-int " clock-frequency" property
-      " pc-serial" eval-fcode-module
-    finish-device
-  then
-  " /aliases" find-device
-  " /serial" encode-string " serial" property
-  " /serial" encode-string " ttya" property
-[THEN]
-
-[IFDEF] CONFIG_DRIVER_FW_CFG
   " /" find-device
   new-device
+    " serial" device-name
+    " serial" device-type
+    " ns16550a" encode-string " compatible" property
     1 encode-int " mmio?" property
-    1 encode-int " sel-be?" property
-    h# 10100008 encode-int " address" property
-    h# 10100000 encode-int " data-address" property
-    8 encode-int " dma-offset" property
-    " fw_cfg" eval-fcode-module
+    h# 10000000 encode-int " address" property
+    0 encode-int " reg-shift" property
+    d# 3686400 encode-int " clock-frequency" property
+    " pc-serial" eval-fcode-module
   finish-device
-
-[IFDEF] CONFIG_DRIVER_RAMFB
-  " fw-cfg-find-file" $find if
-    >r " etc/ramfb" r> execute if
-      2drop
-      " /" find-device
-      new-device
-        " ramfb" eval-fcode-module
-      finish-device
-    then
-  else
-    2drop
-  then
 [THEN]
-[THEN]
-
-  set-memory-reg
-  init-load-base
-
-  device-end
 ;
-
-:noname
-  set-defaults
-; PREPOST-initializer
-
-:noname
-  " memory" " /memory" preopen
-  " /serial" find-dev if
-    drop
-    " /serial" " input-device" $setenv
-    " /serial" " output-device" $setenv
-  then
-  " /ramfb" find-dev if
-    drop
-    " /aliases" find-device
-    " /ramfb" encode-string " screen" property
-    device-end
-    0
-    " fw-cfg-read-i16" $find if
-      >r drop h# 04 r> execute
-    else
-      2drop
-    then
-    0= if
-      " screen" " output-device" $setenv
-    then
-  then
-; SYSTEM-initializer
-
-:noname
-  " /serial" output
-; CONSOLE-OUT-initializer
-
-:noname
-  " /serial" input
-; CONSOLE-IN-initializer
