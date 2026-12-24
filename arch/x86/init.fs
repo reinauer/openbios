@@ -36,6 +36,8 @@ finish-device
 
 device-end
 
+: (8042-encode-unit) ( unit -- str len ) pocket tohexstr ;
+
 \ Probe ISA timer, PCI, serial, IDE, and floppy device-tree nodes in Forth
 : x86-probe-devices ( -- )
 [IFDEF] CONFIG_DRIVER_IDE
@@ -79,6 +81,43 @@ device-end
     finish-device
     " /aliases" find-device
     encode-string " ttya" property
+  then
+[THEN]
+
+[IFDEF] CONFIG_DRIVER_PC_KBD
+  \ Without a keyboard controller, the bus floats
+  h# 64 ioc@ h# ff <> if
+    " /pci/isa" find-dev if
+      active-package!
+    else
+      " /" find-device
+    then
+    new-device
+      " 8042" device-name
+      " 8042" device-type
+      h# 60 encode-int 8 encode-int encode+ " reg" property
+      1 encode-int " #address-cells" property
+      0 encode-int " #size-cells" property
+      is-open
+      ['] parse-hex " decode-unit" is-xt-func
+      ['] (8042-encode-unit) " encode-unit" is-xt-func
+      new-device
+        " keyboard" device-name
+        " keyboard" device-type
+        0 encode-int " reg" property
+        h# 60 encode-int " address" property
+        0 encode-int " mmio?" property
+        active-package >r
+        " pc-kbd" eval-fcode-module    \ goes on to the mouse
+      finish-device
+    finish-device
+    " /aliases" find-device
+    " keyboard" active-package get-package-property if
+      r@ get-package-path encode-string " keyboard" property
+    else
+      2drop
+    then
+    r> drop
   then
 [THEN]
 
