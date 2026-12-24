@@ -11,6 +11,8 @@
 #include "asm/types.h"
 #include "libopenbios/arch.h"
 #include "libopenbios/startup.h"
+#include "libopenbios/sys_info.h"
+#include "arch.h"
 
 static unsigned long long arm64_msecs(void)
 {
@@ -23,19 +25,11 @@ static unsigned long long arm64_msecs(void)
 	return ticks / (freq / 1000);
 }
 
-static void arm64_sync_icache(char *start, char *stop)
-{
-	(void)start;
-	(void)stop;
-	__asm__ __volatile__("dsb sy\n\tic iallu\n\tdsb sy\n\tisb"
-			     ::: "memory");
-}
-
 /* Linux boot protocol: x0 = DTB, x1 to x3 = 0 */
 void arch_start_program(uintptr_t entry)
 {
-	((void (*)(unsigned long, unsigned long, unsigned long,
-		   unsigned long))entry)(boot_arg, 0, 0, 0);
+	arm64_flush_dcache(&sys_info);
+	arm64_start_program(boot_arg, entry);
 }
 
 const struct arch_hooks arch_hooks = {

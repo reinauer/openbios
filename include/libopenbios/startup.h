@@ -23,6 +23,9 @@ int openbios(void);
 
 /* Provided by the architecture */
 void arch_start_program(uintptr_t entry);
+/* Called once the memory map is known. The firmware has written only to its
+ * own memory yet, which ends at used_end. */
+void arch_memory_init(struct sys_info *info, void *used_end);
 
 /* Provided by the board */
 void board_early_console_init(void);

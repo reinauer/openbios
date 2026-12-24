@@ -38,6 +38,10 @@ static void riscv64_sync_icache(char *start, char *stop)
 	__asm__ __volatile__("fence.i" ::: "memory");
 }
 
+void arch_memory_init(struct sys_info *info, void *used_end)
+{
+}
+
 /* Linux boot protocol: a0 = hartid, a1 = DTB */
 void arch_start_program(uintptr_t entry)
 {

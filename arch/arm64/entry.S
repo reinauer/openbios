@@ -24,6 +24,22 @@ _start:
 	add	x1, x1, :lo12:_stack_top
 	mov	sp, x1
 
+	/* Exceptions, and no traps for floating point and vector instructions,
+	 * which the firmware does not use but loaded programs do */
+	adrp	x1, exception_vectors
+	add	x1, x1, :lo12:exception_vectors
+	mrs	x2, CurrentEL
+	cmp	x2, #(2 << 2)
+	b.eq	3f
+	msr	vbar_el1, x1
+	mov	x2, #(3 << 20)
+	msr	cpacr_el1, x2
+	b	4f
+3:	msr	vbar_el2, x1
+	mov	x2, #0x33ff
+	msr	cptr_el2, x2
+4:	isb
+
 	/* Zero .bss */
 	adrp	x1, _bss
 	add	x1, x1, :lo12:_bss

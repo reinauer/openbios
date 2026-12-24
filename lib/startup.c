@@ -131,6 +131,7 @@ int openbios(void)
 	collect_coreboot_info(&sys_info);
 #endif
 	init_memmap(&sys_info);
+	arch_memory_init(&sys_info, (void *)(firmware_end() + FIRMWARE_HEAP_SIZE));
 
 	PC = load_dictionary((const char *)sys_info.dict_start,
 			     (ucell)((uintptr_t)sys_info.dict_end -

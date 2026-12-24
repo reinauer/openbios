@@ -31,6 +31,10 @@ static void arm_sync_icache(char *start, char *stop)
 			     :: "r"(0) : "memory");
 }
 
+void arch_memory_init(struct sys_info *info, void *used_end)
+{
+}
+
 /* Linux boot protocol: r0 = 0, r1 = machine type (none), r2 = DTB */
 void arch_start_program(uintptr_t entry)
 {

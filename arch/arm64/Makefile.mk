@@ -14,6 +14,10 @@ $(eval $(call add-dict,openbios-arm64,openbios,$(OPENBIOS_ARM64_DICT_SRCS)))
 arm64-y := \
 	arch/arm64/entry.o \
 	arch/arm64/arch.o \
+	arch/arm64/exception.o \
+	arch/arm64/vectors.o \
+	arch/arm64/mmu.o \
+	arch/arm64/mmu_switch.o \
 	$(BOARD_DIR)/board.o
 
 ARM64_OBJS := $(addprefix $(ODIR)/target/,$(arm64-y))
