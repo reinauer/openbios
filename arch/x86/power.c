@@ -20,6 +20,7 @@
 #include "libc/string.h"
 #include "libopenbios/arch.h"
 #include "libopenbios/sys_info.h"
+#include "openbios.h"
 
 /* PM1 registers, ACPI 4.8.3 */
 #define PM1_STS_PWRBTN	(1 << 8)
@@ -119,6 +120,11 @@ static const uint8_t *find_rsdp(void)
 			return rsdp;
 	}
 	return scan_rsdp(0xe0000, 0x20000);
+}
+
+const void *x86_find_rsdp(void)
+{
+	return find_rsdp();
 }
 
 /* Return the n-th table with the given signature */
@@ -292,29 +298,53 @@ static void disable_gpes(uint16_t block, uint8_t len)
 		outb(0, block + i);
 }
 
-static void acpi_power_off(void)
+/* Get the sleep types for S5. Returns the FADT, or NULL if they are unknown. */
+static const uint8_t *get_s5(uint8_t *typ_a, uint8_t *typ_b)
 {
 	const uint8_t *fadt = find_table("FACP", 0), *dsdt = NULL, *ssdt;
-	uint8_t typ_a, typ_b;
-	uint16_t cnt_a, cnt_b;
 	uint32_t len;
 	int i, found;
 
 	if (!fadt)
-		return;
+		return NULL;
 	len = le32(fadt + 4);
 	if (len < FADT_FLAGS + 4)
-		return;
+		return NULL;
 
 	if (len >= FADT_X_DSDT + 8)
 		dsdt = map_table(fadt + FADT_X_DSDT);
 	if (!dsdt && le32(fadt + FADT_DSDT))
 		dsdt = phys_to_virt(le32(fadt + FADT_DSDT));
-	found = find_s5(dsdt, &typ_a, &typ_b);
+	found = find_s5(dsdt, typ_a, typ_b);
 	for (i = 0; !found && (ssdt = find_table("SSDT", i)); i++)
-		found = find_s5(ssdt, &typ_a, &typ_b);
-	if (!found)
+		found = find_s5(ssdt, typ_a, typ_b);
+	return found ? fadt : NULL;
+}
+
+int x86_acpi_s5(uint16_t *cnt_a, uint8_t *typ_a, uint16_t *cnt_b, uint8_t *typ_b)
+{
+	const uint8_t *fadt = get_s5(typ_a, typ_b);
+	uint32_t len;
+
+	if (!fadt || (le32(fadt + FADT_FLAGS) & FADT_FLAG_HW_REDUCED))
+		return 0;
+	len = le32(fadt + 4);
+	*cnt_a = pm1_control(fadt, len, FADT_X_PM1A_CNT, FADT_PM1A_CNT);
+	*cnt_b = pm1_control(fadt, len, FADT_X_PM1B_CNT, FADT_PM1B_CNT);
+	return *cnt_a != 0;
+}
+
+static void acpi_power_off(void)
+{
+	uint8_t typ_a, typ_b;
+	const uint8_t *fadt = get_s5(&typ_a, &typ_b);
+	uint16_t cnt_a, cnt_b;
+	uint32_t len;
+	int i;
+
+	if (!fadt)
 		return;
+	len = le32(fadt + 4);
 
 	if (le32(fadt + FADT_FLAGS) & FADT_FLAG_HW_REDUCED) {
 		if (len >= FADT_SLEEP_CONTROL + GAS_SIZE &&

@@ -17,6 +17,8 @@
 #ifndef _H_OPENBIOS
 #define _H_OPENBIOS
 
+#include "asm/types.h"
+
 int openbios(void);
 
 /* entry.S */
@@ -25,5 +27,13 @@ void init_exceptions(void);
 struct sys_info;
 void collect_sys_info(struct sys_info *info);
 void x86_hwinfo_dt_init(const struct sys_info *info);
+
+/* power.c */
+const void *x86_find_rsdp(void);
+/* PM1 control registers and sleep types for S5, returns 0 if unknown */
+int x86_acpi_s5(uint16_t *cnt_a, uint8_t *typ_a, uint16_t *cnt_b, uint8_t *typ_b);
+
+/* hwinfo.c, the SMBIOS entry points */
+void x86_find_smbios(const void **smbios, const void **smbios3);
 
 #endif   /* _H_OPENBIOS */

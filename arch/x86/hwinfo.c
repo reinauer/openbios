@@ -179,40 +179,53 @@ static void parse_smbios_table(const uint8_t *table, size_t len,
 	}
 }
 
-static void scan_smbios(struct x86_hwinfo *hw)
+/* The entry points are in the BIOS area. Version 3 has 64-bit addresses. */
+void x86_find_smbios(const void **smbios, const void **smbios3)
 {
 	uintptr_t addr;
 
+	*smbios = *smbios3 = NULL;
 	for (addr = 0xf0000; addr < 0x100000; addr += 16) {
 		const uint8_t *p = (const uint8_t *)phys_to_virt(addr);
 
-		if (memcmp(p, "_SM3_", 5) == 0) {
+		if (!*smbios3 && memcmp(p, "_SM3_", 5) == 0) {
 			const struct smbios3_eps *e3 = (const struct smbios3_eps *)p;
-			if (e3->length >= sizeof(*e3) &&
-			    e3->length <= 64 &&
-			    byte_checksum(p, e3->length) == 0 &&
-			    e3->table_address && e3->table_max_size) {
-				parse_smbios_table(
-					(const uint8_t *)phys_to_virt((uintptr_t)e3->table_address),
-					e3->table_max_size, 0, hw);
-				return;
-			}
-		}
 
-		if (memcmp(p, "_SM_", 4) == 0) {
+			if (e3->length >= sizeof(*e3) && e3->length <= 64 &&
+			    byte_checksum(p, e3->length) == 0 &&
+			    e3->table_address && e3->table_max_size)
+				*smbios3 = p;
+		}
+		if (!*smbios && memcmp(p, "_SM_", 4) == 0) {
 			const struct smbios2_eps *e2 = (const struct smbios2_eps *)p;
-			if (e2->length >= sizeof(*e2) &&
-			    e2->length <= 64 &&
+
+			if (e2->length >= sizeof(*e2) && e2->length <= 64 &&
 			    byte_checksum(p, e2->length) == 0 &&
 			    memcmp(e2->inter_anchor, "_DMI_", 5) == 0 &&
 			    byte_checksum((const uint8_t *)e2->inter_anchor, 15) == 0 &&
-			    e2->table_address && e2->table_length) {
-				parse_smbios_table(
-					(const uint8_t *)phys_to_virt((uintptr_t)e2->table_address),
-					e2->table_length, e2->num_structs, hw);
-				return;
-			}
+			    e2->table_address && e2->table_length)
+				*smbios = p;
 		}
+	}
+}
+
+static void scan_smbios(struct x86_hwinfo *hw)
+{
+	const void *v2, *v3;
+
+	x86_find_smbios(&v2, &v3);
+	if (v3) {
+		const struct smbios3_eps *e3 = v3;
+
+		parse_smbios_table(
+			(const uint8_t *)phys_to_virt((uintptr_t)e3->table_address),
+			e3->table_max_size, 0, hw);
+	} else if (v2) {
+		const struct smbios2_eps *e2 = v2;
+
+		parse_smbios_table(
+			(const uint8_t *)phys_to_virt((uintptr_t)e2->table_address),
+			e2->table_length, e2->num_structs, hw);
 	}
 }
 
