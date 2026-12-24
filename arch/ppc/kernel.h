@@ -21,7 +21,6 @@ extern void		exit( int status ) __attribute__ ((noreturn));
 
 /* start.S */
 extern void 		flush_icache_range( char *start, char *stop );
-extern void 		flush_dcache_range( char *start, char *stop );
 extern char		of_rtas_start[], of_rtas_end[];
 
 /* methods.c */

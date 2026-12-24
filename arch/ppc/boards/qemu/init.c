@@ -959,8 +959,15 @@ dma_sync(void)
     POP();
     ucell virt = POP();
 
-    flush_dcache_range(cell2pointer(virt), cell2pointer(virt + size));
-    flush_icache_range(cell2pointer(virt), cell2pointer(virt + size));
+    char *p = cell2pointer(virt & ~31UL), *end = cell2pointer(virt + size);
+
+    /* DMA is coherent with the data cache on these machines. Write the
+     * range back all the same, but do not use dcbi: it counts as a store,
+     * and could undo what a device writes at the same time. */
+    for (; p < end; p += 32) {
+        asm volatile("dcbst 0,%0" : : "r"(p) : "memory");
+    }
+    asm volatile("sync" : : : "memory");
 }
 
 void
