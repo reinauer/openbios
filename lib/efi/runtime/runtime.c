@@ -77,7 +77,16 @@ static efi_status_t EFIAPI get_time(efi_time_t *time, efi_time_caps_t *caps)
 
 static efi_status_t EFIAPI set_time(efi_time_t *time)
 {
-	return EFI_UNSUPPORTED;
+	/* The limits are from UEFI 2.10, section 8.3 */
+	if (!time || time->year < 1900 || time->year > 9999 ||
+	    !time->month || time->month > 12 || !time->day ||
+	    time->day > rt_days_in_month(time->year, time->month) ||
+	    time->hour > 23 || time->minute > 59 || time->second > 59 ||
+	    time->nanosecond > 999999999 ||
+	    (time->time_zone != EFI_UNSPECIFIED_TIMEZONE &&
+	     (time->time_zone < -1440 || time->time_zone > 1440)))
+		return EFI_INVALID_PARAMETER;
+	return rt_set_time(time);
 }
 
 static efi_status_t EFIAPI get_wakeup_time(efi_bool_t *enabled, efi_bool_t *pending,

@@ -13,7 +13,8 @@
 #define CMOS_INDEX	0x70
 #define CMOS_DATA	0x71
 #define RTC_UIP		0x80	/* register A: update in progress */
-#define RTC_24H		0x02	/* register B */
+#define RTC_SET		0x80	/* register B: stop updates */
+#define RTC_24H		0x02
 #define RTC_BINARY	0x04
 
 #define PM1_CNT_TYP(t)	(((t) & 7) << 10)
@@ -25,10 +26,17 @@ static uint8_t cmos(uint8_t reg)
 	return inb(CMOS_DATA);
 }
 
+static void set_cmos(uint8_t reg, uint8_t val)
+{
+	outb(reg, CMOS_INDEX);
+	outb(val, CMOS_DATA);
+}
+
 /* Seconds, minutes, hours, day, month, year */
+static const uint8_t regs[6] = { 0, 2, 4, 7, 8, 9 };
+
 static void read_clock(uint8_t *t)
 {
-	static const uint8_t regs[6] = { 0, 2, 4, 7, 8, 9 };
 	int i;
 
 	for (i = 0; i < 1000000 && (cmos(0x0a) & RTC_UIP); i++)
@@ -74,6 +82,31 @@ efi_status_t rt_get_time(efi_time_t *time)
 	time->time_zone = EFI_UNSPECIFIED_TIMEZONE;
 	time->daylight = 0;
 	time->pad2 = 0;
+	return EFI_SUCCESS;
+}
+
+efi_status_t rt_set_time(const efi_time_t *time)
+{
+	uint8_t t[6] = { time->second, time->minute, time->hour, time->day,
+			 time->month, time->year % 100 };
+	uint8_t mode = cmos(0x0b), pm = 0;
+	int i;
+
+	if (time->year < 2000 || time->year > 2099)
+		return EFI_UNSUPPORTED;
+	if (!(mode & RTC_24H)) {
+		pm = t[2] >= 12 ? 0x80 : 0;
+		t[2] = t[2] % 12 ? t[2] % 12 : 12;
+	}
+	if (!(mode & RTC_BINARY))
+		for (i = 0; i < 6; i++)
+			t[i] = t[i] / 10 << 4 | t[i] % 10;
+	t[2] |= pm;
+
+	set_cmos(0x0b, mode | RTC_SET);
+	for (i = 0; i < 6; i++)
+		set_cmos(regs[i], t[i]);
+	set_cmos(0x0b, mode & ~RTC_SET);
 	return EFI_SUCCESS;
 }
 

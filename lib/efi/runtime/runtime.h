@@ -44,8 +44,17 @@ extern struct efi_rt_data rt_data;
 /* runtime.lds */
 extern const char _image[], _data[], _rela[], _erela[];
 
+/* Right from 1901 to 2099, which is more than the clocks can store */
+static inline uint32_t rt_days_in_month(uint32_t year, uint32_t month)
+{
+	if (month == 2)
+		return year % 4 ? 28 : 29;
+	return 30 + ((month + (month >> 3)) & 1);
+}
+
 /* arch/<arch>/efi_runtime.c */
 efi_status_t rt_get_time(efi_time_t *time);
+efi_status_t rt_set_time(const efi_time_t *time);	/* gets valid times only */
 void rt_reset(uint32_t type) __attribute__((noreturn));
 
 #pragma GCC visibility pop
