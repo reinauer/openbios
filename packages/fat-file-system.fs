@@ -922,6 +922,39 @@ external
 0 value rd-cnt
 0 value rd-slo
 0 value rd-shi
+0 value rd-nsec
+0 value rd-max
+
+\ Read whole sectors from rd-slo/rd-shi straight into the caller's buffer,
+\ going on for as long as the clusters of the file are consecutive
+: read-run ( -- ok? )
+  rd-rem v-bps / to rd-max
+  v-spc rd-sic - to rd-nsec
+  begin
+    rd-nsec rd-max u< if cur-clus next-cluster cur-clus 1+ = else false then
+  while
+    cur-clus 1+ to cur-clus
+    cur-cidx 1+ to cur-cidx
+    rd-nsec v-spc + to rd-nsec
+  repeat
+  v-fat-off to fat-cached-off
+
+  rd-nsec rd-max min v-bps * to rd-cnt
+  rd-dst rd-cnt rd-slo rd-shi v-bps d*u read-bytes
+;
+
+\ Copy part of a sector through the sector cache
+: read-partial ( -- ok? )
+  rd-slo sec-cached-lo <> rd-shi sec-cached-hi <> or if
+    -1 to sec-cached-lo  -1 to sec-cached-hi
+    rd-slo rd-shi sec-buf read-vol-sec 0= if false exit then
+    rd-slo to sec-cached-lo
+    rd-shi to sec-cached-hi
+  then
+  v-bps rd-soff - rd-rem min to rd-cnt
+  sec-buf rd-soff + rd-dst rd-cnt move
+  true
+;
 
 : read ( buf len -- actual )
   is-dir? if 2drop 0 exit then
@@ -953,16 +986,8 @@ external
     to rd-sic to rd-soff
     cur-clus rd-sic clus>sec to rd-shi to rd-slo
 
-    rd-slo sec-cached-lo <> rd-shi sec-cached-hi <> or if
-      rd-slo rd-shi sec-buf read-vol-sec 0= if
-        rd-got exit
-      then
-      rd-slo to sec-cached-lo
-      rd-shi to sec-cached-hi
-    then
-
-    v-bps rd-soff - rd-rem min to rd-cnt
-    sec-buf rd-soff + rd-dst rd-cnt move
+    rd-soff 0= rd-rem v-bps u>= and if read-run else read-partial then
+    0= if rd-got exit then
 
     rd-dst rd-cnt + to rd-dst
     rd-got rd-cnt + to rd-got
