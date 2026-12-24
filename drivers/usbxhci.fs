@@ -11,9 +11,6 @@
 \ usbhub calls address-device and set-hub-info for that.
 \
 \ Everything is polled, and there is one transfer at a time on an endpoint.
-\ Hubs work at up to high speed. The SuperSpeed half of a USB 3 hub is not
-\ supported, so SuperSpeed devices have to be connected to the controller.
-\
 \ Copyright (C) 2026 Stefan Reinauer
 \
 \ See the file "COPYING" for further information about
@@ -127,6 +124,7 @@ d# 13 constant cc-short-packet
 h# 01 constant usb-req-clear-feature
 h# 06 constant usb-req-get-descriptor
 h# 09 constant usb-req-set-configuration
+h# 0c constant usb-req-set-hub-depth
 
 h# 01 constant usb-desc-device
 h# 02 constant usb-desc-config
@@ -995,6 +993,18 @@ create slots max-slots 1+ cells allot
   d# 10 ms
 ;
 
+\ A SuperSpeed hub finds its port number in the route string of a packet. So
+\ it has to know how many hubs are above it (USB 3.2, 10.16.2.9).
+: set-hub-depth ( id -- )
+  8 alloc-mem >r
+  r@ 8 0 fill
+  h# 20 r@ c!
+  usb-req-set-hub-depth r@ 1+ c!
+  dup id>slot slot>depth @ 1- r@ 2+ buf-le-w!
+  usb-speed-super d# 512 0 r@ 8 0 0 xhci-control-xfer drop
+  r> 8 free-mem
+;
+
 \ The controller has to know the hubs, to schedule what is behind them
 : xhci-set-hub-info ( id #ports think-time -- )
   2 pick id>slot 0= if 3drop exit then
@@ -1006,7 +1016,8 @@ create slots max-slots 1+ cells allot
   then
   d# 24 lshift in-slot 4 + dl@ h# 00ffffff and or in-slot 4 + dl!
   in-slot dl@ h# 04000000 or in-slot dl!
-  1 0 rot trb-configure-ep swap input-command drop
+  1 0 2 pick trb-configure-ep swap input-command drop
+  dup id>slot slot>speed @ usb-speed-super = if set-hub-depth else drop then
 ;
 
 \ -------------------------------------------------------------------------
@@ -1132,7 +1143,6 @@ create slots max-slots 1+ cells allot
 : attach-usb-child ( adr speed mps hub-adr hub-port -- )
   enum-class case
     usb-class-hub of
-      enum-spd usb-speed-super = if 2drop 3drop exit then
       new-device
       " hub" device-name
       " hub" device-type

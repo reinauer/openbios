@@ -1,4 +1,4 @@
-\ tag: USB 2.0 Hub Class (0x09) driver
+\ tag: USB Hub Class (0x09) driver
 \
 \ Shared FCode driver for external and compound USB hubs (class 0x09).
 \ Reads parent-supplied USB properties, forwards control / bulk / interrupt
@@ -6,6 +6,10 @@
 \ powers and resets downstream ports, enumerates attached devices, and
 \ spawns child nodes for nested hubs (usbhub), mass storage (usbmsc),
 \ and boot-protocol HID keyboards (usbhid).
+\
+\ A USB 3 hub is two hubs in one, on different ports of the controller: a
+\ USB 2.0 hub, and one that only has SuperSpeed devices. The latter has
+\ another descriptor and port status (USB 3.2 specification, chapter 10).
 \
 \ Copyright (C) 2026 Stefan Reinauer
 \
@@ -31,11 +35,13 @@ h# 09 constant usb-req-set-configuration
 h# 01 constant usb-desc-device
 h# 02 constant usb-desc-config
 h# 29 constant usb-desc-hub
+h# 2a constant usb-desc-ss-hub
 
 \ USB speeds
 0 constant usb-speed-full
 1 constant usb-speed-low
 2 constant usb-speed-high
+3 constant usb-speed-super
 
 \ USB device / interface classes
 h# 03 constant usb-class-hid
@@ -60,6 +66,16 @@ d# 4  constant hub-feat-port-reset
 d# 8  constant hub-feat-port-power
 d# 16 constant hub-feat-c-port-conn
 d# 20 constant hub-feat-c-port-reset
+
+\ These are for SuperSpeed hubs
+d# 25 constant hub-feat-c-link-state
+d# 26 constant hub-feat-c-config-error
+d# 28 constant hub-feat-warm-reset
+d# 29 constant hub-feat-c-warm-reset
+
+\ Link states that only a warm reset ends
+d# 6  constant link-inactive
+d# 10 constant link-compliance
 
 d# 15 constant hub-max-ports
 
@@ -445,18 +461,8 @@ d# 64 instance value en-bulkout-mps
   then
 ;
 
-: hub-reset-port ( port -- speed true | false )
-  to en-port
-  en-port hub-get-port-status 0= if 2drop false exit then
-  drop hub-port-conn and 0= if false exit then
-
-  hub-feat-c-port-conn en-port hub-clear-port-feature drop
-  d# 100 ms
-
-  hub-feat-port-reset en-port hub-set-port-feature 0= if false exit then
-  d# 20 ms
-
-  \ Poll until PORT_RESET clears (up to 200 ms)
+\ Poll until PORT_RESET clears (up to 200 ms)
+: hub-wait-reset ( -- )
   d# 20 0 do
     en-port hub-get-port-status if
       drop dup hub-port-reset and 0= if
@@ -468,6 +474,56 @@ d# 64 instance value en-bulkout-mps
     then
     d# 10 ms
   loop
+;
+
+: hub-port-status ( -- status | 0 )
+  en-port hub-get-port-status if drop else 2drop 0 then
+;
+
+: hub-ss-reset ( feature -- )
+  en-port hub-set-port-feature if d# 20 ms hub-wait-reset then
+;
+
+\ A SuperSpeed port enables itself, unless something went wrong
+: hub-enable-ss-port ( port -- speed true | false )
+  to en-port
+  hub-port-status
+  dup 5 rshift h# 0f and
+  dup link-inactive = swap link-compliance = or if
+    drop hub-feat-warm-reset hub-ss-reset
+  else
+    dup hub-port-conn and 0= if drop false exit then
+    hub-port-enable and 0= if
+      hub-feat-port-reset hub-ss-reset
+      hub-port-status hub-port-enable and 0= if
+        hub-feat-warm-reset hub-ss-reset
+      then
+    then
+  then
+
+  hub-feat-c-port-conn    en-port hub-clear-port-feature drop
+  hub-feat-c-port-reset   en-port hub-clear-port-feature drop
+  hub-feat-c-warm-reset   en-port hub-clear-port-feature drop
+  hub-feat-c-link-state   en-port hub-clear-port-feature drop
+  hub-feat-c-config-error en-port hub-clear-port-feature drop
+  d# 10 ms
+
+  hub-port-status hub-port-enable and if usb-speed-super true else false then
+;
+
+: hub-reset-port ( port -- speed true | false )
+  hub-speed usb-speed-super = if hub-enable-ss-port exit then
+  to en-port
+  en-port hub-get-port-status 0= if 2drop false exit then
+  drop hub-port-conn and 0= if false exit then
+
+  hub-feat-c-port-conn en-port hub-clear-port-feature drop
+  d# 100 ms
+
+  hub-feat-port-reset en-port hub-set-port-feature 0= if false exit then
+  d# 20 ms
+
+  hub-wait-reset
 
   hub-feat-c-port-reset en-port hub-clear-port-feature drop
   d# 10 ms
@@ -516,7 +572,11 @@ d# 64 instance value en-bulkout-mps
   usb-desc-device 8 en-buf usb-get-descriptor 0= if
     en-buf d# 64 free-mem exit
   then
-  en-buf 7 + c@ ?dup 0= if 8 then to en-mps
+  en-spd usb-speed-super = if
+    d# 512
+  else
+    en-buf 7 + c@ ?dup 0= if 8 then
+  then to en-mps
 
   en-adr en-spd en-mps usb-desc-device d# 18 en-buf usb-get-descriptor 0= if
     en-buf d# 64 free-mem exit
@@ -576,7 +636,12 @@ d# 64 instance value en-bulkout-mps
   d# 16 alloc-mem to hd-buf
   hd-buf d# 16 0 fill
   hub-addr hub-speed hub-mps 1
-  h# a0 usb-req-get-descriptor usb-desc-hub 8 lshift 0 hd-buf 9
+  h# a0 usb-req-get-descriptor
+  hub-speed usb-speed-super = if
+    usb-desc-ss-hub 8 lshift 0 hd-buf d# 12
+  else
+    usb-desc-hub 8 lshift 0 hd-buf 9
+  then
   hub-ctrl-req 0= if
     hd-buf d# 16 free-mem exit
   then
@@ -589,7 +654,8 @@ d# 64 instance value en-bulkout-mps
   hub-nports 0 ?do
     hub-feat-port-power i 1+ hub-set-port-feature drop
   loop
-  hub-pwron-ms ms
+  \ The links of SuperSpeed devices need more time
+  hub-speed usb-speed-super = if d# 200 else 0 then hub-pwron-ms max ms
 
   hub-nports 0 ?do
     i 1+ hub-enumerate-port
