@@ -19,6 +19,9 @@
 [IFDEF] CONFIG_CMDLINE
   s" cmdline" init-fcode-package
 [THEN]
+[IFDEF] CONFIG_BOOT_MENU
+  s" boot-menu" init-fcode-package
+[THEN]
 [IFDEF] CONFIG_DEBLOCKER
   s" deblocker" init-fcode-package
 [THEN]

@@ -5,6 +5,7 @@ pkg-fcode-$(CONFIG_LOADER_AOUT)     += aout-loader
 pkg-fcode-$(CONFIG_LOADER_BOOTCODE) += bootcode-loader
 pkg-fcode-$(CONFIG_LOADER_BOOTINFO) += bootinfo-loader
 pkg-fcode-$(CONFIG_LOADER_BZIMAGE)  += bzimage-loader
+pkg-fcode-$(CONFIG_BOOT_MENU)       += boot-menu
 pkg-fcode-$(CONFIG_CMDLINE)         += cmdline
 pkg-fcode-$(CONFIG_DEBLOCKER)       += deblocker
 pkg-fcode-$(CONFIG_DISK_LABEL)      += disk-label
@@ -29,3 +30,7 @@ pkg-fcode-$(CONFIG_UFS)             += ufs-file-system
 pkg-fcode-$(CONFIG_LOADER_XCOFF)    += xcoff-loader
 
 $(foreach m,$(pkg-fcode-y),$(eval $(call add-fcode,packages/$(m).fs,fcode/$(m).fc,$(m))))
+
+ifeq ($(CONFIG_BOOT_MENU),y)
+$(eval $(call add-romasset,packages/boot-icons.bin,boot-icons))
+endif

@@ -90,12 +90,27 @@ create pw-tmp pw-max allot
   s" security-#badlogins" $setenv
 ;
 
+: (no-gui-verify-pw) ( -- false ) false ;
+defer (gui-verify-password)
+' (no-gui-verify-pw) to (gui-verify-password)
+
+: (no-password-screen) ( -- )
+  ." Graphical password screen is not available." cr
+;
+defer (password-screen-xt)
+' (no-password-screen) to (password-screen-xt)
+
+: password-screen ( -- )
+  (password-screen-xt)
+;
+
 : (verify-password) ( -- )
   security-verified? if exit then
   security-password dup 0= if
     2drop true to security-verified? exit
   then
   2drop
+  (gui-verify-password) if exit then
   begin
     ." Password: "
     pw-tmp pw-max (read-password)

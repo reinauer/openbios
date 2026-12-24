@@ -62,3 +62,20 @@ create (boot-cmd-buf) d# 256 allot
     ?go
   then
 ;
+
+: (no-boot-menu) ( -- )
+  ." Boot menu is not enabled in this build." cr
+;
+
+defer (boot-menu-xt)
+' (no-boot-menu) to (boot-menu-xt)
+
+: interactive-boot ( -- )
+  s" (security-check-boot)" $find if execute else 2drop then
+  (boot-menu-xt)
+;
+
+: graphics-boot ( -- ) interactive-boot ;
+: boot-menu     ( -- ) interactive-boot ;
+: multi-boot    ( -- ) interactive-boot ;
+: mac-boot      ( -- ) interactive-boot ;
