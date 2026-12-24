@@ -344,23 +344,63 @@ variable loader-list
   $load
 ;
 
+0 value dir-str
+0 value dir-len
+0 value dir-pos
+0 value dir-dev
+0 value dir-dev-len
+
+: (dir-scan) ( char -- )
+  begin
+    dir-pos dir-len u< if dir-str dir-pos + c@ over <> else false then
+  while
+    dir-pos 1+ to dir-pos
+  repeat
+  drop
+;
+
+: (dir-dev,) ( char -- )
+  dir-dev dir-dev-len + c!
+  dir-dev-len 1+ to dir-dev-len
+;
+
+\ Split a device-specifier into the device and the path on its filesystem.
+\ The "," behind the device arguments tells disk-label to look for a
+\ filesystem; "hd:,\dir", "hd:\dir", "hd:" and "hd" are all accepted.
+: (dir-split) ( str len -- )
+  to dir-len to dir-str
+  dir-len 2 + alloc-mem to dir-dev
+  0 to dir-pos ascii , (dir-scan)
+  dir-pos dir-len u< if
+    dir-pos dup 1+ to dir-pos          ( dev-len )
+    dir-str dir-dev 2 pick move to dir-dev-len
+  else
+    0 to dir-pos ascii : (dir-scan)
+    dir-pos dir-len u< 0=              ( no-args? )
+    ascii \ (dir-scan)
+    dir-str dir-dev dir-pos move dir-pos to dir-dev-len
+    if ascii : (dir-dev,) then
+  then
+  ascii , (dir-dev,)
+;
+
 : dir ( "{paths}<cr>" -- )
   linefeed parse (client-trim)
   dup 0= if 2drop ." Usage: dir <device-specifier>" cr exit then
-  ascii , split-after
-  2dup open-dev dup 0= if
-    drop
-    cr ." Unable to locate device " type
-    2drop
+  (dir-split)
+  dir-dev dir-dev-len open-dev         ( ihandle | 0 )
+  dir-dev dir-len 2 + free-mem
+  ?dup 0= if
+    cr ." Unable to locate device " dir-str dir-len type cr
     exit
   then
-  -rot 2drop -rot 2 pick
-  " dir" rot ['] $call-method catch
-  if
-    3drop
-    cr ." Cannot find dir for this package"
+  >r
+  dir-str dir-len dir-pos /string
+  " dir" r@ ['] $call-method catch if
+    3drop 2drop
+    cr ." Cannot find dir for this package" cr
   then
-  close-dev
+  r> close-dev
 ;
 
 : go    ( -- )
