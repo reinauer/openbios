@@ -210,6 +210,27 @@ residual_build(uint32_t memsize, uint32_t load_base, uint32_t load_size)
 }
 
 /* init-program */
+#define SPR_970_HID5        1014
+#define HID5_DCBZ_SIZE      0xc0UL
+#define HID5_DCBZ_32        0x80UL
+
+/* Let dcbz of a 970 clear 32 bytes, like on other CPUs, rather than 128 */
+static void
+set_dcbz_32(void)
+{
+    unsigned long hid5;
+
+    switch (mfpvr() >> 16) {
+    case 0x0039:        /* 970 */
+    case 0x003c:        /* 970FX */
+    case 0x0044:        /* 970MP */
+        asm volatile("mfspr %0, " __stringify(SPR_970_HID5) : "=r"(hid5));
+        hid5 = (hid5 & ~HID5_DCBZ_SIZE) | HID5_DCBZ_32;
+        mtspr(SPR_970_HID5, hid5);
+        break;
+    }
+}
+
 int
 arch_init_program(void)
 {
@@ -250,6 +271,14 @@ arch_init_program(void)
     feval("load-state >ls.entry @");
     entry = POP();
     ctx->pc = entry;
+
+    if (is_apple()) {
+        /* BootX and the Mac OS X kernel */
+        feval("load-state >ls.file-type @ xcoff =");
+        if (POP()) {
+            set_dcbz_32();
+        }
+    }
 
     /* Residual data for PReP */
     if (!is_apple()) {
