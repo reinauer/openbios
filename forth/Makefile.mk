@@ -40,7 +40,7 @@ endif
 ifeq ($(or $(CONFIG_SPARC32),$(CONFIG_SPARC64)),y)
 OPENBIOS_DICT_SRCS += forth/debugging/dis-sparc.fs
 endif
-ifeq ($(or $(CONFIG_X86),$(CONFIG_AMD64)),y)
+ifeq ($(CONFIG_X86),y)
 OPENBIOS_DICT_SRCS += forth/debugging/dis-x86.fs
 endif
 

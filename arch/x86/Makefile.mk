@@ -8,7 +8,7 @@ OPENBIOS_X86_DICT_SRCS := \
 
 $(eval $(call add-dict,openbios-$(ARCH),openbios,$(OPENBIOS_X86_DICT_SRCS)))
 
-ifeq ($(CONFIG_X86),y)
+ifneq ($(CONFIG_AMD64),y)
 
 x86-y := \
 	openbios.o \

@@ -49,6 +49,9 @@ basearch()
     powerpc|ppc64|powerpc64)
         echo ppc
         ;;
+    amd64|x86_64)
+        echo x86
+        ;;
     riscv-server-ref)
         echo riscv64
         ;;

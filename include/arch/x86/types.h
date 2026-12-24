@@ -17,28 +17,67 @@
 typedef unsigned char      uint8_t;
 typedef unsigned short     uint16_t;
 typedef unsigned int       uint32_t;
+#ifdef __x86_64__
+typedef unsigned long      uint64_t;
+#else
 typedef unsigned long long uint64_t;
-typedef unsigned int       uintptr_t;
+#endif
+typedef __UINTPTR_TYPE__   uintptr_t;
 
 typedef signed char        int8_t;
 typedef short              int16_t;
 typedef int                int32_t;
+#ifdef __x86_64__
+typedef long               int64_t;
+#else
 typedef long long          int64_t;
-typedef int                intptr_t;
+#endif
+typedef __INTPTR_TYPE__    intptr_t;
 
 #define PRId32 "d"
 #define PRIu32 "u"
 #define PRIx32 "x"
 #define PRIX32 "X"
+#ifdef __x86_64__
+#define PRId64 "ld"
+#define PRIu64 "lu"
+#define PRIx64 "lx"
+#define PRIX64 "lX"
+#else
 #define PRId64 "lld"
 #define PRIu64 "llu"
 #define PRIx64 "llx"
 #define PRIX64 "llX"
 #endif
+#endif
 
 /* endianness */
 
 #include "autoconf.h"
+
+#ifdef CONFIG_AMD64
+
+/* physical address */
+
+typedef uint64_t phys_addr_t;
+
+#define FMT_plx "%016" PRIx64
+
+/* cell based types */
+
+typedef int64_t     cell;
+typedef uint64_t    ucell;
+typedef __int128_t  dcell;
+typedef __uint128_t ducell;
+
+#define FMT_cell    "%" PRId64
+#define FMT_ucellx  "%016" PRIx64
+#define FMT_ucell   "%" PRIu64
+
+typedef int64_t         prom_arg_t;
+typedef uint64_t        prom_uarg_t;
+
+#else
 
 /* physical address: XXX theoretically 36 bits for PAE */
 
@@ -61,19 +100,34 @@ typedef uint64_t	ducell;
 typedef int32_t         prom_arg_t;
 typedef uint32_t        prom_uarg_t;
 
+#endif
+
+#ifdef CONFIG_AMD64
+#define PRIdPROMARG     PRId64
+#define PRIuPROMARG     PRIu64
+#define PRIxPROMARG     PRIx64
+#define FMT_prom_arg    "%" PRIdPROMARG
+#define FMT_prom_uarg   "%" PRIuPROMARG
+#define FMT_prom_uargx  "%016" PRIxPROMARG
+#else
 #define PRIdPROMARG     PRId32
 #define PRIuPROMARG     PRIu32
 #define PRIxPROMARG     PRIx32
 #define FMT_prom_arg    "%" PRIdPROMARG
 #define FMT_prom_uarg   "%" PRIuPROMARG
 #define FMT_prom_uargx  "%08" PRIxPROMARG
+#endif
 
 #define FMT_elf     "%#x"
 
 #define bitspercell	(sizeof(cell)<<3)
 #define bitsperdcell	(sizeof(dcell)<<3)
 
+#ifdef CONFIG_AMD64
+#define BITS		64
+#else
 #define BITS		32
+#endif
 
 #define PAGE_SHIFT	12
 
@@ -82,11 +136,11 @@ typedef uint32_t        prom_uarg_t;
 typedef unsigned char   u8;
 typedef unsigned short u16;
 typedef unsigned int   u32;
-typedef unsigned long long u64;
+typedef uint64_t       u64;
 
 typedef char  		s8;
 typedef short		s16;
 typedef int		s32;
-typedef long long	s64;
+typedef int64_t		s64;
 
 #endif

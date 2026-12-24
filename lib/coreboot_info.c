@@ -288,7 +288,7 @@ int coreboot_parse_table(const void *table_addr, struct sys_info *info)
 				    info, 0);
 }
 
-#if defined(CONFIG_X86) || defined(CONFIG_AMD64)
+#ifdef CONFIG_X86
 static const struct cb_header *find_cb_table(const void *start, const void *end)
 {
 	const unsigned char *ptr;
@@ -317,7 +317,7 @@ void collect_coreboot_info(struct sys_info *info)
 			table = (const struct cb_header *)cand;
 	}
 
-#if defined(CONFIG_X86) || defined(CONFIG_AMD64)
+#ifdef CONFIG_X86
 	if (!table)
 		table = find_cb_table(phys_to_virt(0x00000),
 				      phys_to_virt(0x01000));
