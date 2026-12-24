@@ -144,6 +144,8 @@ d# 29 constant COL-LOCK-SUB    \ #707074 subtle muted lock screen caption
 d# 30 constant COL-LOCK-ERR    \ #e86060 error caption on wrong password
 d# 31 constant COL-PILL-OK     \ #74c476 subtle unlock confirmation ring
 
+d# 240 constant COL-PTR         \ three colors of the mouse pointer
+
 \ Icon IDs matching packages/boot-icons.bin (64x64 hardware media + overlays)
 0  constant ICON-HDD
 1  constant ICON-CDROM
@@ -684,6 +686,7 @@ h# 105 constant KEY-F12
 h# 106 constant KEY-ESC
 h# 107 constant KEY-ENTER
 h# 108 constant KEY-BS
+h# 109 constant KEY-PICK       \ mouse click on another entry
 
 : wait-next-key? ( -- flag )
   d# 6 0 do
@@ -1645,6 +1648,183 @@ d# 128 buffer: status-buf
 ;
 
 \ ---------------------------------------------------------------------------
+\ Mouse Pointer
+\ ---------------------------------------------------------------------------
+
+d# 11 constant PTR-SZ                  \ in pixels of the image
+3     constant PTR-SCALE-MAX
+PTR-SZ PTR-SCALE-MAX * dup * 4 * constant PTR-BUF-SZ
+
+\ After the pointer of AmigaOS 3.1, which is a sprite with three colors:
+\ 1 = red, 2 = black, 3 = cream, 0 = transparent. The hot spot is at the
+\ top left.
+create ptr-image
+  1 c, 3 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c,
+  2 c, 1 c, 3 c, 3 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c,
+  0 c, 2 c, 1 c, 1 c, 3 c, 3 c, 0 c, 0 c, 0 c, 0 c, 0 c,
+  0 c, 2 c, 1 c, 1 c, 1 c, 1 c, 3 c, 3 c, 0 c, 0 c, 0 c,
+  0 c, 0 c, 2 c, 1 c, 1 c, 1 c, 1 c, 1 c, 3 c, 3 c, 0 c,
+  0 c, 0 c, 2 c, 1 c, 1 c, 1 c, 1 c, 1 c, 1 c, 1 c, 0 c,
+  0 c, 0 c, 0 c, 2 c, 1 c, 1 c, 1 c, 3 c, 0 c, 0 c, 0 c,
+  0 c, 0 c, 0 c, 2 c, 1 c, 1 c, 2 c, 1 c, 3 c, 0 c, 0 c,
+  0 c, 0 c, 0 c, 0 c, 2 c, 1 c, 0 c, 2 c, 1 c, 3 c, 0 c,
+  0 c, 0 c, 0 c, 0 c, 2 c, 1 c, 0 c, 0 c, 2 c, 1 c, 3 c,
+  0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 0 c, 2 c, 1 c,
+
+create ptr-rgb
+  h# ee c, h# 44 c, h# 44 c,
+  h# 00 c, h# 00 c, h# 00 c,
+  h# ee c, h# ee c, h# cc c,
+
+0 value ptr-ih
+0 value ptr-save                       \ screen contents behind the pointer
+0 value ptr-pix
+0 value ptr-scale
+0 value ptr-x
+0 value ptr-y
+0 value ptr-w                          \ visible part
+0 value ptr-h
+0 value ptr-buttons
+false value ptr-placed?
+false value ptr-shown?
+
+: pix! ( pixel addr -- )
+  disp-dbytes case
+    1 of c! endof
+    2 of w! endof
+    3 of pix24!-xt execute endof
+    4 of l! endof
+    nip nip
+  endcase
+;
+
+: ptr-open ( -- )
+  " mouse" safe-open-dev dup 0= if drop exit then
+  " get-event" 2 pick ihandle>phandle find-method 0= if
+    safe-close-dev exit
+  then
+  drop to ptr-ih
+  PTR-BUF-SZ alloc-mem to ptr-save
+  PTR-BUF-SZ alloc-mem to ptr-pix
+  screen-width d# 640 < if 1 else screen-width d# 1920 < if 2 else 3 then then
+  to ptr-scale
+  ptr-placed? 0= if
+    screen-width 2/ to ptr-x
+    screen-height 3 * 4 / to ptr-y
+    true to ptr-placed?
+  then
+  0 to ptr-buttons
+  false to ptr-shown?
+  ptr-rgb cur-pal COL-PTR 3 * + 9 move
+  ptr-rgb COL-PTR 3 " set-colors" disp-ih $call-method
+  ui-build-lut
+;
+
+: ptr-close ( -- )
+  ptr-ih 0= if exit then
+  ptr-ih safe-close-dev 0 to ptr-ih
+  ptr-save PTR-BUF-SZ free-mem 0 to ptr-save
+  ptr-pix  PTR-BUF-SZ free-mem 0 to ptr-pix
+;
+
+: ptr-hide ( -- )
+  ptr-shown? 0= if exit then
+  ptr-save ptr-x ptr-y ptr-w ptr-h " draw-rectangle" disp-ih $call-method
+  false to ptr-shown?
+;
+
+: ptr-show ( -- )
+  ptr-shown? if exit then
+  PTR-SZ ptr-scale * dup
+  screen-width ptr-x - min to ptr-w
+  screen-height ptr-y - min to ptr-h
+  ptr-save ptr-x ptr-y ptr-w ptr-h " read-rectangle" disp-ih $call-method
+  ptr-save ptr-pix ptr-w ptr-h * disp-dbytes * move
+  ptr-pix
+  ptr-h 0 ?do
+    ptr-w 0 ?do                        ( addr )
+      j ptr-scale / PTR-SZ * i ptr-scale / + ptr-image + c@
+      ?dup if
+        1- COL-PTR + cells pix-lut + @ over pix!
+      then
+      disp-dbytes +
+    loop
+  loop
+  drop
+  ptr-pix ptr-x ptr-y ptr-w ptr-h " draw-rectangle" disp-ih $call-method
+  true to ptr-shown?
+;
+
+0 value click-sel
+
+\ Entry of the tile below the pointer. The arrow button belongs to the
+\ selected tile.
+: ptr-tile? ( -- entry true | false )
+  vis-cnt 0 ?do
+    ptr-x i TILE-STEP * row-x0 + - 0 CARD-SZ 1- between if
+      i scroll-off +
+      ptr-y card-y
+      2 pick cur-sel = if arrow-y d# 14 + else lbl-y ui-fh + then
+      between if true else drop false then
+      unloop exit
+    then
+  loop
+  false
+;
+
+\ A click on the selected tile boots it, one on another tile selects that
+: ptr-click ( -- kcode | 0 )
+  ptr-tile? if
+    dup cur-sel = if drop KEY-ENTER else to click-sel KEY-PICK then exit
+  then
+  ptr-y card-y card-y CARD-SZ + between 0= if 0 exit then
+  ptr-x d# 36 < scroll-off 0> and if
+    scroll-off 1- to click-sel KEY-PICK exit
+  then
+  ptr-x screen-width d# 36 - >= scroll-off vis-cnt + num-entries < and if
+    scroll-off vis-cnt + to click-sel KEY-PICK exit
+  then
+  0
+;
+
+0 value pm-x
+0 value pm-y
+
+: ptr-move ( -- )
+  pm-x ptr-x = pm-y ptr-y = and if exit then
+  ptr-hide
+  pm-x to ptr-x pm-y to ptr-y
+  ptr-show
+;
+
+\ Handle the reports that are there, up to a click
+: ptr-poll ( -- kcode | 0 )
+  ptr-x to pm-x ptr-y to pm-y
+  4                                    ( ms )
+  begin " get-event" ptr-ih $call-method while
+                                       ( dx dy buttons )
+    ptr-buttons invert over and 1 and  ( dx dy buttons click? )
+    swap to ptr-buttons >r
+    pm-y + 0 max screen-height 1- min to pm-y
+    pm-x + 0 max screen-width 1- min to pm-x
+    r> if ptr-move ptr-click exit then
+    0
+  repeat
+  ptr-move 0
+;
+
+\ Wait for a key or a click. The pointer is hidden outside of this word, so
+\ nothing else has to care about it.
+: read-ui-event ( -- kcode )
+  ptr-ih 0= if read-ui-key exit then
+  ptr-show
+  begin
+    has-key? if ptr-hide read-ui-key exit then
+    ptr-poll ?dup if ptr-hide exit then
+  again
+;
+
+\ ---------------------------------------------------------------------------
 \ Boot Execution & Eject Helpers
 \ ---------------------------------------------------------------------------
 
@@ -1742,8 +1922,16 @@ d# 240 buffer: boot-eval-buf
 \ Graphical Boot Picker Event Loop
 \ ---------------------------------------------------------------------------
 
+: picker-enter ( -- ok? )
+  ui-enter-gui dup if ptr-open then
+;
+
+: picker-leave ( -- )
+  ptr-close ui-leave-gui
+;
+
 : run-gui-picker ( -- )
-  ui-enter-gui 0= if run-text-picker exit then
+  picker-enter 0= if run-text-picker exit then
   \ Show brief scanning feedback on clean gray background
   COL-BG 0 0 screen-width screen-height ui-rect
   " Scanning boot devices..."
@@ -1753,7 +1941,12 @@ d# 240 buffer: boot-eval-buf
   draw-picker-screen
 
   begin
-    read-ui-key case
+    read-ui-event case
+      KEY-PICK of
+        cur-sel scroll-off
+        click-sel to cur-sel
+        redraw-picker-selection
+      endof
       KEY-LEFT of
         cur-sel scroll-off
         cur-sel 0> if cur-sel 1- else num-entries 1- then to cur-sel
@@ -1804,28 +1997,28 @@ d# 240 buffer: boot-eval-buf
         draw-picker-screen
       endof
       KEY-ESC of
-        ui-leave-gui exit
+        picker-leave exit
       endof
       h# 71 of                         \ 'q' -> prompt
-        ui-leave-gui exit
+        picker-leave exit
       endof
       KEY-ENTER of
         cur-sel ent-flags FLAG-SHELL and if
-          ui-leave-gui exit
+          picker-leave exit
         then
-        ui-leave-gui
+        picker-leave
         try-boot-selected 0= if exit then
         \ Boot returned: re-enter GUI picker
-        ui-enter-gui 0= if exit then
+        picker-enter 0= if exit then
         draw-picker-screen
       endof
       bl of                            \ Space -> boot
         cur-sel ent-flags FLAG-SHELL and if
-          ui-leave-gui exit
+          picker-leave exit
         then
-        ui-leave-gui
+        picker-leave
         try-boot-selected 0= if exit then
-        ui-enter-gui 0= if exit then
+        picker-enter 0= if exit then
         draw-picker-screen
       endof
     endcase
