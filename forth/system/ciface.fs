@@ -403,12 +403,27 @@ external
 ;
 
 \ -------------------------------------------------------------
-\ arch?
+\ Multiprocessing (CHRP binding)
 \ -------------------------------------------------------------
 
-: start-cpu ( xxx xxx xxx --- )
-  ." Start CPU unimplemented" cr
-  3drop
+\ A platform that can start another processor sets (start-cpu). The new
+\ processor begins at entry, with arg in its first argument register.
+: no-start-cpu ( phandle entry arg -- started? ) 3drop false ;
+defer (start-cpu) ' no-start-cpu to (start-cpu)
+
+: start-cpu ( phandle entry arg -- )
+  2 pick dup phandle-exists? if
+    " device_type" rot get-package-property if
+      false
+    else
+      decode-string 2swap 2drop " cpu" $=
+    then
+  else
+    drop false
+  then
+  0= if -21 throw then
+  \ The caller gets an error when this throws
+  (start-cpu) 0= if -21 throw then
 ;
 
 \ -------------------------------------------------------------
