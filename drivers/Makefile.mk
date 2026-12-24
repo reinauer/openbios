@@ -52,3 +52,5 @@ $(foreach spec,$(drv-fcode-y),\
   $(eval $(call add-fcode,drivers/$(_src),fcode/$(basename $(_src)).fc,$(wordlist 2,$(words $(_parts)),$(_parts)))))
 
 $(filter $(ODIR)/fcode/virtio-%.fc,$(FCODE_FILES)): $(SRCDIR)/drivers/virtio-pci.fs
+$(filter $(addprefix $(ODIR)/fcode/,sungem.fc),$(FCODE_FILES)): \
+	$(SRCDIR)/drivers/pci-nic.fs $(SRCDIR)/drivers/pci-nic-methods.fs
