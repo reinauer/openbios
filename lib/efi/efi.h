@@ -20,6 +20,7 @@
 #define EFI_VA_START	__builtin_ms_va_start
 #define EFI_VA_END	__builtin_ms_va_end
 #define EFI_MACHINE	0x8664
+#define EFI_BOOT_FILE	u"\\EFI\\BOOT\\BOOTX64.EFI"
 #else
 #error "No UEFI support for this architecture"
 #endif
@@ -50,6 +51,7 @@ typedef struct efi_event *efi_event_t;
 #define EFI_DEVICE_ERROR	EFI_ERROR(7)
 #define EFI_WRITE_PROTECTED	EFI_ERROR(8)
 #define EFI_OUT_OF_RESOURCES	EFI_ERROR(9)
+#define EFI_MEDIA_CHANGED	EFI_ERROR(13)
 #define EFI_NOT_FOUND		EFI_ERROR(14)
 #define EFI_ACCESS_DENIED	EFI_ERROR(15)
 #define EFI_ALREADY_STARTED	EFI_ERROR(20)
@@ -155,6 +157,12 @@ typedef struct {
 } efi_device_path_t;
 
 #define EFI_DP_LENGTH(dp)	((dp)->length[0] | (dp)->length[1] << 8)
+#define EFI_DP_HARDWARE		0x01
+#define EFI_DP_VENDOR		0x04
+#define EFI_DP_MEDIA		0x04
+#define EFI_DP_HARDDRIVE	0x01
+#define EFI_DP_CDROM		0x02
+#define EFI_DP_FILE		0x04
 #define EFI_DP_END		0x7f
 #define EFI_DP_END_ENTIRE	0xff
 
@@ -322,6 +330,84 @@ typedef struct {
 	efi_status_t (EFIAPI *unload)(efi_handle_t);
 } efi_loaded_image_t;
 
+/* Block devices */
+typedef struct {
+	uint32_t media_id;
+	efi_bool_t removable_media;
+	efi_bool_t media_present;
+	efi_bool_t logical_partition;
+	efi_bool_t read_only;
+	efi_bool_t write_caching;
+	uint32_t block_size;
+	uint32_t io_align;
+	uint64_t last_block;
+} efi_block_io_media_t;
+
+typedef struct efi_block_io {
+	uint64_t revision;
+	efi_block_io_media_t *media;
+	efi_status_t (EFIAPI *reset)(struct efi_block_io *, efi_bool_t);
+	efi_status_t (EFIAPI *read_blocks)(struct efi_block_io *, uint32_t,
+					   uint64_t, efi_uintn_t, void *);
+	efi_status_t (EFIAPI *write_blocks)(struct efi_block_io *, uint32_t,
+					    uint64_t, efi_uintn_t, void *);
+	efi_status_t (EFIAPI *flush_blocks)(struct efi_block_io *);
+} efi_block_io_t;
+
+/* Files */
+typedef struct {
+	uint16_t year;
+	uint8_t month, day, hour, minute, second, pad1;
+	uint32_t nanosecond;
+	int16_t time_zone;
+	uint8_t daylight, pad2;
+} efi_time_t;
+
+typedef struct {
+	uint64_t size;
+	uint64_t file_size;
+	uint64_t physical_size;
+	efi_time_t create_time;
+	efi_time_t last_access_time;
+	efi_time_t modification_time;
+	uint64_t attribute;
+	efi_char16_t file_name[];
+} efi_file_info_t;
+
+typedef struct {
+	uint64_t size;
+	efi_bool_t read_only;
+	uint64_t volume_size;
+	uint64_t free_space;
+	uint32_t block_size;
+	efi_char16_t volume_label[];
+} efi_file_system_info_t;
+
+#define EFI_FILE_MODE_READ	1ULL
+#define EFI_FILE_DIRECTORY	0x10
+
+typedef struct efi_file {
+	uint64_t revision;
+	efi_status_t (EFIAPI *open)(struct efi_file *, struct efi_file **,
+				    const efi_char16_t *, uint64_t, uint64_t);
+	efi_status_t (EFIAPI *close)(struct efi_file *);
+	efi_status_t (EFIAPI *delete)(struct efi_file *);
+	efi_status_t (EFIAPI *read)(struct efi_file *, efi_uintn_t *, void *);
+	efi_status_t (EFIAPI *write)(struct efi_file *, efi_uintn_t *, void *);
+	efi_status_t (EFIAPI *get_position)(struct efi_file *, uint64_t *);
+	efi_status_t (EFIAPI *set_position)(struct efi_file *, uint64_t);
+	efi_status_t (EFIAPI *get_info)(struct efi_file *, const efi_guid_t *,
+					efi_uintn_t *, void *);
+	efi_status_t (EFIAPI *set_info)(struct efi_file *, const efi_guid_t *,
+					efi_uintn_t, void *);
+	efi_status_t (EFIAPI *flush)(struct efi_file *);
+} efi_file_t;
+
+typedef struct efi_file_system {
+	uint64_t revision;
+	efi_status_t (EFIAPI *open_volume)(struct efi_file_system *, efi_file_t **);
+} efi_file_system_t;
+
 /* boottime.c */
 extern int efi_exited;			/* ExitBootServices() was successful */
 extern efi_boot_services_t efi_bs;
@@ -331,13 +417,19 @@ extern const efi_guid_t efi_guid_loaded_image_device_path;
 extern const efi_guid_t efi_guid_device_path;
 extern const efi_guid_t efi_guid_text_input;
 extern const efi_guid_t efi_guid_text_output;
+extern const efi_guid_t efi_guid_block_io;
+extern const efi_guid_t efi_guid_file_system;
 
 void efi_boottime_init(void);
 void efi_update_crc(efi_table_hdr_t *hdr);
 int efi_guid_equal(const efi_guid_t *a, const efi_guid_t *b);
 int efi_valid_handle(efi_handle_t handle);
 void *efi_get_protocol(efi_handle_t handle, const efi_guid_t *guid);
-void efi_signal_group(uint32_t type);
+efi_uintn_t efi_device_path_size(const efi_device_path_t *dp);
+/* Copy of a device path with one node added */
+efi_device_path_t *efi_append_node(const efi_device_path_t *dp, uint8_t type,
+				   uint8_t subtype, const void *data,
+				   efi_uintn_t size);
 
 /* memory.c */
 void efi_memory_init(void);
@@ -364,6 +456,17 @@ efi_status_t EFIAPI efi_exit(efi_handle_t handle, efi_status_t status,
 			     efi_uintn_t data_size, efi_char16_t *data);
 efi_status_t EFIAPI efi_unload_image(efi_handle_t handle);
 
+/* disk.c */
+void efi_disk_init(void);
+/* The next volume with a file system on the device, or on any if it is 0 */
+efi_handle_t efi_next_volume(efi_handle_t last, unsigned long device);
+
+/* file.c */
+efi_file_system_t *efi_mount(unsigned long disk, uint64_t offset, uint64_t size,
+			     uint32_t block_size);
+efi_status_t efi_read_file(efi_handle_t volume, const efi_char16_t *path,
+			   void **data, efi_uintn_t *size);
+
 /* console.c */
 void efi_console_init(void);
 
@@ -372,6 +475,33 @@ void efi_putchar(int c);
 int efi_getchar(void);			/* -1 if there is none */
 uint64_t efi_msecs(void);
 void efi_quiesce(void);
+
+struct efi_disk_info {
+	unsigned long device;		/* phandle */
+	unsigned long disk;		/* ihandle */
+	uint32_t block_size;
+	uint64_t blocks;
+	int removable;
+};
+
+/* Open the next disk after info->device. Returns 0 if there is none. */
+int efi_open_next_disk(struct efi_disk_info *info);
+int efi_read_disk(unsigned long disk, uint64_t block, uint64_t count, void *buf);
+int efi_write_disk(unsigned long disk, uint64_t block, uint64_t count,
+		   const void *buf);
+
+struct efi_dirent {
+	char name[0x104 + 1];
+	uint64_t size;
+	unsigned int attr, date, time;	/* as in a FAT directory */
+};
+
+/* File handles are ihandles. Paths use backslashes. */
+unsigned long efi_open_fat(unsigned long disk, uint64_t offset, const char *path);
+void efi_close_fat(unsigned long file);
+void efi_stat_fat(unsigned long file, struct efi_dirent *d);
+int efi_readdir_fat(unsigned long dir, unsigned long index, struct efi_dirent *d);
+long efi_read_fat(unsigned long file, uint64_t pos, void *buf, efi_uintn_t size);
 
 /* Entry and exit of images, in assembly. efi_enter() returns the status of
  * the image, which either returns or ends up in efi_leave(). */

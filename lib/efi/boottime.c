@@ -23,6 +23,11 @@ const efi_guid_t efi_guid_text_input =
 const efi_guid_t efi_guid_text_output =
 	{ 0x387477c2, 0x69c7, 0x11d2, { 0x8e, 0x39, 0x00, 0xa0, 0xc9, 0x69, 0x72, 0x3b } };
 
+const efi_guid_t efi_guid_block_io =
+	{ 0x964e5b21, 0x6459, 0x11d2, { 0x8e, 0x39, 0x00, 0xa0, 0xc9, 0x69, 0x72, 0x3b } };
+const efi_guid_t efi_guid_file_system =
+	{ 0x964e5b22, 0x6459, 0x11d2, { 0x8e, 0x39, 0x00, 0xa0, 0xc9, 0x69, 0x72, 0x3b } };
+
 /* Event groups */
 static const efi_guid_t guid_exit_boot_services =
 	{ 0x27abf055, 0xb1b8, 0x4c26, { 0x80, 0x48, 0x74, 0x8f, 0x37, 0xba, 0xa2, 0xdf } };
@@ -780,7 +785,7 @@ static efi_status_t EFIAPI efi_locate_protocol(const efi_guid_t *guid, void *key
 }
 
 /* Length without the end node, 0 if the path is malformed */
-static efi_uintn_t device_path_size(const efi_device_path_t *dp)
+efi_uintn_t efi_device_path_size(const efi_device_path_t *dp)
 {
 	const uint8_t *start = (const uint8_t *)dp;
 
@@ -792,6 +797,29 @@ static efi_uintn_t device_path_size(const efi_device_path_t *dp)
 	return (const uint8_t *)dp - start;
 }
 
+efi_device_path_t *efi_append_node(const efi_device_path_t *dp, uint8_t type,
+				   uint8_t subtype, const void *data,
+				   efi_uintn_t size)
+{
+	efi_uintn_t old = dp ? efi_device_path_size(dp) : 0;
+	uint8_t *new = efi_alloc(old + size + 2 * sizeof(*dp));
+	efi_device_path_t *node = (efi_device_path_t *)(new + old);
+
+	if (!new)
+		return NULL;
+	memcpy(new, dp, old);
+	node->type = type;
+	node->subtype = subtype;
+	node->length[0] = size + sizeof(*node);
+	node->length[1] = (size + sizeof(*node)) >> 8;
+	memcpy(node + 1, data, size);
+	node = (efi_device_path_t *)((uint8_t *)(node + 1) + size);
+	node->type = EFI_DP_END;
+	node->subtype = EFI_DP_END_ENTIRE;
+	node->length[0] = sizeof(*node);
+	return (efi_device_path_t *)new;
+}
+
 static efi_status_t EFIAPI efi_locate_device_path(const efi_guid_t *guid,
 						  efi_device_path_t **path,
 						  efi_handle_t *device)
@@ -801,13 +829,13 @@ static efi_status_t EFIAPI efi_locate_device_path(const efi_guid_t *guid,
 
 	if (!guid || !path || !*path)
 		return EFI_INVALID_PARAMETER;
-	path_size = device_path_size(*path);
+	path_size = efi_device_path_size(*path);
 	for (h = handles; h; h = h->next) {
 		struct protocol *p = find_protocol(h, &efi_guid_device_path);
 
 		if (!p || !p->interface || !find_protocol(h, guid))
 			continue;
-		size = device_path_size(p->interface);
+		size = efi_device_path_size(p->interface);
 		if (size > path_size || memcmp(p->interface, *path, size))
 			continue;
 		if (!best || size > best_size) {

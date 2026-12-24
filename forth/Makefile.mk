@@ -75,7 +75,8 @@ OPENBIOS_DICT_SRCS += \
 	forth/system/ciface.fs \
 	forth/system/preopen.fs \
 	forth/system/memmap.fs \
-	forth/system/load-base.fs
+	forth/system/load-base.fs \
+	forth/system/efi.fs
 
 # Embedded binary ROM assets (.rodata)
 $(eval $(call add-romasset,forth/device/font_8x8.bin,romfont-8x8))

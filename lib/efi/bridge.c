@@ -11,6 +11,9 @@
  */
 
 #include "config.h"
+#include "libc/stdlib.h"
+#include "libc/string.h"
+#include "libc/vsprintf.h"
 #include "libopenbios/bindings.h"
 #include "libopenbios/efi.h"
 #include "efi.h"
@@ -42,6 +45,136 @@ void efi_quiesce(void)
 	eword("quiesce", 0);
 }
 
+/* Methods of an instance, called with exceptions caught. Returns nonzero if
+ * there is no such method or it failed. */
+static int call_method(const char *name, unsigned long ih, int nargs)
+{
+	push_str(name);
+	PUSH(ih);
+	return eword("$call-method", nargs + 3);
+}
+
+int efi_open_next_disk(struct efi_disk_info *info)
+{
+	phandle_t ph = info->device;
+	ihandle_t ih;
+	char *name;
+
+	while ((ph = dt_iterate_type(ph, "block"))) {
+		/* open-dev takes a path */
+		PUSH_ph(ph);
+		if (eword("get-package-path", 1))
+			continue;
+		if (eword("open-dev", 2))
+			continue;
+		ih = POP_ih();
+		if (!ih)
+			continue;
+
+		info->device = ph;
+		info->disk = ih;
+		name = get_property(ph, "name", NULL);
+		info->removable = name && !strcmp(name, "cdrom");
+		if (!call_method("block-size", ih, 0)) {
+			info->block_size = POP();
+			if (!call_method("#blocks", ih, 0)) {
+				info->blocks = POP();
+				if (info->block_size && info->blocks &&
+				    info->blocks != (ucell)-1)
+					return 1;
+			}
+		}
+		close_dev(ih);
+	}
+	return 0;
+}
+
+static int transfer(const char *method, unsigned long disk, uint64_t block,
+		    uint64_t count, const void *buf)
+{
+	PUSH(pointer2cell(buf));
+	PUSH(block);
+	PUSH(count);
+	if (call_method(method, disk, 3))
+		return -1;
+	return POP() == count ? 0 : -1;
+}
+
+int efi_read_disk(unsigned long disk, uint64_t block, uint64_t count, void *buf)
+{
+	return transfer("read-blocks", disk, block, count, buf);
+}
+
+int efi_write_disk(unsigned long disk, uint64_t block, uint64_t count,
+		   const void *buf)
+{
+	return transfer("write-blocks", disk, block, count, buf);
+}
+
+unsigned long efi_open_fat(unsigned long disk, uint64_t offset, const char *path)
+{
+	char number[17];
+
+	snprintf(number, sizeof(number), "%lx", (unsigned long)offset);
+	push_str(path);
+	push_str(number);
+	PUSH(disk);
+	if (eword("efi-open-file", 5))
+		return 0;
+	return POP();
+}
+
+void efi_close_fat(unsigned long file)
+{
+	PUSH(file);
+	eword("efi-close-file", 1);
+}
+
+/* ( size attr date time -- ) */
+static void pop_dirent(struct efi_dirent *d)
+{
+	d->time = POP();
+	d->date = POP();
+	d->attr = POP();
+	d->size = POP();
+}
+
+void efi_stat_fat(unsigned long file, struct efi_dirent *d)
+{
+	memset(d, 0, sizeof(*d));
+	if (!call_method("file-info", file, 0))
+		pop_dirent(d);
+}
+
+int efi_readdir_fat(unsigned long dir, unsigned long index, struct efi_dirent *d)
+{
+	ucell len;
+
+	PUSH(index);
+	if (call_method("dir-entry", dir, 1) || !POP())
+		return 0;
+	pop_dirent(d);
+	len = POP();
+	if (len > sizeof(d->name) - 1)
+		len = sizeof(d->name) - 1;
+	memcpy(d->name, cell2pointer(POP()), len);
+	d->name[len] = 0;
+	return 1;
+}
+
+long efi_read_fat(unsigned long file, uint64_t pos, void *buf, efi_uintn_t size)
+{
+	PUSH(pos);
+	PUSH(0);
+	if (call_method("seek", file, 2) || POP())
+		return -1;
+	PUSH(pointer2cell(buf));
+	PUSH(size);
+	if (call_method("read", file, 2))
+		return -1;
+	return POP();
+}
+
 /* The services keep their state, so that drivers can stay in memory */
 static void init_once(void)
 {
@@ -53,6 +186,7 @@ static void init_once(void)
 	efi_memory_init();
 	efi_boottime_init();
 	efi_console_init();
+	efi_disk_init();
 }
 
 /* ( -- ) Called by the pe-loader package */
@@ -94,7 +228,48 @@ unsigned int efi_go(void)
 	return status;
 }
 
+/* ( dev-str dev-len -- ) */
+static void boot_device(void)
+{
+	static const efi_char16_t path[] = EFI_BOOT_FILE;
+	char *name = pop_fstr_copy();
+	unsigned long device = 0;
+	efi_handle_t volume = NULL, handle;
+	efi_device_path_t *dp;
+	efi_status_t status;
+	int found = 0;
+
+	if (name) {
+		device = find_dev(name);
+		if (!device)
+			printk("No such device: %s\n", name);
+		free(name);
+		if (!device)
+			return;
+	}
+
+	init_once();
+	while ((volume = efi_next_volume(volume, device))) {
+		dp = efi_append_node(efi_get_protocol(volume, &efi_guid_device_path),
+				     EFI_DP_MEDIA, EFI_DP_FILE, path, sizeof(path));
+		if (!dp)
+			return;
+		status = efi_load_image(1, NULL, dp, NULL, 0, &handle);
+		efi_free(dp);
+		if (status == EFI_NOT_FOUND)
+			continue;
+		found = 1;
+		if (status == EFI_SUCCESS)
+			status = efi_start_image(handle, NULL, NULL);
+		printk("\nThe EFI boot loader returned status %lx\n", status);
+	}
+	if (!found)
+		printk("No EFI boot loader found\n");
+}
+
 void efi_bind_forth(void)
 {
+	PUSH_xt(bind_noname_func(boot_device));
+	feval("to (efi-boot)");
 	bind_func("(efi-init-program)", init_program);
 }

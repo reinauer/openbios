@@ -83,6 +83,7 @@ struct image {
 	efi_loaded_image_t info;
 	struct image *parent;		/* the image that started this one */
 	efi_handle_t handle;
+	efi_device_path_t *path;
 	void *entry;
 	uint64_t base;
 	efi_uintn_t pages;
@@ -258,7 +259,45 @@ static void free_image(struct image *image)
 {
 	if (image->pages)
 		efi_free_pages(image->base, image->pages);
+	efi_free_pool(image->path);
+	efi_free_pool(image->info.file_path);
 	efi_free(image);
+}
+
+static efi_device_path_t *copy_path(const efi_device_path_t *path)
+{
+	efi_uintn_t size = efi_device_path_size(path) + sizeof(*path);
+	void *copy = efi_alloc(size);
+
+	if (copy)
+		memcpy(copy, path, size);
+	return copy;
+}
+
+/* Read the file named by the file path nodes of a device path */
+static efi_status_t read_image(efi_handle_t volume, const efi_device_path_t *path,
+			       void **data, efi_uintn_t *size)
+{
+	efi_char16_t name[256];
+	unsigned int n = 0, i, len;
+
+	for (; path->type != EFI_DP_END;
+	     path = (const void *)((const uint8_t *)path + EFI_DP_LENGTH(path))) {
+		const uint8_t *s = (const uint8_t *)(path + 1);
+
+		if (path->type != EFI_DP_MEDIA || path->subtype != EFI_DP_FILE)
+			return EFI_NOT_FOUND;
+		if (n && name[n - 1] != '\\' && n < 255)
+			name[n++] = '\\';
+		len = (EFI_DP_LENGTH(path) - sizeof(*path)) / 2;
+		for (i = 0; i < len && (s[2 * i] | s[2 * i + 1]); i++) {
+			if (n == 255)
+				return EFI_NOT_FOUND;
+			name[n++] = s[2 * i] | s[2 * i + 1] << 8;
+		}
+	}
+	name[n] = 0;
+	return efi_read_file(volume, name, data, size);
 }
 
 efi_status_t EFIAPI efi_load_image(efi_bool_t boot_policy, efi_handle_t parent,
@@ -266,25 +305,45 @@ efi_status_t EFIAPI efi_load_image(efi_bool_t boot_policy, efi_handle_t parent,
 				   efi_uintn_t source_size, efi_handle_t *handle)
 {
 	struct image *image;
+	efi_device_path_t *file = path;
+	efi_handle_t device = NULL;
 	efi_status_t status;
+	void *data = NULL;
 
 	if (!handle || (!source && !path))
 		return EFI_INVALID_PARAMETER;
-	if (!source)
-		return EFI_NOT_FOUND;
+	if (path)
+		efi_bs.locate_device_path(&efi_guid_file_system, &file, &device);
+	if (!source) {
+		if (!device)
+			return EFI_NOT_FOUND;
+		status = read_image(device, file, &data, &source_size);
+		if (status != EFI_SUCCESS)
+			return status;
+		source = data;
+	}
 
 	image = efi_alloc(sizeof(*image));
-	if (!image)
+	if (!image) {
+		efi_free_pool(data);
 		return EFI_OUT_OF_RESOURCES;
+	}
+	if (path) {
+		/* The program may free its path */
+		image->path = copy_path(path);
+		image->info.file_path = copy_path(file);
+	}
+	image->info.device_handle = device;
 	image->info.revision = 0x1000;
 	image->info.parent_handle = parent;
 	image->info.system_table = &efi_st;
 
 	status = load_pe(image, source, source_size);
+	efi_free_pool(data);
 	if (status == EFI_SUCCESS)
 		status = efi_bs.install_multiple(&image->handle,
 				&efi_guid_loaded_image, &image->info,
-				&efi_guid_loaded_image_device_path, path, NULL);
+				&efi_guid_loaded_image_device_path, image->path, NULL);
 	if (status != EFI_SUCCESS) {
 		free_image(image);
 		return status;
