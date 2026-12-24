@@ -331,21 +331,25 @@ variable fc-tmp-depth
   fcode-c@ ;
 
 \ Check if a forward b?branch targets a b(>resolve) immediately preceded by a
-\ backward bbranch (0x13 with negative offset), which uniquely identifies WHILE.
+\ backward bbranch, which identifies WHILE. The bytes of a bbranch can also be
+\ the end of another token followed by a third one, so check that the branch
+\ goes back to a b(<mark) as well.
 \ Note: IEEE 1275 offsets are relative to the first byte of the offset field,
 \ while fcode-stream has already advanced past the 2-byte (or 1-byte) offset.
 : fc-is-while? ( off -- flag )
+  ?fcode-offset16 if 6 else 4 then -
+  fcode-spread * fcode-stream +
+  dup fc-peek-c@ 13 <> if drop false exit then
+  fcode-spread +                        \ address of the offset
+  dup fc-peek-c@ dup 80 and 0= if 2drop false exit then
   ?fcode-offset16 if
-    6 - fcode-spread * fcode-stream +
-    dup fc-peek-c@ 13 = if
-      fcode-spread + fc-peek-c@ 80 and 0<>
-    else drop false then
+    8 lshift over fcode-spread + fc-peek-c@ or h# 10000 -
   else
-    4 - fcode-spread * fcode-stream +
-    dup fc-peek-c@ 13 = if
-      fcode-spread + fc-peek-c@ 80 and 0<>
-    else drop false then
-  then ;
+    h# 100 -
+  then
+  1- fcode-spread * +                   \ address before the branch target
+  dup fcode-stream-start u< if drop false exit then
+  fc-peek-c@ h# b1 = ;
 
 : fc-bind-xt ( xt -- )
   fc-def-num @ dup >r fcode-ptr !
