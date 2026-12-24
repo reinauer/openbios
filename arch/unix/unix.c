@@ -542,8 +542,17 @@ unix_get_msecs(void)
 	return (now_ms - start_ms);
 }
 
+static void
+unix_power_off(void)
+{
+	fflush(stdout);
+	exit_terminal();
+	exit(0);
+}
+
 const struct arch_hooks arch_hooks = {
 	.msecs = unix_get_msecs,
+	.power_off = unix_power_off,
 };
 
 #ifdef CONFIG_PLUGINS
