@@ -559,6 +559,12 @@ overload
   sd-bs@ ?dup 0= if esp-blk-size then
 ;
 
+\ sd-sectors counts units of 512 bytes, whatever the block size is
+: (sd-#blocks) ( id -- n )
+  dup sd-sectors@
+  swap (sd-block-size) esp-blk-size / 1 max /
+;
+
 : (sd-max-transfer) ( -- n )
   esp-max-xfer
 ;
@@ -678,6 +684,7 @@ headerless
   then
   " external" evaluate
   " : block-size my-unit nip "(22 20)(sd-block-size)"(22) $call-parent ;" evaluate
+  " : #blocks my-unit nip "(22 20)(sd-#blocks)"(22) $call-parent ;" evaluate
   " : max-transfer "(22 20)(sd-max-transfer)"(22) $call-parent ;" evaluate
   " : read-blocks my-unit nip "(22 20)(sd-read-blocks)"(22) $call-parent ;" evaluate
   " : load "(22 20)(load-dev)"(22) $find if my-self swap execute else 2drop drop 0 then ;" evaluate
