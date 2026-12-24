@@ -9,7 +9,8 @@
  * Power off enters the ACPI S5 state. The registers come from the FADT and
  * the sleep type from the \_S5_ package in the DSDT or an SSDT, so no AML
  * interpreter is needed. Without ACPI tables, fall back to the PM registers
- * of Intel south bridges, as coreboot's FILO boot loader does.
+ * of Intel south bridges, as coreboot's FILO boot loader does. The Xbox has
+ * neither and leaves both jobs to its system management controller.
  */
 
 #include "config.h"
@@ -378,12 +379,59 @@ static void intel_power_off(void)
 	}
 }
 
+#ifdef CONFIG_XBOX
+/* SMBus controller of the MCPX, similar to the AMD-756 */
+#define SMBUS_STATUS		0xc000
+#define SMBUS_CONTROL		0xc002
+#define SMBUS_ADDRESS		0xc004
+#define SMBUS_DATA		0xc006
+#define SMBUS_COMMAND		0xc008
+#define SMBUS_STS_COLLISION	(1 << 1)
+#define SMBUS_STS_BUSY		(1 << 3)
+#define SMBUS_START_BYTE	0x0a
+
+#define SMC_ADDRESS		0x10
+#define SMC_POWER		0x02	/* power control register */
+#define SMC_POWER_RESET		0x01
+#define SMC_POWER_OFF		0x80
+
+static void smbus_wait_idle(void)
+{
+	int i;
+
+	for (i = 0; i < 100000 && (inw(SMBUS_STATUS) & SMBUS_STS_BUSY); i++)
+		short_delay(1);
+}
+
+static void smc_power(uint8_t val)
+{
+	int tries;
+
+	for (tries = 0; tries < 10; tries++) {
+		smbus_wait_idle();
+		outw(inw(SMBUS_STATUS), SMBUS_STATUS);	/* clear old status */
+		outb(SMC_ADDRESS << 1, SMBUS_ADDRESS);
+		outb(SMC_POWER, SMBUS_COMMAND);
+		outw(val, SMBUS_DATA);
+		outb(SMBUS_START_BYTE, SMBUS_CONTROL);
+		short_delay(10);
+		smbus_wait_idle();
+		if (!(inw(SMBUS_STATUS) & SMBUS_STS_COLLISION))
+			break;
+	}
+	short_delay(1000000);
+}
+#endif
+
 /* Returns only if the machine is still on */
 static void x86_power_off(void)
 {
+#ifdef CONFIG_XBOX
+	smc_power(SMC_POWER_OFF);
+#endif
 	acpi_power_off();
 	intel_power_off();
-	printk("power-off: no working ACPI or Intel power management found\n");
+	printk("power-off: not supported on this machine\n");
 }
 
 static void x86_reset(void)
@@ -395,6 +443,9 @@ static void x86_reset(void)
 	} __attribute__((packed)) no_idt = { 0, 0 };
 	int i;
 
+#ifdef CONFIG_XBOX
+	smc_power(SMC_POWER_RESET);
+#endif
 	if (fadt && le32(fadt + 4) > FADT_RESET_VALUE &&
 	    (le32(fadt + FADT_FLAGS) & FADT_FLAG_RESET_REG) &&
 	    gas_write8(fadt + FADT_RESET_REG, fadt[FADT_RESET_VALUE]))
