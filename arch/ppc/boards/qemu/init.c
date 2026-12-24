@@ -848,9 +848,28 @@ static void adler32(void)
     RET(s2 << 16 | s1);
 }
 
-/* power-off and reset-all come from the CUDA and PMU drivers */
+/* System control port A: a rising edge on bit 0 resets a PReP machine */
+#define PREP_PORT_92        0x92
+#define PREP_PORT_92_RESET  0x01
+
+static void
+ppc_reset(void)
+{
+    uint8_t val;
+
+    if (is_apple()) {
+        printk("reset-all: no CUDA or PMU found\n");
+        return;
+    }
+    val = inb(PREP_PORT_92) & ~PREP_PORT_92_RESET;
+    outb(val, PREP_PORT_92);
+    outb(val | PREP_PORT_92_RESET, PREP_PORT_92);
+}
+
+/* The CUDA and PMU drivers provide power-off, and reset-all on Macs */
 const struct arch_hooks arch_hooks = {
     .msecs = ppc_get_msecs,
+    .reset = ppc_reset,
     .sync_icache = flush_icache_range,
 };
 
