@@ -451,7 +451,9 @@ void coreboot_dt_init(const struct sys_info *info)
 	}
 	fword("finish-device");
 
-	/* Wire coreboot serial console into pc-serial FCode driver if available */
+	/* The table does not tell the type of the UART. Boards with another one
+	 * do not have the pc-serial driver, and create the node themselves. */
+#ifdef CONFIG_DRIVER_PC_SERIAL
 	if (cb->has_serial && cb->serial_base) {
 		uint32_t shift = 0;
 
@@ -495,6 +497,7 @@ void coreboot_dt_init(const struct sys_info *info)
 		}
 		fword("finish-device");
 	}
+#endif
 
 	device_end();
 }
