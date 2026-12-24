@@ -268,10 +268,7 @@ host-bigendian? constant cpu-be?
 \ Virtio-blk controller & per-instance state
 \ -------------------------------------------------------------------------
 
-0 value v-common-cfg
-0 value v-device-cfg
-0 value v-notify-base
-4 value v-notify-mult
+fload virtio-pci.fs
 false value v-configured?
 false value v-iommu?
 
@@ -381,10 +378,7 @@ vblk-sector-size value v-blk-size
 \ -------------------------------------------------------------------------
 
 : vblk-read-props ( -- )
-  " common-cfg" prop-addr? if to v-common-cfg then
-  " device-cfg" prop-addr? if to v-device-cfg then
-  " notify-base" prop-addr? if to v-notify-base then
-  " notify-mult" prop-int? if to v-notify-mult then
+  virtio-pci-probe drop
 ;
 
 : vblk-setup-vq ( -- ok? )
@@ -715,11 +709,11 @@ headerless
 ;
 
 : virtio-blk-init ( -- )
+  virtio-pci-probe 0= if exit then
   " name" has-prop? 0= if
     " disk" device-name
   then
   " block" device-type
-  vblk-read-props
   quiesce-add-xt ?dup if
     cur-phandle ?dup if swap execute else drop then
   then

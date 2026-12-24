@@ -744,13 +744,45 @@ headerless
   r> drop
 ;
 
+0 value lsi-bar-reg
+0 value lsi-bar-sz
+0 value lsi-bar-lo
+0 value lsi-bar-mid
+0 value lsi-bar-hi
+
+: lsi-map-bar ( bar-reg size -- virt )
+  to lsi-bar-sz to lsi-bar-reg
+  " assigned-addresses" get-my-property if 0 exit then
+  begin dup d# 20 >= while
+    decode-phys to lsi-bar-hi to lsi-bar-mid to lsi-bar-lo
+    decode-int drop decode-int drop
+    lsi-bar-hi h# ff and lsi-bar-reg = if
+      2drop
+      lsi-bar-lo lsi-bar-mid lsi-bar-hi lsi-bar-sz " pci-map-in" $call-parent
+      exit
+    then
+  repeat
+  2drop 0
+;
+
+: lsi-pci-setup ( -- )
+  " mmio" has-prop? if exit then
+  my-space 4 + " config-w@" $call-parent
+  6 or
+  my-space 4 + " config-w!" $call-parent
+  h# 14 h# 400 lsi-map-bar ?dup if
+    dup encode-int " address" property
+    encode-int " mmio" property
+  then
+  h# 18 h# 400 lsi-map-bar ?dup if
+    encode-int " ram" property
+  then
+;
+
 : lsi-driver-init ( -- )
-  " name" has-prop? 0= if
-    " lsi53c810" device-name
-  then
-  " device_type" has-prop? 0= if
-    " scsi" device-type
-  then
+  lsi-pci-setup
+  " lsi53c810" device-name
+  " scsi" device-type
   " #address-cells" has-prop? 0= if
     2 encode-int " #address-cells" property
   then

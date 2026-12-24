@@ -187,9 +187,7 @@ host-bigendian? constant cpu-be?
 \ VirtIO SCSI HBA & per-target state
 \ -------------------------------------------------------------------------
 
-0 value v-common-cfg
-0 value v-notify-base
-4 value v-notify-mult
+fload virtio-pci.fs
 false value v-configured?
 
 \ Request queue (VQ 2)
@@ -215,9 +213,7 @@ create tgt-bs      vscsi-max-targets cells allot
 create tgt-nblks   vscsi-max-targets cells allot
 
 : vscsi-read-props ( -- )
-  " common-cfg" prop-addr? if to v-common-cfg then
-  " notify-base" prop-addr? if to v-notify-base then
-  " notify-mult" prop-int? if to v-notify-mult then
+  virtio-pci-probe drop
 ;
 
 : rq-notify ( -- )
@@ -616,11 +612,11 @@ headerless
 ;
 
 : virtio-scsi-init ( -- )
-  " name" has-prop? 0= if " virtio-scsi" device-name then
+  virtio-pci-probe 0= if exit then
+  " virtio-scsi" device-name
   " scsi" device-type
   2 encode-int " #address-cells" property
   0 encode-int " #size-cells" property
-  vscsi-read-props
   quiesce-add-xt ?dup if
     cur-phandle ?dup if swap execute else drop then
   then

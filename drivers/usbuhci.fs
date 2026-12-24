@@ -1443,8 +1443,8 @@ headerless
     parent-xt ?dup if execute to hc-parent-ph else drop then
   then
 
-  " name" has-prop? 0= if " usb" device-name then
-  " device_type" has-prop? 0= if " usb" device-type then
+  " usb" device-name
+  " usb" device-type
   1 encode-int " #address-cells" property
   0 encode-int " #size-cells" property
 

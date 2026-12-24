@@ -1207,6 +1207,65 @@ false value pio-write?
   then
 ;
 
+0 value pbi-reg
+0 value pbi-hi
+0 value pbi-lo
+
+: pci-io-bar@ ( bar-reg -- base | 0 )
+  to pbi-reg
+  " assigned-addresses" get-my-property if 0 exit then
+  begin dup d# 20 >= while
+    decode-int to pbi-hi
+    decode-int drop
+    decode-int to pbi-lo
+    decode-int drop
+    decode-int drop
+    pbi-hi h# ff and pbi-reg = if
+      2drop pbi-lo h# 0f invert and exit
+    then
+  repeat
+  2drop 0
+;
+
+: str= ( a1 l1 a2 l2 -- flag )
+  rot over <> if 3drop false exit then
+  comp 0=
+;
+
+: node-prop-has? ( val-a val-l prop-a prop-l path-a path-l -- flag )
+  find-dev-xt ?dup 0= if 2drop 2drop 2drop false exit then
+  execute 0= if 2drop 2drop false exit then
+  get-package-property if 2drop false exit then
+  begin dup 0> while
+    decode-string                      ( va vl prop' len' s l )
+    5 pick 5 pick str= if
+      2drop 2drop true exit
+    then
+  repeat
+  2drop 2drop false
+;
+
+: ide-probe-pci ( -- )
+  " ide" device-name
+  " ide" device-type
+  h# 10 pci-io-bar@
+  h# 14 pci-io-bar@ 2+
+  h# 18 pci-io-bar@
+  h# 1c pci-io-bar@ 2+
+  " device-tree" " name" " /" node-prop-has? if
+    " ata" " ata" 1 0
+  else
+    " ide" " ide" 0
+    " sun4u" " compatible" " /" node-prop-has?
+    " pci-host-ecam-generic" " compatible" " /pci" node-prop-has? or if
+      0
+    else
+      1
+    then
+  then
+  (ide-probe-bus)
+;
+
 : ide-driver-init ( -- )
   ide-register-globals
   " io-base" has-prop?
@@ -1214,8 +1273,12 @@ false value pio-write?
   " AAPL,address" has-prop? or if
     (ide-probe-chan)
   else
-    " name" has-prop? 0= if
-      " ide" device-name
+    " assigned-addresses" has-prop? if
+      ide-probe-pci
+    else
+      " name" has-prop? 0= if
+        " ide" device-name
+      then
     then
   then
 ;

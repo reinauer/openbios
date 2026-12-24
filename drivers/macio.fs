@@ -991,8 +991,69 @@ create cuda-obuf d# 16 allot
 \ MacIO controller initialization entry point
 \ -------------------------------------------------------------------------
 
+0 value mr-acc-a
+0 value mr-acc-l
+0 value mr-hi
+0 value mr-mid
+0 value mr-lo
+0 value mr-sz
+
+: macio-build-ranges ( -- )
+  " ranges" has-prop? if exit then
+  " assigned-addresses" cur-phandle ?dup 0= if drop exit then
+  get-package-property if exit then
+  0 to mr-acc-l
+  begin dup d# 20 >= while
+    decode-int to mr-hi
+    decode-int to mr-mid
+    decode-int to mr-lo
+    decode-int drop
+    decode-int to mr-sz
+    0 encode-int
+    mr-hi encode-int encode+
+    mr-mid encode-int encode+
+    mr-lo encode-int encode+
+    mr-sz encode-int encode+
+    mr-acc-l if
+      mr-acc-a mr-acc-l 2swap encode+
+    then
+    to mr-acc-l to mr-acc-a
+  repeat
+  2drop
+  mr-acc-l if
+    mr-acc-a mr-acc-l " ranges" property
+  then
+;
+
+: macio-set-identity ( -- )
+  " mac-io" device-name
+  " mac-io" device-type
+  1 encode-int " #address-cells" property
+  1 encode-int " #size-cells" property
+  1 encode-int " #interrupt-cells" property
+  " device-id" prop-int? if
+    case
+      h# 10 of
+        " AAPL,343S1201" model
+        " heathrow" encode-string " compatible" property
+      endof
+      h# 17 of
+        " AAPL,343S1211" model
+        " paddington" encode-string " heathrow" encode-string encode+
+        " compatible" property
+      endof
+      h# 22 of
+        " AAPL,Keylargo" model
+        " Keylargo" encode-string " compatible" property
+      endof
+    endcase
+  then
+;
+
 : macio-init ( -- )
   cur-phandle to macio-ph
+  macio-set-identity
+  macio-build-ranges
   detect-macio-model
   resolve-macio-base to macio-base
 
@@ -1007,12 +1068,6 @@ create cuda-obuf d# 16 allot
   else
     " /pci/mac-io" macio-path-store
   then
-
-  " name" has-prop? 0= if " mac-io" device-name then
-  " device_type" has-prop? 0= if " mac-io" device-type then
-  " #address-cells" has-prop? 0= if 1 encode-int " #address-cells" property then
-  " #size-cells" has-prop? 0= if 1 encode-int " #size-cells" property then
-  " #interrupt-cells" has-prop? 0= if 1 encode-int " #interrupt-cells" property then
 
   install-dma-relays
 

@@ -172,10 +172,7 @@ host-bigendian? constant cpu-be?
 \ Device & dual-virtqueue state (VQ 0 = RX, VQ 1 = TX)
 \ -------------------------------------------------------------------------
 
-0 value v-common-cfg
-0 value v-device-cfg
-0 value v-notify-base
-4 value v-notify-mult
+fload virtio-pci.fs
 false value v-configured?
 6 buffer: v-mac
 
@@ -209,10 +206,7 @@ false value v-configured?
 0 value tx-buf-iova
 
 : vnet-read-props ( -- )
-  " common-cfg" prop-addr? if to v-common-cfg then
-  " device-cfg" prop-addr? if to v-device-cfg then
-  " notify-base" prop-addr? if to v-notify-base then
-  " notify-mult" prop-int? if to v-notify-mult then
+  virtio-pci-probe drop
 ;
 
 : vnet-read-mac ( -- )
@@ -513,9 +507,9 @@ headerless
 ;
 
 : virtio-net-init ( -- )
-  " name" has-prop? 0= if " virtio-net" device-name then
+  virtio-pci-probe 0= if exit then
+  " virtio-net" device-name
   " network" device-type
-  vnet-read-props
   v-device-cfg 0<> if
     vnet-read-mac
     v-mac 6 encode-bytes " local-mac-address" property

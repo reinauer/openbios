@@ -560,13 +560,42 @@ headerless
   loop
 ;
 
+0 value ahci-bar-lo
+0 value ahci-bar-mid
+0 value ahci-bar-hi
+0 value ahci-bar-sz
+
+: ahci-pci-setup ( -- addr )
+  " address" prop-int? if ?dup if exit then then
+  my-space 4 + " config-w@" $call-parent
+  6 or
+  my-space 4 + " config-w!" $call-parent
+  " assigned-addresses" get-my-property if 0 exit then
+  begin dup d# 20 >= while
+    decode-phys to ahci-bar-hi to ahci-bar-mid to ahci-bar-lo
+    decode-int drop decode-int         ( prop' len' sz )
+    ahci-bar-hi h# ff and h# 24 = if
+      to ahci-bar-sz 2drop
+      ahci-bar-lo ahci-bar-mid ahci-bar-hi ahci-bar-sz " pci-map-in" $call-parent
+      dup d# 16 rshift d# 16 rshift ?dup if
+        encode-int 2 pick encode-int encode+ " address" property
+      else
+        dup encode-int " address" property
+      then
+      exit
+    then
+    drop
+  repeat
+  2drop 0
+;
+
 : ahci-init ( -- )
-  " name" has-prop? 0= if " sata" device-name then
-  " device_type" has-prop? 0= if " sata" device-type then
+  ahci-pci-setup dup 0= if drop exit then to hba
+  " sata" device-name
+  " sata" device-type
   1 encode-int " #address-cells" property
   0 encode-int " #size-cells" property
   install-dma-relays
-  " address" prop-int? if to hba then
   configure 0= if exit then
   quiesce-add-xt ?dup if cur-phandle swap execute then
   probe-ports

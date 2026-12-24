@@ -211,10 +211,7 @@ create ev-map-shift
 \ Device & eventq (VQ 0) state
 \ -------------------------------------------------------------------------
 
-0 value v-common-cfg
-0 value v-device-cfg
-0 value v-notify-base
-4 value v-notify-mult
+fload virtio-pci.fs
 false value v-configured?
 false value is-mouse?
 
@@ -250,10 +247,7 @@ false value ms-abs-valid?
 false value ms-dirty?
 
 : vinp-read-props ( -- )
-  " common-cfg" prop-addr? if to v-common-cfg then
-  " device-cfg" prop-addr? if to v-device-cfg then
-  " notify-base" prop-addr? if to v-notify-base then
-  " notify-mult" prop-int? if to v-notify-mult then
+  virtio-pci-probe drop
 ;
 
 : vinp-ev-bits-size ( ev-type -- size )
@@ -593,7 +587,7 @@ headerless
 ;
 
 : virtio-input-init ( -- )
-  vinp-read-props
+  virtio-pci-probe 0= if exit then
   vinp-detect-kind
   is-mouse? if
     " mouse" device-name

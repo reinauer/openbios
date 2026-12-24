@@ -307,7 +307,34 @@ headerless
   then
 ;
 
+: vga-prop-int? ( str len -- val true | false )
+  get-my-property if false exit then
+  decode-int nip nip true
+;
+
 : qemu-vga-driver-init
+  \ Enable PCI Bus Master (required by MacOS/PowerPC display drivers)
+  my-space 4 + " config-w@" $call-parent
+  4 or
+  my-space 4 + " config-w!" $call-parent
+
+  \ Require a 32-bit assigned framebuffer BAR0
+  cfg-bar0 pci-bar>pci-addr 0= if exit then
+  2drop                                ( lo mid )
+  0<> swap 0= or if exit then
+
+  " vendor-id" vga-prop-int? if h# 1234 = else false then
+  " device-id" vga-prop-int? if h# 1111 = else false then and if
+    " QEMU,VGA" device-name
+    " display" device-type
+    " QEMU VGA" model
+    " VGA" encode-string " compatible" property
+  then
+
+  openbios-video-width 0= if
+    " setup-video" $find if execute else 2drop then
+  then
+
   mode-props
 
   \ Is the VGA NDRV driver enabled? (PPC only)

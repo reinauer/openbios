@@ -1521,6 +1521,38 @@ headerless
   swap d# 32 lshift or
 ;
 
+0 value xbar-lo
+0 value xbar-mid
+0 value xbar-hi
+0 value xbar-sz
+
+: xhci-pci-setup ( -- )
+  my-space 4 + " config-w@" $call-parent
+  6 or
+  my-space 4 + " config-w!" $call-parent
+;
+
+: map-xhci-bar0 ( -- addr | 0 )
+  registers ?dup if exit then
+  " assigned-addresses" get-my-property if 0 exit then
+  begin dup d# 20 >= while
+    decode-phys to xbar-hi to xbar-mid to xbar-lo
+    decode-int drop decode-int         ( prop' len' sz )
+    xbar-hi h# ff and h# 10 = if
+      to xbar-sz 2drop
+      xbar-lo xbar-mid xbar-hi xbar-sz " pci-map-in" $call-parent
+      dup d# 16 rshift d# 16 rshift ?dup if
+        encode-int 2 pick encode-int encode+ " address" property
+      else
+        dup encode-int " address" property
+      then
+      exit
+    then
+    drop
+  repeat
+  2drop 0
+;
+
 : usbxhci-init ( -- )
   active-pkg-xt ?dup if execute else 0 then
   dup 0= if drop my-self ?dup if ihandle>phandle else 0 then then
@@ -1529,8 +1561,8 @@ headerless
     parent-xt ?dup if execute to hc-parent-ph else drop then
   then
 
-  " name" has-prop? 0= if " usb" device-name then
-  " device_type" has-prop? 0= if " usb" device-type then
+  " usb" device-name
+  " usb" device-type
   1 encode-int " #address-cells" property
   0 encode-int " #size-cells" property
 
@@ -1538,7 +1570,8 @@ headerless
     cur-phandle ?dup if swap execute else drop then
   then
 
-  registers to x-cap
+  xhci-pci-setup
+  map-xhci-bar0 to x-cap
   xhci-hw-init
 ;
 

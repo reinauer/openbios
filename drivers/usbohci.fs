@@ -1394,6 +1394,24 @@ headerless
   loop
 ;
 
+: set-keylargo-usb-props ( -- )
+  " vendor-id" prop-int? if h# 106b = else false then
+  " device-id" prop-int? if h# 003f = else false then and 0= if exit then
+  0
+  hc-parent-ph ?dup if
+    child begin dup while
+      " AAPL,bus-id" 2 pick get-package-property 0= if
+        2drop swap 1+ swap
+      then
+      peer
+    repeat
+    drop
+  then
+  dup 1 and if " usb1u148" else " usb0u048" then
+  encode-string " AAPL,clock-id" property
+  1+ encode-int " AAPL,bus-id" property
+;
+
 : usbohci-init ( -- )
   active-pkg-xt ?dup if execute else 0 then
   dup 0= if drop my-self ?dup if ihandle>phandle else 0 then then
@@ -1402,10 +1420,11 @@ headerless
     parent-xt ?dup if execute to hc-parent-ph else drop then
   then
 
-  " name" has-prop? 0= if " usb" device-name then
-  " device_type" has-prop? 0= if " usb" device-type then
+  " usb" device-name
+  " usb" device-type
   1 encode-int " #address-cells" property
   0 encode-int " #size-cells" property
+  set-keylargo-usb-props
 
   quiesce-add-xt ?dup if
     cur-phandle ?dup if swap execute else drop then

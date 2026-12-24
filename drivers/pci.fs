@@ -125,17 +125,13 @@ headerless
 " find-dev"           (find-xt) value find-dev-xt
 " get-package-path"   (find-xt) value get-pkg-path-xt
 " $eval-fcode-module" (find-xt) value eval-mod-xt
-" find-fcode-module"  (find-xt) value find-mod-xt
 " (property)"         (find-xt) value (property)-xt
 " (is-user-word)"     (find-xt) value is-user-word-xt
 " is-call-parent"     (find-xt) value is-call-parent-xt
 " is-open"            (find-xt) value is-open-xt
-" is-deblocker"       (find-xt) value is-deblocker-xt
 " external"           (find-xt) value external-xt
-" open-dev"           (find-xt) value open-dev-xt
 " evaluate"           (find-xt) value evaluate-xt
 " fw-cfg-read-i16"    (find-xt) value fw-cfg-i16-xt
-" fw-cfg-read-file"   (find-xt) value fw-cfg-file-xt
 " setup-video"        (find-xt) value setup-video-xt
 " map-pages"          (find-xt) value map-pages-xt
 " (pci-map-io)"       (find-xt) value pci-map-io-xt
@@ -153,7 +149,6 @@ headerless
 " spacec!"            (find-xt) value spacec!-xt
 " spacew!"            (find-xt) value spacew!-xt
 " spacel!"            (find-xt) value spacel!-xt
-" (ide-probe-bus)"    (find-xt) value ide-probe-bus-xt
 " keep-pci-allocation?" (find-xt) value keep-alloc-xt
 " (phys-bits)"        (find-xt) value phys-bits-xt
 
@@ -219,8 +214,6 @@ cfg-mode-pio  value pci-cfg-mode
 
 create pci-irq-map d# 4 cells allot
 create pci-unit-buf d# 48 allot
-create pci-path-buf d# 160 allot
-0 value pci-path-len
 
 \ Per-device scan arrays (7 BARs: 0..5 + expansion ROM at 6)
 create dev-regions  d# 7 cells allot
@@ -283,14 +276,6 @@ create dev-sizes    d# 7 cells allot
     >r 2swap encode-string 2swap r> set-node-prop
   else
     2drop 2drop
-  then
-;
-
-: has-fcode-module? ( str len -- flag )
-  find-mod-xt ?dup if
-    execute if 2drop true else false then
-  else
-    2drop false
   then
 ;
 
@@ -359,31 +344,6 @@ create dev-sizes    d# 7 cells allot
   else
     2drop 1
   then
-;
-
-0 value sp-sfx
-0 value sp-slen
-
-\ Snapshot current node path + suffix into dedicated pci-path-buf (pocket-safe)
-: make-cur-child-path ( sfx-str sfx-len -- str len )
-  to sp-slen to sp-sfx
-  0 to pci-path-len
-  get-pkg-path-xt ?dup if
-    cur-phandle swap execute
-    d# 159 sp-slen - min to pci-path-len
-    pci-path-buf pci-path-len move
-  then
-  sp-sfx pci-path-buf pci-path-len + sp-slen move
-  pci-path-len sp-slen + to pci-path-len
-  0 pci-path-buf pci-path-len + c!
-  pci-path-buf pci-path-len
-;
-
-: set-cur-nvram-aliases ( dev-sfx sfx-len -- )
-  make-cur-child-path
-  2dup " eeprom" set-alias
-  2dup " rtc"    set-alias
-       " nvram"  set-alias
 ;
 
 \ -------------------------------------------------------------------------
@@ -612,16 +572,6 @@ h# fe800000 value pci-iova-cursor
   mp-phys
 ;
 
-: map-ebus-region ( host-phys size -- virt )
-  ofmem-map-io-xt ?dup if
-    >r 0 swap r> execute exit
-  then
-  ofmem-map-io2-xt ?dup if
-    >r 0 swap r> execute exit
-  then
-  map-host-region
-;
-
 0 value pv-sz
 
 : pci-phys>virt ( phys.lo phys.mid phys.hi size -- virt )
@@ -649,6 +599,41 @@ h# fe800000 value pci-iova-cursor
     pv-sz map-host-region
     0                                  ( virt dummy-for-endcase )
   endcase
+;
+
+\ Contents of a base address register, without its flags
+: bar-base@ ( phys.hi -- base.lo base.mid )
+  h# ffffff and dup cfg-l@             ( cfg-addr bar )
+  over h# ff and pci-reg-rom-addr = if
+    nip h# 7ff invert and 0 exit
+  then
+  dup 1 and if nip 3 invert and 0 exit then
+  dup 6 and 4 = if
+    swap 4 + cfg-l@
+  else
+    nip 0
+  then
+  swap h# f invert and swap
+;
+
+0 value br-hi
+0 value br-lo
+0 value br-mid
+
+\ An address with the non-relocatable bit clear can be an offset into the
+\ BAR that phys.hi names. BARs are aligned to their size, so an offset is
+\ always smaller than the address in the BAR.
+: bar-relative>pci ( phys.lo phys.mid phys.hi -- phys.lo' phys.mid' phys.hi )
+  dup to br-hi
+  br-hi pci-flag-nonreloc and 0<>
+  br-hi h# ff and pci-reg-bar0 < or
+  br-hi d# 24 rshift 3 and 0= or if exit then
+  drop                                 ( lo mid )
+  br-hi bar-base@ to br-mid to br-lo
+  over br-lo u< over br-mid = and over br-mid u< or if
+    br-mid + swap br-lo + swap
+  then
+  br-hi
 ;
 
 \ -------------------------------------------------------------------------
@@ -854,38 +839,6 @@ h# fe800000 value pci-iova-cursor
   pci-unit-buf eu-pos
 ;
 
-\ EBus (2-cell: bar,offset) and ISA (1-cell: addr) unit codecs
-: ebus-decode-unit ( str len -- lo hi )
-  over + to du-end to du-ptr
-  0 to du-mid 0 to du-lo
-  du-parse-hex to du-mid
-  du-skip-comma if
-    du-parse-hex to du-lo
-  else
-    du-mid to du-lo 0 to du-mid
-  then
-  du-lo du-mid
-;
-
-: ebus-encode-unit ( lo hi -- str len )
-  0 to eu-pos
-  eu-emit-hex
-  h# 2c eu-emit-c
-  eu-emit-hex
-  pci-unit-buf eu-pos
-;
-
-: isa-decode-unit ( str len -- addr )
-  over + to du-end to du-ptr
-  du-parse-hex
-;
-
-: isa-encode-unit ( addr -- str len )
-  0 to eu-pos
-  eu-emit-hex
-  pci-unit-buf eu-pos
-;
-
 defer probe-pci-vec
 
 \ -------------------------------------------------------------------------
@@ -917,11 +870,11 @@ external
 ;
 
 : map-in ( phys.lo phys.mid phys.hi size -- virt )
-  pci-phys>virt
+  >r bar-relative>pci r> pci-phys>virt
 ;
 
 : pci-map-in ( phys.lo phys.mid phys.hi size -- virt )
-  pci-phys>virt
+  map-in
 ;
 
 : map-out ( virt size -- )
@@ -1002,10 +955,6 @@ headerless
     " pci-bar>pci-addr"   ['] pci-bar>pci-addr  3 pick execute
     " (pci-decode-unit)"  ['] decode-unit       3 pick execute
     " (pci-encode-unit)"  ['] encode-unit       3 pick execute
-    " (ebus-decode-unit)" ['] ebus-decode-unit  3 pick execute
-    " (ebus-encode-unit)" ['] ebus-encode-unit  3 pick execute
-    " (isa-decode-unit)"  ['] isa-decode-unit   3 pick execute
-    " (isa-encode-unit)"  ['] isa-encode-unit   3 pick execute
     " probe-pci"          ['] probe-pci         3 pick execute
     drop
   then
@@ -1023,21 +972,6 @@ headerless
   encode-int
   r@ hi32 encode-int encode+
   r> encode-int encode+
-;
-
-\ One cell, or two if the address is above 4 GiB
-: encode-address ( addr -- prop len )
-  pci-fixed-layout? 0= over hi32 0<> and if
-    dup hi32 encode-int rot encode-int encode+
-  else
-    encode-int
-  then
-;
-
-\ Map a BAR for a driver that expects a 32-bit address
-: map-bar32 ( phys.lo phys.mid phys.hi size -- virt | 0 )
-  pci-phys>virt
-  pci-fixed-layout? 0= over hi32 0<> and if drop 0 then
 ;
 
 : encode-pci-size64 ( sz -- prop len )
@@ -1876,7 +1810,8 @@ defer size-window-vec
 0 value cur-irq-pin
 0 value cur-irq-line
 
-: apply-compact-device-props ( -- )
+: apply-platform-device-props ( -- )
+  \ Host bridges, PCI-to-PCI bridges, and non-driver platform quirks
   cur-vid h# 106b = if
     cur-did case
       h# 004b of
@@ -1913,46 +1848,6 @@ defer size-window-vec
         3 encode-int " #address-cells" property
         2 encode-int " #size-cells" property
         1 encode-int " #interrupt-cells" property
-        exit
-      endof
-      h# 0021 of
-        " ethernet" device-name " network" device-type
-        " gmac" encode-string " compatible" property
-        exit
-      endof
-      h# 0010 of
-        " mac-io" device-name " mac-io" device-type
-        " AAPL,343S1201" model
-        " heathrow" encode-string " compatible" property
-        1 encode-int " #address-cells" property
-        1 encode-int " #size-cells" property
-        1 encode-int " #interrupt-cells" property
-        exit
-      endof
-      h# 0017 of
-        " mac-io" device-name " mac-io" device-type
-        " AAPL,343S1211" model
-        " paddington" encode-string " heathrow" encode-string encode+
-        " compatible" property
-        1 encode-int " #address-cells" property
-        1 encode-int " #size-cells" property
-        1 encode-int " #interrupt-cells" property
-        exit
-      endof
-      h# 0022 of
-        " mac-io" device-name " mac-io" device-type
-        " AAPL,Keylargo" model
-        " Keylargo" encode-string " compatible" property
-        1 encode-int " #address-cells" property
-        1 encode-int " #size-cells" property
-        1 encode-int " #interrupt-cells" property
-        exit
-      endof
-      h# 003f of
-        " usb" device-name " usb" device-type
-        " pci106b,3f" encode-string " pciclass,0c0310" encode-string encode+
-        " compatible" property
-        1 encode-int " #address-cells" property
         exit
       endof
     endcase
@@ -1999,15 +1894,6 @@ defer size-window-vec
         1 encode-int " #interrupt-cells" property
         exit
       endof
-      h# 1000 of
-        " ebus" device-name " ebus" device-type " ebus" model
-        " pci108e,1000" encode-string " pciclass,068000" encode-string encode+
-        " compatible" property
-        2 encode-int " #address-cells" property
-        1 encode-int " #size-cells" property
-        1 encode-int " #interrupt-cells" property
-        exit
-      endof
       h# 1001 of
         " network" device-name " network" device-type
         " SUNW,hme" encode-string " compatible" property
@@ -2015,12 +1901,6 @@ defer size-window-vec
         exit
       endof
     endcase
-  then
-
-  cur-vid h# 1234 = cur-did h# 1111 = and if
-    " QEMU,VGA" device-name " display" device-type " QEMU VGA" model
-    " VGA" encode-string " compatible" property
-    exit
   then
 
   cur-vid h# 1002 = cur-did h# 5046 = and if
@@ -2040,92 +1920,6 @@ defer size-window-vec
       " MPIC2" device-name " open-pic" device-type
       " chrp,open-pic" encode-string " compatible" property
       2 encode-int " #interrupt-cells" property
-      exit
-    then
-  then
-
-  cur-vid h# 1af4 = if
-    cur-did h# 1001 = cur-did h# 1042 = or if
-      cur-did h# 1001 = if " pci1af4,1001" else " pci1af4,1042" then
-      2dup device-name " block" device-type
-      encode-string " pciclass,01018f" encode-string encode+ " compatible" property
-      exit
-    then
-    cur-did h# 1000 = cur-did h# 1041 = or if
-      " virtio-net" device-name " network" device-type
-      " pci1af4,1000" encode-string " pciclass,020000" encode-string encode+
-      " compatible" property
-      exit
-    then
-    cur-did h# 1004 = cur-did h# 1048 = or if
-      " virtio-scsi" device-name " scsi" device-type
-      " pci1af4,1004" encode-string " pciclass,010000" encode-string encode+
-      " compatible" property
-      exit
-    then
-    cur-did h# 1005 = cur-did h# 1044 = or if
-      " virtio-rng" device-name " rng" device-type
-      " pci1af4,1005" encode-string " compatible" property
-      exit
-    then
-    cur-did h# 1050 = if
-      " virtio-gpu" device-name " display" device-type
-      " pci1af4,1050" encode-string " pciclass,038000" encode-string encode+
-      " compatible" property
-      exit
-    then
-    cur-did h# 1052 = if
-      " virtio-input" device-name
-      " pci1af4,1052" encode-string " compatible" property
-      exit
-    then
-  then
-
-  cur-vid h# 1000 = if
-    cur-did 1 = cur-did 3 = or cur-did h# 0f = or if
-      " lsi53c810" device-name " scsi" device-type
-      " pci1000,1" encode-string " compatible" property
-      exit
-    then
-  then
-
-  cur-vid h# 1095 = cur-did h# 0646 = and if
-    " ide" device-name " ide" device-type
-    " pci1095,646" encode-string " pciclass,01018f" encode-string encode+
-    " compatible" property
-    exit
-  then
-
-  cur-vid h# 10ec = if
-    cur-did h# 8139 = if
-      " rtl8139" device-name " network" device-type " RTL8139 PCI" model
-      " pci10ec,8139" encode-string " compatible" property
-      exit
-    then
-    cur-did h# 8029 = if
-      " NE2000" device-name " network" device-type " NE2000 PCI" model
-      exit
-    then
-  then
-
-  cur-vid h# 1022 = cur-did h# 2000 = and if
-    " pcnet" device-name " network" device-type
-    " pci1022,2000" encode-string " compatible" property
-    exit
-  then
-
-  cur-vid h# 8086 = if
-    cur-did h# 0484 = if
-      " isa" device-name " isa" device-type " isa" model
-      " pci8086,484" encode-string " compatible" property
-      1 encode-int " #address-cells" property
-      1 encode-int " #size-cells" property
-      1 encode-int " #interrupt-cells" property
-      exit
-    then
-    cur-did h# 100e = if
-      " e1000" device-name " network" device-type
-      " pci1086,100e" encode-string " compatible" property
       exit
     then
   then
@@ -2336,52 +2130,6 @@ create pci-compat-buf d# 64 allot
   then
 ;
 
-\ Clean child-0 + parent-phys + size32 ranges builder (for mac-io)
-: build-child-ranges ( cfg-bdf num-bars -- )
-  to sr-nbars to sr-bdf
-  0 to prop-acc-len
-  sr-nbars 0 ?do
-    i assigned-size ?dup if
-      dev-assigned i cells + @ decode-bar-raw       ( sz flags space mask )
-      to bm-mask sr-bdf i 4 * pci-reg-bar0 +
-      dev-assigned i cells + @ bm-mask invert and
-      encode-pci-phys                               ( sz p-addr p-len )
-      0 encode-int 2swap encode+                    ( sz addr len )
-      rot encode-int encode+
-      append-prop
-    then
-  loop
-  prop-acc-len if
-    prop-acc-addr prop-acc-len " ranges" property
-  then
-;
-
-\ EBus ranges builder: child(2 cells: bar,0) + parent(3 cells) + size(1 cell)
-0 value er-ca
-0 value er-cl
-
-: build-ebus-ranges ( cfg-bdf num-bars -- )
-  to sr-nbars to sr-bdf
-  0 to prop-acc-len
-  sr-nbars 0 ?do
-    i assigned-size ?dup if
-      dev-assigned i cells + @ decode-bar-raw       ( sz flags space mask )
-      to bm-mask i 4 * pci-reg-bar0 +               ( sz flags space bar-off )
-      dup encode-int 0 encode-int encode+           ( sz flags space bar-off c-a c-l )
-      to er-cl to er-ca                             ( sz flags space bar-off )
-      sr-bdf swap                                   ( sz flags space dev reg )
-      dev-assigned i cells + @ bm-mask invert and   ( sz flags space dev reg addr.lo )
-      encode-pci-phys                               ( sz p-a p-l )
-      er-ca er-cl 2swap encode+                     ( sz a l )
-      rot encode-int encode+
-      append-prop
-    then
-  loop
-  prop-acc-len if
-    prop-acc-addr prop-acc-len " ranges" property
-  then
-;
-
 : build-aapl-address ( num-bars -- )
   pci-plat plat-heathrow <> if drop exit then
   0 to prop-acc-len
@@ -2522,485 +2270,21 @@ create pci-compat-buf d# 64 allot
   rom-claimed?
 ;
 
-: maybe-attach-vga-ndrv ( -- )
-  " driver,AAPL,MacOS,PowerPC" has-prop? if exit then
-  " /options" find-package 0= if exit then
-  " vga-ndrv?" rot get-package-property if exit then
-  decode-string 2swap 2drop
-  dup 4 <> if 2drop exit then
-  drop " true" drop 4 comp 0<> if exit then
-  fw-cfg-file-xt ?dup if
-    " ndrv/qemu_vga.ndrv" rot execute if
-      encode-bytes " driver,AAPL,MacOS,PowerPC" property
-    then
-  then
-;
-
 \ -------------------------------------------------------------------------
-\ Device-specific configuration & built-in FCode module dispatch
+\ Dynamic IEEE 1275 compatible-list FCode driver dispatch
 \ -------------------------------------------------------------------------
 
-0 value vt-cap-idx
-0 value vt-vndr
-0 value vt-cfg-type
-0 value vt-bar
-0 value vt-off
-0 value vt-virt
-0 value vt-found
-
-0 value vt-mod-a
-0 value vt-mod-l
-
-: configure-virtio-pci ( cfg-bdf mod-a mod-l -- )
-  to vt-mod-l to vt-mod-a
-  dup pci-reg-status + cfg-w@ pci-sts-cap-list and 0= if drop exit then
-  0 to vt-found
-  dup pci-reg-cap-list + cfg-b@ to vt-cap-idx
-  begin vt-cap-idx 0<> while
-    dup vt-cap-idx + cfg-b@ to vt-vndr
-    vt-vndr 9 = if                     \ PCI_CAP_ID_VNDR
-      dup vt-cap-idx + 3 + cfg-b@ to vt-cfg-type
-      dup vt-cap-idx + 4 + cfg-b@ to vt-bar
-      dup vt-cap-idx + 8 + cfg-l@ to vt-off
-      vt-bar 6 < if
-        vt-bar 4 * pci-reg-bar0 + pci-bar>pci-addr if
-          pci-phys>virt vt-off + to vt-virt
-          vt-cfg-type case
-            1 of
-              vt-virt encode-address " common-cfg" property
-              vt-found 1 or to vt-found
-            endof
-            2 of
-              vt-virt encode-address " notify-base" property
-              dup vt-cap-idx + d# 16 + cfg-l@ encode-int " notify-mult" property
-              vt-found 2 or to vt-found
-            endof
-            4 of
-              vt-virt encode-address " device-cfg" property
-              vt-found 4 or to vt-found
-            endof
-          endcase
-        then
-      then
+: dispatch-pci-driver ( rom-claimed? -- )
+  if exit then
+  " compatible" cur-phandle ?dup 0= if 2drop exit then
+  get-package-property if exit then
+  begin dup 0> while
+    decode-string                      ( prop' len' str slen )
+    run-fcode-module if
+      2drop exit
     then
-    dup vt-cap-idx + 1+ cfg-b@ to vt-cap-idx
   repeat
-
-  \ common-cfg (1) and notify-base (2) are required; device-cfg (4) is optional
-  vt-found 3 and 3 = if
-    dup pci-reg-command + cfg-w@ pci-cmd-mem or pci-cmd-bus-master or
-    over pci-reg-command + cfg-w!
-    vt-mod-a vt-mod-l run-fcode-module drop
-  then
-  drop
-;
-
-\ Serial ATA controller with the AHCI register interface in BAR 5
-: configure-ahci ( cfg-bdf -- )
-  dup pci-reg-command + cfg-w@ pci-cmd-mem or pci-cmd-bus-master or
-  swap pci-reg-command + cfg-w!
-  h# 24 pci-bar>pci-addr if
-    map-bar32 ?dup if
-      encode-int " address" property
-      " ahci" run-fcode-module drop
-    then
-  then
-;
-
-0 value lsi-mmio
-0 value lsi-ram
-
-: configure-lsi ( cfg-bdf -- )
-  dup pci-reg-command + cfg-w@ pci-cmd-bus-master or
-  over pci-reg-command + cfg-w!
-  drop
-  0 to lsi-mmio
-  0 to lsi-ram
-  h# 14 pci-bar>pci-addr if
-    drop h# 400 map-bar32 to lsi-mmio
-  then
-  h# 18 pci-bar>pci-addr if
-    drop h# 400 map-bar32 to lsi-ram
-  then
-  lsi-mmio if
-    lsi-mmio encode-int " address" property
-    lsi-mmio encode-int " mmio" property
-    lsi-ram ?dup if encode-int " ram" property then
-    " lsi" run-fcode-module drop
-  then
-;
-
-: set-active-pkg ( ph -- )
-  active-pkg!-xt ?dup if execute else drop then
-;
-
-: ensure-ide-probe-bus ( -- )
-  ide-probe-bus-xt if exit then
-  " /packages" do-find-dev if
-    cur-phandle >r
-    set-active-pkg
-    new-device
-    " ide" run-fcode-module drop
-    finish-device
-    r> set-active-pkg
-  then
-  " (ide-probe-bus)" (find-xt) to ide-probe-bus-xt
-;
-
-: is-ppc-plat? ( -- flag )
-  pci-plat plat-prep =
-  pci-plat plat-mac99 = or
-  pci-plat plat-mac99-u3 = or
-  pci-plat plat-heathrow = or
-;
-
-: run-ide-probe-bus ( io0 ctl0 io1 ctl1 -- )
-  ensure-ide-probe-bus
-  ide-probe-bus-xt 0= if 2drop 2drop exit then
-  is-ppc-plat? if
-    " ata" " ata" 1 0
-  else
-    " ide" " ide" 0
-    pci-plat plat-x86 = if 1 else 0 then
-  then
-  ide-probe-bus-xt execute
-;
-
-: configure-pci-ide ( cfg-bdf -- )
-  drop
-  dev-assigned @           h# 0f invert and
-  dev-assigned 1 cells + @ h# 0f invert and 2+
-  dev-assigned 2 cells + @ h# 0f invert and
-  dev-assigned 3 cells + @ h# 0f invert and 2+
-  run-ide-probe-bus
-;
-
-create gem-mac 6 allot
-
-: configure-sungem ( -- )
-  h# 10 pci-bar>pci-addr if
-    drop h# 8000 map-bar32 ?dup if
-      dup h# 6080 + le-rl@
-      dup h# ff and       gem-mac 5 + c!
-      8 rshift h# ff and  gem-mac 4 + c!
-      dup h# 6084 + le-rl@
-      dup h# ff and       gem-mac 3 + c!
-      8 rshift h# ff and  gem-mac 2+  c!
-      h# 6088 + le-rl@
-      dup h# ff and       gem-mac 1+  c!
-      8 rshift h# ff and  gem-mac     c!
-      gem-mac 6 encode-bytes " local-mac-address" property
-    then
-  then
-;
-
-: install-ebus-methods ( -- )
-  external-xt ?dup if execute then
-  " : open true ; : close ; : decode-unit (ebus-decode-unit) ; : encode-unit (ebus-encode-unit) ;" do-eval
-;
-
-: install-isa-methods ( -- )
-  external-xt ?dup if execute then
-  " : open true ; : close ; : decode-unit (isa-decode-unit) ; : encode-unit (isa-encode-unit) ;" do-eval
-;
-
-0 value ebus-io-phys
-
-: configure-ebus ( cfg-bdf -- )
-  install-ebus-methods
-
-  \ SPARC64 EBus interrupt-map, ranges, NVRAM, power, floppy, serial, kbd
-  h# 14 encode-int h# 3f8 encode-int encode+ 1 encode-int encode+
-  pci-host-ph encode-int encode+ h# 2b encode-int encode+
-  h# 14 encode-int encode+ h# 60 encode-int encode+ 1 encode-int encode+
-  pci-host-ph encode-int encode+ h# 29 encode-int encode+
-  " interrupt-map" property
-
-  h# 1ff encode-int h# ffffffff encode-int encode+ 3 encode-int encode+
-  " interrupt-map-mask" property
-
-  dup 6 build-ebus-ranges
-  drop
-
-  0 to ebus-io-phys
-  6 0 do
-    i assigned-size if
-      dev-assigned i cells + @ decode-bar-raw
-      rot drop swap pci-space-io = if
-        dev-assigned i cells + @ swap invert and
-        pci-io-base + to ebus-io-phys
-        leave
-      else
-        drop
-      then
-    then
-  loop
-
-  \ eeprom (mk48t59)
-  new-device
-  " eeprom" device-name
-  " mk48t59" model
-  h# 14 encode-int h# 2000 encode-int encode+ h# 2000 encode-int encode+ " reg" property
-  ebus-io-phys h# 2000 + h# 2000 map-ebus-region encode-int " address" property
-  0 encode-int " mmio?" property
-  h# 2000 encode-int " io-base" property
-  " m48t59" run-fcode-module drop
-  finish-device
-  " /eeprom" set-cur-nvram-aliases
-
-  \ power
-  new-device
-  " power" device-name
-  h# 14 encode-int h# 7240 encode-int encode+ 4 encode-int encode+ " reg" property
-  0 0 " button" property
-  1 encode-int " interrupts" property
-  ebus-io-phys h# 7240 + 4 map-ebus-region encode-int " address" property
-  finish-device
-
-  \ fdthree (floppy)
-  " floppy" has-fcode-module? if
-    new-device
-    " fdthree" device-name " block" device-type
-    0 encode-int 0 encode-int encode+ 0 encode-int encode+ " reg" property
-    h# 3f0 encode-int " io-base" property
-    0 encode-int " mmio?" property
-    is-deblocker-xt ?dup if execute then
-    " floppy" run-fcode-module drop
-    finish-device
-    " /fdthree" make-cur-child-path " floppy" set-alias
-  then
-
-  \ su (serial)
-  new-device
-  " su" device-name " serial" device-type
-  h# 14 encode-int h# 3f8 encode-int encode+ 8 encode-int encode+ " reg" property
-  1 encode-int " interrupts" property
-  " pc-serial" run-fcode-module drop
-  finish-device
-  " /su" make-cur-child-path " ttya" set-alias
-
-  \ 8042 / kb_ps2 (PS/2 keyboard)
-  new-device
-  " 8042" device-type " 8042" device-name
-  do-is-open
-  h# 14 encode-int h# 60 encode-int encode+ 8 encode-int encode+ " reg" property
-  1 encode-int " #address-cells" property
-  0 encode-int " #size-cells" property
-  1 encode-int " interrupts" property
-  new-device
-  " kb_ps2" device-name " keyboard" device-type
-  0 encode-int " reg" property
-  -1 encode-int " keyboard" property
-  h# 60 encode-int " address" property
-  " pc-kbd" run-fcode-module drop
-  finish-device
-  finish-device
-  " /8042/kb_ps2" make-cur-child-path
-  2dup " keyboard" set-alias
-  open-dev-xt ?dup if
-    execute " /chosen" do-find-dev if
-      >r encode-int " keyboard" r> set-node-prop
-    else
-      drop
-    then
-  else
-    2drop
-  then
-;
-
-: configure-i82378-isa ( -- )
-  install-isa-methods
-
-  \ 8254 PIT timer
-  new-device
-  h# 40 encode-int " io-base" property
-  0 encode-int " system-clock?" property
-  " timer" run-fcode-module drop
-  finish-device
-
-  \ m48t59 NVRAM / RTC (indexed PIO 0x74..0x77)
-  pci-plat plat-prep = if
-    new-device
-    " eeprom" device-name
-    " mk48t59" model
-    h# 74 encode-int 4 encode-int encode+ " reg" property
-    h# 74 encode-int " io-base" property
-    1 encode-int " indexed?" property
-    0 encode-int " mmio?" property
-    d# 1900 encode-int " year-base" property
-    " m48t59" run-fcode-module drop
-    finish-device
-    " /eeprom" set-cur-nvram-aliases
-  then
-
-  \ NS16550 serial
-  new-device
-  " serial" device-name " serial" device-type
-  h# 3f8 encode-int 8 encode-int encode+ " reg" property
-  h# 3f8 encode-int " address" property
-  " pc-serial" run-fcode-module drop
-  finish-device
-  " /serial" make-cur-child-path " ttya" set-alias
-
-  \ 8042 / keyboard
-  new-device
-  " 8042" device-type " 8042" device-name
-  do-is-open
-  h# 60 encode-int 8 encode-int encode+ " reg" property
-  1 encode-int " #address-cells" property
-  0 encode-int " #size-cells" property
-  0 encode-int " interrupts" property
-  new-device
-  " keyboard" device-name " keyboard" device-type
-  0 encode-int " reg" property
-  -1 encode-int " keyboard" property
-  h# 60 encode-int " address" property
-  " pc-kbd" run-fcode-module drop
-  finish-device
-  finish-device
-  " /8042/keyboard" make-cur-child-path
-  2dup " keyboard" set-alias
-  open-dev-xt ?dup if
-    execute " /chosen" do-find-dev if
-      >r encode-int " keyboard" r> set-node-prop
-    else
-      drop
-    then
-  else
-    2drop
-  then
-
-  \ ISA IDE
-  h# 1f0 h# 3f6 h# 170 h# 376 run-ide-probe-bus
-;
-
-0 value dp-bdf
-
-: dispatch-pci-driver ( cfg-bdf rom-claimed? -- )
-  swap to dp-bdf                       ( rom-claimed? )
-
-  \ 1. MacIO controllers (Heathrow / Paddington / KeyLargo)
-  cur-vid h# 106b =
-  cur-did h# 0010 = cur-did h# 0017 = or cur-did h# 0022 = or and if
-    drop dp-bdf 6 build-child-ranges
-    " macio" run-fcode-module drop
-    exit
-  then
-
-  \ 2. VGA display controller (only if Option ROM did not claim; skip VirtIO GPU/VGA)
-  cur-cls pci-cls-display = cur-sub 0 = and cur-if 0 = and
-  cur-vid h# 1af4 <> and if
-    maybe-attach-vga-ndrv
-    0= if
-      dev-assigned @ dup 0<> swap hi32 0= and if
-        " QEMU,VGA" run-fcode-module drop
-      then
-    then
-    exit
-  then
-  drop
-
-  \ 3. Apple UniNorth GMAC (sungem)
-  cur-vid h# 106b = cur-did h# 0021 = and if
-    configure-sungem exit
-  then
-
-  \ 4. VirtIO 1.0 PCI devices (blk, net, scsi, rng, gpu/vga, input)
-  cur-vid h# 1af4 = if
-    cur-did case
-      h# 1001 of dp-bdf " virtio-blk"   configure-virtio-pci exit endof
-      h# 1042 of dp-bdf " virtio-blk"   configure-virtio-pci exit endof
-      h# 1000 of dp-bdf " virtio-net"   configure-virtio-pci exit endof
-      h# 1041 of dp-bdf " virtio-net"   configure-virtio-pci exit endof
-      h# 1004 of dp-bdf " virtio-scsi"  configure-virtio-pci exit endof
-      h# 1048 of dp-bdf " virtio-scsi"  configure-virtio-pci exit endof
-      h# 1005 of dp-bdf " virtio-rng"   configure-virtio-pci exit endof
-      h# 1044 of dp-bdf " virtio-rng"   configure-virtio-pci exit endof
-      h# 1050 of dp-bdf " virtio-gpu"   configure-virtio-pci exit endof
-      h# 1052 of dp-bdf " virtio-input" configure-virtio-pci exit endof
-    endcase
-  then
-
-  \ 5. LSI 53C810 / 53C895A SCSI
-  cur-vid h# 1000 = cur-did 1 = cur-did 3 = or cur-did h# 0f = or and if
-    dp-bdf configure-lsi exit
-  then
-
-  \ 6. PCI IDE
-  cur-cls pci-cls-storage = cur-sub 1 = and if
-    dp-bdf configure-pci-ide exit
-  then
-
-  cur-cls pci-cls-storage = cur-sub 6 = and cur-if 1 = and if
-    dp-bdf configure-ahci exit
-  then
-
-  \ 7. USB host controllers (UHCI / OHCI / EHCI / xHCI)
-  cur-cls pci-cls-serial = cur-sub 3 = and if
-    cur-if case
-      h# 00 of
-        dp-bdf pci-reg-command + cfg-w@ pci-cmd-io or pci-cmd-bus-master or
-        dp-bdf pci-reg-command + cfg-w!
-        pci-reg-bar0 h# 10 + pci-bar>pci-addr if
-          map-bar32 ?dup if
-            dup h# 10000 u>= if
-              encode-int " address" property
-            else
-              encode-int " io-base" property
-            then
-          then
-        then
-        " usbuhci" run-fcode-module drop
-      endof
-      h# 10 of
-        dp-bdf pci-reg-command + cfg-w@ pci-cmd-mem or pci-cmd-bus-master or
-        dp-bdf pci-reg-command + cfg-w!
-        pci-reg-bar0 pci-bar>pci-addr if
-          map-bar32 ?dup if
-            encode-int " address" property
-          then
-        then
-        " usbohci" run-fcode-module drop
-      endof
-      h# 20 of
-        dp-bdf pci-reg-command + cfg-w@ pci-cmd-mem or pci-cmd-bus-master or
-        dp-bdf pci-reg-command + cfg-w!
-        pci-reg-bar0 pci-bar>pci-addr if
-          map-bar32 ?dup if
-            encode-int " address" property
-          then
-        then
-        " usbehci" run-fcode-module drop
-      endof
-      h# 30 of
-        dp-bdf pci-reg-command + cfg-w@ pci-cmd-mem or pci-cmd-bus-master or
-        dp-bdf pci-reg-command + cfg-w!
-        pci-reg-bar0 pci-bar>pci-addr if
-          pci-phys>virt ?dup if
-            encode-address " address" property
-          then
-        then
-        " usbxhci" run-fcode-module drop
-      endof
-    endcase
-    exit
-  then
-
-  \ 8. Sun EBus & Intel i82378 ISA bridge
-  cur-vid h# 108e = cur-did h# 1000 = and if
-    dp-bdf configure-ebus exit
-  then
-  cur-vid h# 8086 = cur-did h# 0484 = and if
-    configure-i82378-isa exit
-  then
-
-  \ 9. Apple RTL8139 bus-master quirk
-  cur-vid h# 10ec = cur-did h# 8139 = and if
-    pci-plat plat-mac99 = pci-plat plat-mac99-u3 = or pci-plat plat-heathrow = or if
-      dp-bdf pci-reg-command + cfg-w@ pci-cmd-bus-master or
-      dp-bdf pci-reg-command + cfg-w!
-    then
-  then
+  2drop
 ;
 
 \ -------------------------------------------------------------------------
@@ -3028,6 +2312,9 @@ defer scan-pci-bus-vec
 0 value sb-pin
 0 value sb-bdf
 
+\ The interrupt-map-mask ignores the function, so the entries must too
+: imap-slot ( bdf -- bdf' ) h# 700 invert and ;
+
 : build-simba-b-interrupt-map ( simba-ph -- )
   0 to prop-acc-len
   child to sb-child
@@ -3040,7 +2327,7 @@ defer scan-pci-bus-vec
             decode-int to sb-bdf
             2drop
             sb-bdf h# 03000000 and pci-space-cfg = if
-              0 pci-space-cfg sb-bdf 0 0 encode-pci-phys
+              0 pci-space-cfg sb-bdf imap-slot 0 0 encode-pci-phys
               sb-pin encode-int encode+
               pci-host-ph encode-int encode+
               0 encode-int encode+ 0 encode-int encode+ 0 encode-int encode+
@@ -3202,6 +2489,12 @@ defer scan-pci-bus-vec
   external-xt ?dup if execute then
   " : open true ; : close ; : decode-unit (pci-decode-unit) ; : encode-unit (pci-encode-unit) ;" do-eval
   is-call-parent-xt ?dup if
+    " config-b@"   2 pick execute
+    " config-w@"   2 pick execute
+    " config-l@"   2 pick execute
+    " config-b!"   2 pick execute
+    " config-w!"   2 pick execute
+    " config-l!"   2 pick execute
     " pci-map-in"  2 pick execute
     " map-in"      2 pick execute
     " pci-map-out" 2 pick execute
@@ -3282,7 +2575,7 @@ defer scan-pci-bus-vec
         pci-cmd-io pci-cmd-mem or sc-bdf decode-on
       then
 
-      apply-compact-device-props
+      apply-platform-device-props
       set-default-pci-identity
       sc-bdf add-pci-std-props
 
@@ -3315,9 +2608,9 @@ defer scan-pci-bus-vec
         false to sc-rom-ok
       then
 
-      \ Dispatch built-in chip/device FCode module
+      \ Dispatch built-in chip/device FCode module by IEEE 1275 compatible list
       sc-host? 0= dev-off? 0= and if
-        sc-bdf sc-rom-ok dispatch-pci-driver
+        sc-rom-ok dispatch-pci-driver
       then
 
       \ Simba bridge pre-scan setup (SPARC64)
@@ -3617,7 +2910,7 @@ defer scan-pci-bus-vec
             decode-int to imap-bdf
             2drop
             imap-bdf h# 03000000 and pci-space-cfg = if
-              0 pci-space-cfg imap-bdf 0 0 encode-pci-phys
+              0 pci-space-cfg imap-bdf imap-slot 0 0 encode-pci-phys
               imap-pin encode-int encode+
               pci-pic-ph encode-int encode+
               pci-plat plat-prep =

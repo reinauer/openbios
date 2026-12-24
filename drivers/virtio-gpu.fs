@@ -204,9 +204,7 @@ host-bigendian? constant cpu-be?
 \ VirtIO GPU controller & framebuffer state
 \ -------------------------------------------------------------------------
 
-0 value v-common-cfg
-0 value v-notify-base
-4 value v-notify-mult
+fload virtio-pci.fs
 false value v-configured?
 
 \ Control queue (VQ 0)
@@ -235,9 +233,7 @@ false value v-configured?
 0 value vgpu-open-cnt
 
 : vgpu-read-props ( -- )
-  " common-cfg" prop-addr? if to v-common-cfg then
-  " notify-base" prop-addr? if to v-notify-base then
-  " notify-mult" prop-int? if to v-notify-mult then
+  virtio-pci-probe drop
 ;
 
 : cq-notify ( -- )
@@ -577,6 +573,7 @@ headerless
 ;
 
 : virtio-gpu-init ( -- )
+  virtio-pci-probe 0= if exit then
   vgpu-configure 0= if exit then
 
   " virtio-gpu" device-name
