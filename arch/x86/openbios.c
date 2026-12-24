@@ -55,7 +55,8 @@ static void init_memory(void)
 	for (int i = 0; i < sys_info.n_memranges; i++) {
 		unsigned long long base = sys_info.memrange[i].base;
 		unsigned long long end = base + sys_info.memrange[i].size;
-		if (base >= (1ULL << 32))
+		if (sys_info.memrange[i].type != MEMRANGE_RAM ||
+		    base >= (1ULL << 32))
 			continue;
 		if (end > (1ULL << 32))
 			end = (1ULL << 32);
@@ -79,8 +80,16 @@ static void init_memory(void)
 			}
 		}
 	}
-	if (!added)
+	if (added) {
+		memmap_add(&sys_info, x86_heap_phys_base, heap_size,
+			   MEMRANGE_FIRMWARE);
+	} else {
 		heap_add_region((void *)0x10000, 0x90000);
+		memmap_add(&sys_info, virt_to_phys(0x10000), 0x90000,
+			   MEMRANGE_FIRMWARE);
+	}
+	memmap_add(&sys_info, prog_phys, (unsigned long)(&_end - &_start),
+		   MEMRANGE_FIRMWARE);
 
 	if (x86_heap_phys_base >= 0x02000000UL)
 		x86_load_base_phys = 0x01000000UL;

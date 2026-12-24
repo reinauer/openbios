@@ -74,6 +74,7 @@ OPENBIOS_DICT_SRCS += \
 	forth/system/main.fs \
 	forth/system/ciface.fs \
 	forth/system/preopen.fs \
+	forth/system/memmap.fs \
 	forth/system/load-base.fs
 
 # Embedded binary ROM assets (.rodata)

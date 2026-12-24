@@ -59,7 +59,8 @@ void relocate(struct sys_info *info)
 
     new_base = 0;
     for (i = 0; i < info->n_memranges; i++) {
-	if (info->memrange[i].base >= 1ULL<<32)
+	if (info->memrange[i].type != MEMRANGE_RAM ||
+	    info->memrange[i].base >= 1ULL<<32)
 	    continue;
 	segsize = info->memrange[i].size;
 	if (info->memrange[i].base + segsize > 1ULL<<32)

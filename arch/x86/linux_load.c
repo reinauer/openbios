@@ -47,6 +47,7 @@ struct e820entry {
 #define E820_RESERVED 2
 #define E820_ACPI     3
 #define E820_NVS      4
+#define E820_UNUSABLE 5
 
 /* Linux x86 setup header (at offset 0x1f1 inside bzImage and boot_params) */
 struct linux_setup_header {
@@ -238,30 +239,55 @@ static uint64_t parse_mem_size(const char *s, const char **endp)
     return val;
 }
 
+static uint32_t e820_type(enum memrange_type type)
+{
+    switch (type) {
+    case MEMRANGE_RAM:
+    case MEMRANGE_FIRMWARE: /* OpenBIOS is gone once Linux runs */
+        return E820_RAM;
+    case MEMRANGE_ACPI:
+        return E820_ACPI;
+    case MEMRANGE_ACPI_NVS:
+        return E820_NVS;
+    case MEMRANGE_UNUSABLE:
+        return E820_UNUSABLE;
+    default:
+        return E820_RESERVED;
+    }
+}
+
 static void set_memory_size(struct linux_params *params,
                             const struct sys_info *info)
 {
-    int i;
+    int i, n = 0;
     uint64_t end;
     uint32_t ramtop = 0;
 
-    params->e820_entries = 0;
     for (i = 0; i < info->n_memranges; i++) {
         const struct memrange *r = &info->memrange[i];
-        if (i < E820MAX) {
-            params->e820_table[i].addr = r->base;
-            params->e820_table[i].size = r->size;
-            params->e820_table[i].type = E820_RAM;
-            params->e820_entries = (uint8_t)(i + 1);
-            debug("e820[%d]: %016llx - %016llx\n", i,
-                  (unsigned long long)r->base,
-                  (unsigned long long)(r->base + r->size));
-        }
+        struct e820entry *e = &params->e820_table[n];
+        uint32_t type = e820_type(r->type);
 
         end = r->base + r->size;
-        if (end < (1ULL << 32) && end > ramtop)
+        if (n && e[-1].type == type && e[-1].addr + e[-1].size == r->base) {
+            e[-1].size += r->size;
+        } else if (n < E820MAX) {
+            e->addr = r->base;
+            e->size = r->size;
+            e->type = type;
+            n++;
+        }
+
+        if (type == E820_RAM && end < (1ULL << 32) && end > ramtop)
             ramtop = (uint32_t)end;
     }
+
+    params->e820_entries = (uint8_t)n;
+    for (i = 0; i < n; i++)
+        debug("e820[%d]: %016llx + %016llx type %u\n", i,
+              (unsigned long long)params->e820_table[i].addr,
+              (unsigned long long)params->e820_table[i].size,
+              (unsigned int)params->e820_table[i].type);
 
     if (ramtop > (1U << 20))
         params->alt_mem_k = (ramtop - (1U << 20)) >> 10;

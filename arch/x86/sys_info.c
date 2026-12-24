@@ -34,24 +34,20 @@ void collect_sys_info(struct sys_info *info)
     collect_multiboot_info(info);
 #endif
 
-    if (!info->memrange) {
+    if (!info->n_memranges) {
 	printk("Can't get memory map from firmware. "
 		"Using hardcoded default.\n");
-	info->n_memranges = 2;
-	info->memrange = malloc(2 * sizeof(struct memrange));
-	info->memrange[0].base = 0;
-	info->memrange[0].size = 640*1024;
-	info->memrange[1].base = 1024*1024;
-	info->memrange[1].size = 32*1024*1024
-	    - info->memrange[1].base;
+	memmap_add(info, 0, 640*1024, MEMRANGE_RAM);
+	memmap_add(info, 1024*1024, 31*1024*1024, MEMRANGE_RAM);
     }
 
     debug("\n");
     mmap=info->memrange;
     for (i = 0; i < info->n_memranges; i++) {
 	debug("%016Lx-", mmap[i].base);
-	debug("%016Lx\n", mmap[i].base+mmap[i].size);
-	total += mmap[i].size;
+	debug("%016Lx type %d\n", mmap[i].base+mmap[i].size, mmap[i].type);
+	if (mmap[i].type == MEMRANGE_RAM)
+	    total += mmap[i].size;
     }
     debug("RAM %Ld MB\n", (total + 512*1024) >> 20);
 }

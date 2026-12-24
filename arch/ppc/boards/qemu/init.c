@@ -23,6 +23,7 @@
 #include "config.h"
 #include "libopenbios/openbios.h"
 #include "libopenbios/bindings.h"
+#include "libopenbios/sys_info.h"
 #include "libopenbios/console.h"
 #include "drivers/pci.h"
 #include "drivers/drivers.h"
@@ -1003,6 +1004,7 @@ arch_of_init(void)
     printk("CPUs: %x\n", temp);
 
     ram_size = ofmem->ramsize;
+    memmap_add(&sys_info, 0, ram_size, MEMRANGE_RAM);
 
     printk("Memory: %lldM\n", ram_size / 1024 / 1024);
 

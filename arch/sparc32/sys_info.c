@@ -26,12 +26,8 @@ void collect_sys_info(struct sys_info *info)
 
     collect_multiboot_info(info);
 
-    if (!info->memrange) {
-	info->n_memranges = 1;
-	info->memrange = malloc(1 * sizeof(struct memrange));
-	info->memrange[0].base = 0;
-	info->memrange[0].size = qemu_mem_size;
-    }
+    if (!info->n_memranges)
+	memmap_add(info, 0, qemu_mem_size, MEMRANGE_RAM);
 
     debug("\n");
     mmap=info->memrange;

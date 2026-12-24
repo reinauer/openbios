@@ -2,6 +2,7 @@
 #define SYS_INFO_H
 
 #include "libopenbios/coreboot_tables.h"
+#include "libopenbios/memmap.h"
 
 /* Information collected from firmware/bootloader */
 
@@ -16,10 +17,7 @@ struct sys_info {
 
     /* memory map */
     int n_memranges;
-    struct memrange {
-	unsigned long long base;
-	unsigned long long size;
-    } *memrange;
+    struct memrange memrange[MEMMAP_MAX];
     unsigned long *dict_start;
     unsigned long *dict_end;
     cell dict_limit;

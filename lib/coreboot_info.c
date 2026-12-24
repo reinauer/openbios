@@ -77,21 +77,14 @@ static void parse_cb_memory(const struct cb_memory *cbmem, struct sys_info *info
 	if (!count)
 		return;
 
-	info->memrange = malloc(count * sizeof(struct memrange));
-	if (!info->memrange)
-		return;
-
 	info->n_memranges = 0;
 	for (i = 0; i < count; i++) {
 		debug("cb mem: %#016llx %#016llx type %u\n",
 		      (unsigned long long)cbmem->map[i].start,
 		      (unsigned long long)cbmem->map[i].size,
 		      (unsigned int)cbmem->map[i].type);
-		if (cbmem->map[i].type != CB_MEM_RAM)
-			continue;
-		info->memrange[info->n_memranges].base = cbmem->map[i].start;
-		info->memrange[info->n_memranges].size = cbmem->map[i].size;
-		info->n_memranges++;
+		memmap_add(info, cbmem->map[i].start, cbmem->map[i].size,
+			   memmap_e820_type(cbmem->map[i].type));
 	}
 }
 

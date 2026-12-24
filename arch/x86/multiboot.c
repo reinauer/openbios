@@ -45,10 +45,7 @@ void collect_multiboot_info(struct sys_info *info)
 {
     struct multiboot_info *mbinfo;
     struct multiboot_mmap *mbmem;
-    unsigned mbcount, mbaddr;
-    int i;
-    struct memrange *mmap;
-    int mmap_count;
+    unsigned mbaddr;
     module_t *mod;
 
     if (info->boot_type != 0x2BADB002)
@@ -70,13 +67,12 @@ void collect_multiboot_info(struct sys_info *info)
 		    info->dict_start, info->dict_end);
 
     if (mbinfo->flags & MULTIBOOT_MMAP_VALID) {
-	/* convert mmap records */
-	mbmem = phys_to_virt(mbinfo->mmap_addr);
-	mbcount = mbinfo->mmap_length / (mbmem->entry_size + 4);
-	mmap = malloc(mbcount * sizeof(struct memrange));
-	mmap_count = 0;
-	mbaddr = mbinfo->mmap_addr;
-	for (i = 0; i < mbcount; i++) {
+	unsigned mbend = mbinfo->mmap_addr + mbinfo->mmap_length;
+	int ram_ranges = 0;
+
+	info->n_memranges = 0;
+	for (mbaddr = mbinfo->mmap_addr; mbaddr < mbend;
+	     mbaddr += mbmem->entry_size + 4) {
 	    mbmem = phys_to_virt(mbaddr);
 	    debug("%08x%08x %08x%08x (%d)\n",
 		    mbmem->base_hi,
@@ -84,44 +80,30 @@ void collect_multiboot_info(struct sys_info *info)
 		    mbmem->size_hi,
 		    mbmem->size_lo,
 		    mbmem->type);
-	    if (mbmem->type == 1) { /* Only normal RAM */
-		mmap[mmap_count].base = mbmem->base_lo
-		    + (((unsigned long long) mbmem->base_hi) << 32);
-		mmap[mmap_count].size = mbmem->size_lo
-		    + (((unsigned long long) mbmem->size_hi) << 32);
-		mmap_count++;
-	    }
-	    mbaddr += mbmem->entry_size + 4;
-	    if (mbaddr >= mbinfo->mmap_addr + mbinfo->mmap_length)
-		break;
+	    if (mbmem->type == 1)
+		ram_ranges++;
+	    memmap_add(info,
+		    mbmem->base_lo + ((unsigned long long)mbmem->base_hi << 32),
+		    mbmem->size_lo + ((unsigned long long)mbmem->size_hi << 32),
+		    memmap_e820_type(mbmem->type));
 	}
 	/* simple sanity check - there should be at least 2 RAM segments
 	 * (base 640k and extended) */
-	if (mmap_count >= 2)
-	    goto got_it;
+	if (ram_ranges >= 2)
+	    return;
 
 	printk("Multiboot mmap is broken\n");
-	free(mmap);
 	/* fall back to mem_lower/mem_upper */
     }
 
     if (mbinfo->flags & MULTIBOOT_MEM_VALID) {
-	/* use mem_lower and mem_upper */
-	mmap_count = 2;
-	mmap = malloc(2 * sizeof(*mmap));
-	mmap[0].base = 0;
-	mmap[0].size = mbinfo->mem_lower << 10;
-	mmap[1].base = 1 << 20; /* 1MB */
-	mmap[1].size = mbinfo->mem_upper << 10;
-	goto got_it;
+	info->n_memranges = 0;
+	memmap_add(info, 0, (unsigned long long)mbinfo->mem_lower << 10,
+		MEMRANGE_RAM);
+	memmap_add(info, 1 << 20, (unsigned long long)mbinfo->mem_upper << 10,
+		MEMRANGE_RAM);
+	return;
     }
 
     printk("Can't get memory information from Multiboot\n");
-    return;
-
-got_it:
-    info->memrange = mmap;
-    info->n_memranges = mmap_count;
-
-    return;
 }

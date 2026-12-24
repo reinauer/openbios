@@ -280,6 +280,10 @@ openbios_init( void )
 	bind_func("(arch-elf-ok?)", forth_arch_elf_ok);
 	bind_func("(elf-claim)", forth_elf_claim);
 	
+#ifndef CONFIG_HOST_UNIX
+	memmap_bind_forth();
+#endif
+
 	// Bind IEEE 1275-1994 5.3.7.2 device-register access words
 	PUSH_xt(bind_noname_func(rbfetch));
 	feval("to rb@");
