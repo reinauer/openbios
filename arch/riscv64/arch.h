@@ -11,6 +11,9 @@
 #define RISCV64_ARCH_H
 
 extern unsigned long riscv64_boot_hartid;
+extern int riscv64_smode;		/* started by SBI firmware */
+
+extern const unsigned long board_timebase;	/* ticks per second */
 
 unsigned long long board_get_msecs(void);
 void riscv64_identify_cpu(void);

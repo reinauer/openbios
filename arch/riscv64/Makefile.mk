@@ -37,9 +37,18 @@ $(ODIR)/target/include/static-dict.h: $(ODIR)/openbios-riscv64.dict $(GEN_FORTH_
 
 $(ODIR)/target/lib/builtin_dict.o: $(ODIR)/target/include/static-dict.h
 
-$(ODIR)/openbios-builtin.elf: $(ODIR)/target/lib/builtin_dict.o $(RISCV64_LIBS) $(ODIR)/librt.a
-	$(call quiet-command,$(LD) --warn-common -z noexecstack -N -T $(SRCDIR)/$(BOARD_DIR)/ldscript -o $@.nostrip $(ODIR)/target/lib/builtin_dict.o --whole-archive $(RISCV64_LIBS) --no-whole-archive $(ODIR)/librt.a,"  LINK  $(TARGET_DIR)$@")
+RISCV64_LINK = $(LD) --warn-common -z noexecstack -N $(1) -T $(SRCDIR)/$(BOARD_DIR)/ldscript -o $@.nostrip $(ODIR)/target/lib/builtin_dict.o --whole-archive $(RISCV64_LIBS) --no-whole-archive $(ODIR)/librt.a
+RISCV64_DEPS := $(ODIR)/target/lib/builtin_dict.o $(RISCV64_LIBS) $(ODIR)/librt.a
+
+# For M-mode, at the start of the RAM
+$(ODIR)/openbios-builtin.elf: $(RISCV64_DEPS)
+	$(call quiet-command,$(call RISCV64_LINK),"  LINK  $(TARGET_DIR)$@")
 	$(call quiet-command,$(NM) $@.nostrip | sort > $(ODIR)/openbios-builtin.syms,"  GEN   $(TARGET_DIR)$@.syms")
 	$(call quiet-command,$(STRIP) $@.nostrip -o $@,"  STRIP $(TARGET_DIR)$@")
 
-TARGET_EXECUTABLES += $(ODIR)/openbios-builtin.elf
+# For S-mode, where OpenSBI starts the next stage
+$(ODIR)/openbios-sbi.elf: $(RISCV64_DEPS)
+	$(call quiet-command,$(call RISCV64_LINK,--defsym=FW_BASE=0x80200000),"  LINK  $(TARGET_DIR)$@")
+	$(call quiet-command,$(STRIP) $@.nostrip -o $@,"  STRIP $(TARGET_DIR)$@")
+
+TARGET_EXECUTABLES += $(ODIR)/openbios-builtin.elf $(ODIR)/openbios-sbi.elf

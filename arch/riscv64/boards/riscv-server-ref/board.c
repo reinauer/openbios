@@ -78,6 +78,8 @@ void board_reset_all(void)
 		__asm__ __volatile__("wfi");
 }
 
+const unsigned long board_timebase = RVSP_TIMEBASE_HZ;
+
 unsigned long long board_get_msecs(void)
 {
 	unsigned long long ticks = *(volatile u64 *)RVSP_ACLINT_MTIME;

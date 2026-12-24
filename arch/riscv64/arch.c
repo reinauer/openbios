@@ -14,21 +14,54 @@
 #include "libc/vsprintf.h"
 #include "libopenbios/arch.h"
 #include "libopenbios/bindings.h"
+#include "libopenbios/fdt.h"
 #include "libopenbios/startup.h"
+#include "libopenbios/sys_info.h"
 #include "arch.h"
+#include "sbi.h"
 #include "../../kernel/vtf_image.h"
 
 unsigned long riscv64_boot_hartid;
+int riscv64_smode;
 
-void riscv64_trap_handler(unsigned long mcause, unsigned long mepc,
-			  unsigned long mtval, unsigned long ra);
-void riscv64_trap_handler(unsigned long mcause, unsigned long mepc,
-			  unsigned long mtval, unsigned long ra)
+static void riscv64_power_off(void);
+
+void riscv64_trap_handler(unsigned long cause, unsigned long epc,
+			  unsigned long tval, unsigned long ra);
+void riscv64_trap_handler(unsigned long cause, unsigned long epc,
+			  unsigned long tval, unsigned long ra)
 {
-	printk("\nRISC-V trap: mcause=0x%lx mepc=0x%lx mtval=0x%lx ra=0x%lx\n",
-	       mcause, mepc, mtval, ra);
-	vtf_dump_state(mtval, mepc, ra);
-	board_power_off();
+	printk("\nRISC-V trap: cause=0x%lx epc=0x%lx tval=0x%lx ra=0x%lx\n",
+	       cause, epc, tval, ra);
+	vtf_dump_state(tval, epc, ra);
+	riscv64_power_off();
+}
+
+/* The SBI firmware can keep the timer and power registers to itself */
+static unsigned long long riscv64_msecs(void)
+{
+	unsigned long ticks;
+
+	if (!riscv64_smode)
+		return board_get_msecs();
+	__asm__ __volatile__("rdtime %0" : "=r"(ticks));
+	return ticks / (board_timebase / 1000);
+}
+
+static void riscv64_power_off(void)
+{
+	if (riscv64_smode)
+		sbi_reset(SBI_SHUTDOWN);
+	else
+		board_power_off();
+}
+
+static void riscv64_reset(void)
+{
+	if (riscv64_smode)
+		sbi_reset(SBI_COLD_REBOOT);
+	else
+		board_reset_all();
 }
 
 static void riscv64_sync_icache(char *start, char *stop)
@@ -50,9 +83,9 @@ void arch_start_program(uintptr_t entry)
 }
 
 const struct arch_hooks arch_hooks = {
-	.msecs = board_get_msecs,
-	.power_off = board_power_off,
-	.reset = board_reset_all,
+	.msecs = riscv64_msecs,
+	.power_off = riscv64_power_off,
+	.reset = riscv64_reset,
 	.sync_icache = riscv64_sync_icache,
 };
 
@@ -84,13 +117,40 @@ static unsigned long read_csr_misa(void)
 	return v;
 }
 
+static unsigned long sbi_get(long fn)
+{
+	unsigned long v;
+
+	return sbi_call(SBI_EXT_BASE, fn, 0, 0, &v) ? 0 : v;
+}
+
+/* S-mode cannot read misa. Build it from the device tree, for example from
+ * "rv64imafdch_zicbom". */
+static unsigned long misa_from_dtb(void)
+{
+	unsigned long misa = 2UL << 62;
+	const char *isa;
+	u32 len, i;
+
+	isa = fdt_get_prop((const void *)(uintptr_t)sys_info.boot_arg, "riscv",
+			   "riscv,isa", &len);
+	if (!isa)
+		return misa | 1UL << ('i' - 'a');
+	for (i = 4; i < len && isa[i] >= 'a' && isa[i] <= 'z'; i++)
+		misa |= 1UL << (isa[i] - 'a');
+	return misa;
+}
+
 void riscv64_identify_cpu(void)
 {
 	static const char isa_order[] = "imafdqcbvh";
-	unsigned long mvendorid = read_csr_mvendorid();
-	unsigned long marchid = read_csr_marchid();
-	unsigned long mimpid = read_csr_mimpid();
-	unsigned long misa = read_csr_misa();
+	unsigned long mvendorid = riscv64_smode ?
+		sbi_get(SBI_GET_MVENDORID) : read_csr_mvendorid();
+	unsigned long marchid = riscv64_smode ?
+		sbi_get(SBI_GET_MARCHID) : read_csr_marchid();
+	unsigned long mimpid = riscv64_smode ?
+		sbi_get(SBI_GET_MIMPID) : read_csr_mimpid();
+	unsigned long misa = riscv64_smode ? misa_from_dtb() : read_csr_misa();
 	unsigned long mxl = (misa >> 62) & 3UL;
 	unsigned long g_mask = (1UL << ('I' - 'A')) | (1UL << ('M' - 'A')) |
 			       (1UL << ('A' - 'A')) | (1UL << ('F' - 'A')) |

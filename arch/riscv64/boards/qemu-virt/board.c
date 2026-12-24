@@ -76,6 +76,8 @@ void board_reset_all(void)
 		__asm__ __volatile__("wfi");
 }
 
+const unsigned long board_timebase = QEMU_VIRT_TIMEBASE_HZ;
+
 unsigned long long board_get_msecs(void)
 {
 	unsigned long long ticks = *(volatile u64 *)QEMU_VIRT_CLINT_MTIME;

@@ -1,8 +1,8 @@
 /*
  * RISC-V 64-bit bare-metal entry point
  *
- * Works in both M-mode (QEMU -bios none -kernel) and S-mode (OpenSBI /
- * coreboot payload) without relying on M-mode-only CSRs.
+ * Works in both M-mode (QEMU -bios none) and S-mode (after OpenSBI, also as
+ * a payload of coreboot).
  *
  * Copyright (C) 2026 Stefan Reinauer
  *
@@ -14,9 +14,19 @@
 	.globl _start
 	.type _start, @function
 _start:
-	/* Park secondary harts (hartid passed in a0) */
-	bnez	a0, .Lpark
+	/* Only M-mode can read mhartid. In S-mode this traps to 1f. */
+	la	t0, 1f
+	csrw	stvec, t0
+	li	s2, 0
+	csrr	t1, mhartid
 
+	/* All harts start at the same time. Park all but the first. */
+	bnez	a0, .Lpark
+	j	2f
+	.align	2
+1:	li	s2, 1		/* the SBI firmware has picked one hart */
+	csrw	sie, zero
+2:
 	/* Preserve bootloader arguments across BSS clear */
 	mv	s0, a0
 	mv	s1, a1
@@ -24,9 +34,12 @@ _start:
 	/* Set up firmware stack (16-byte aligned) */
 	la	sp, _stack_top
 
-	/* Install minimal M-mode trap handler for crash diagnostics */
+	/* Install minimal trap handler for crash diagnostics */
 	la	t0, riscv64_trap_entry
+	csrw	stvec, t0
+	bnez	s2, 1f
 	csrw	mtvec, t0
+1:
 
 	/* Zero .bss */
 	la	t0, _bss
@@ -37,9 +50,11 @@ _start:
 	addi	t0, t0, 8
 	j	1b
 2:
-	/* Publish boot hartid and boot_arg (DTB or coreboot table pointer) */
+	/* Publish the mode, boot hartid and boot_arg (DTB or coreboot table pointer) */
 	la	t0, riscv64_boot_hartid
 	sd	s0, 0(t0)
+	la	t0, riscv64_smode
+	sw	s2, 0(t0)
 	la	t0, boot_arg
 	sd	s1, 0(t0)
 
@@ -51,10 +66,17 @@ _start:
 
 	.align 4
 riscv64_trap_entry:
+	mv	a3, ra
+	lw	a0, riscv64_smode
+	bnez	a0, 1f
 	csrr	a0, mcause
 	csrr	a1, mepc
 	csrr	a2, mtval
-	mv	a3, ra
+	j	2f
+1:	csrr	a0, scause
+	csrr	a1, sepc
+	csrr	a2, stval
+2:
 	call	riscv64_trap_handler
 	j	.Lpark
 
