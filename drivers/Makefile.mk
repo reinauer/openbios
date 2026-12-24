@@ -39,5 +39,6 @@ drv-fcode-$(CONFIG_DRIVER_PCI)        += usbmsc.fs:usbmsc
 drv-fcode-$(CONFIG_DRIVER_PCI)        += usbohci.fs:usbohci
 drv-fcode-$(CONFIG_DRIVER_PCI)        += usbuhci.fs:usbuhci
 drv-fcode-$(CONFIG_DRIVER_PCI)        += usbehci.fs:usbehci
+drv-fcode-$(CONFIG_DRIVER_PCI)        += usbxhci.fs:usbxhci
 
 $(foreach spec,$(drv-fcode-y),$(eval $(call add-fcode,drivers/$(word 1,$(subst :, ,$(spec))),fcode/$(word 2,$(subst :, ,$(spec))).fc,$(word 2,$(subst :, ,$(spec))))))

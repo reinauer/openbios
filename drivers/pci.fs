@@ -2935,7 +2935,7 @@ create gem-mac 6 allot
     dp-bdf configure-ahci exit
   then
 
-  \ 7. USB host controllers (UHCI / OHCI / EHCI)
+  \ 7. USB host controllers (UHCI / OHCI / EHCI / xHCI)
   cur-cls pci-cls-serial = cur-sub 3 = and if
     cur-if case
       h# 00 of
@@ -2971,6 +2971,16 @@ create gem-mac 6 allot
           then
         then
         " usbehci" run-fcode-module drop
+      endof
+      h# 30 of
+        dp-bdf pci-reg-command + cfg-w@ pci-cmd-mem or pci-cmd-bus-master or
+        dp-bdf pci-reg-command + cfg-w!
+        pci-reg-bar0 pci-bar>pci-addr if
+          map-bar32 ?dup if
+            encode-int " address" property
+          then
+        then
+        " usbxhci" run-fcode-module drop
       endof
     endcase
     exit
