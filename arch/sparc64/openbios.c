@@ -823,7 +823,7 @@ dma_alloc(void)
 
     /* OpenBIOS doesn't enable the sun4u IOMMU so we can fall back to
      * using ofmem_posix_memalign */
-    ret = ofmem_posix_memalign((void *)&addr, size, PAGE_SIZE);
+    ret = ofmem_posix_memalign((void *)&addr, PAGE_SIZE, size);
 
     if (ret) {
         PUSH(0);

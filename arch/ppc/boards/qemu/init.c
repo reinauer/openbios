@@ -926,7 +926,7 @@ dma_alloc(void)
     ucell addr;
     int ret;
 
-    ret = ofmem_posix_memalign((void *)&addr, size, PAGE_SIZE);
+    ret = ofmem_posix_memalign((void *)&addr, PAGE_SIZE, size);
 
     if (ret) {
         PUSH(0);
