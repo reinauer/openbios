@@ -156,10 +156,11 @@ variable keyboard-phandle 0 keyboard-phandle !
   device-end
 ;
 
-: ppc-set-chosen-mmu ( path-str path-len -- )
+: ppc-set-chosen-cpu ( path-str path-len -- )
   open-dev ?dup if
     " /chosen" find-device
-    encode-int " mmu" property
+    dup encode-int " mmu" property
+    encode-int " cpu" property
     device-end
   then
 ;

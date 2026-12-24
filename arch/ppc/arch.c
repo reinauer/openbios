@@ -219,7 +219,7 @@ node_methods_init(const char *cpuname)
 	REGISTER_NODE(ciface);
 
 	push_str(cpuname);
-	fword("ppc-set-chosen-mmu");
+	fword("ppc-set-chosen-cpu");
 }
 
 /************************************************************************/
