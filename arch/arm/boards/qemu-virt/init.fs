@@ -7,8 +7,8 @@
 
 include config.fs
 
-\ Default program load address: 64 MiB into RAM, above the firmware and its heap
-s" 44000000" s" load-base" hex-config
+\ Default program load address: 32 MiB into RAM, above the firmware and its heap
+s" 42000000" s" load-base" hex-config
 
 :noname
   ."   Type 'help' for detailed information" cr
