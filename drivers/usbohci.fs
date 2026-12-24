@@ -395,6 +395,7 @@ d# 13 cells constant intrq-struct-sz
       else
         drop
       then
+      drop                             ( phys )
     then
   loop
   drop 0
@@ -674,7 +675,6 @@ d# 13 cells constant intrq-struct-sz
 0 value iq-q
 0 value iq-cnt
 0 value iq-rsz
-0 value iq-tim
 0 value iq-base-v
 0 value iq-base-p
 0 value iq-td-off
@@ -699,8 +699,28 @@ d# 13 cells constant intrq-struct-sz
   drop
 ;
 
+\ Chain the endpoints of all queues and let every slot of the
+\ HccaInterruptTable point to the first one. The placeholder ends the chain.
+\ The controller looks at each endpoint once per frame.
+: rebuild-intr-chain ( -- )
+  ohci-ped-phys                        ( next-phys )
+  0 ohci-max-intrq 1- do
+    ohci-intrq-tab i cells + @ ?dup if
+      swap over q-dma-virt @ d# 12 + buf-le-l!
+      dup q-dma-virt @ over q-dma-phys @ d# 64 do-dma-sync
+      q-dma-phys @
+    then
+  -1 +loop
+  d# 32 0 do
+    dup ohci-hcca-virt i 4 * + buf-le-l!
+  loop
+  drop
+  pool-sync
+;
+
 : ohci-create-intrq ( addr ep speed mps reqsize reqcount reqtiming -- queue | 0 )
-  to iq-tim to iq-cnt to iq-rsz
+  drop                                 \ reqtiming (every frame)
+  to iq-cnt to iq-rsz
   dup 0<= iq-cnt 0<= or iq-rsz d# 4096 > or if
     3drop drop 0 exit
   then
@@ -772,18 +792,7 @@ d# 13 cells constant intrq-struct-sz
 
   iq-base-v iq-base-p iq-q q-dma-sz @ d# 64 - do-dma-sync
 
-  \ Hook ED into HccaInterruptTable at intervals of iq-tim
-  iq-tim 1 max d# 32 min to iq-tim
-  0                                    ( placed? )
-  d# 32 0 ?do
-    ohci-hcca-virt i 4 * + buf-le-l@ ohci-ped-phys = if
-      iq-base-p ohci-hcca-virt i 4 * + buf-le-l!
-      drop 1
-    then
-  iq-tim +loop
-  drop
-
-  pool-sync
+  rebuild-intr-chain
   iq-q
 ;
 
@@ -832,14 +841,8 @@ d# 13 cells constant intrq-struct-sz
   to pq-q
   pq-q intrq-unregister
 
-  \ Restore HccaInterruptTable slots pointing to this ED
-  d# 32 0 ?do
-    ohci-hcca-virt i 4 * + buf-le-l@ pq-q q-dma-phys @ = if
-      ohci-ped-phys ohci-hcca-virt i 4 * + buf-le-l!
-    then
-  loop
-  pool-sync
-  1 ms
+  rebuild-intr-chain
+  2 ms
 
   pq-q q-dma-virt @ pq-q q-dma-phys @ pq-q q-dma-sz @ d# 64 - do-dma-map-out
   pq-q q-dma-raw@ pq-q q-dma-sz @ do-dma-free
