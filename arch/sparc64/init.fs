@@ -11,27 +11,6 @@ active-package!
   \ ."    0 >  boot hd:2,\boot\vmlinuz root=/dev/hda2" cr
   ; DIAG-initializer
 
-: make-openable ( path )
-  find-dev if
-    begin ?dup while
-      \ install trivial open and close methods
-      dup active-package! is-open
-      parent
-    repeat
-  then
-;
-
-: preopen ( chosen-str node-path )
-  2dup make-openable
-
-  " /chosen" find-device
-  open-dev ?dup if
-    encode-int 2swap property
-  else
-    2drop
-  then
-;
-
 :noname
   set-defaults
 ; PREPOST-initializer

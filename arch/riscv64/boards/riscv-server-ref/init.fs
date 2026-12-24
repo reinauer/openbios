@@ -14,26 +14,6 @@ s" 84000000" s" load-base" hex-config
   ."   Type 'help' for detailed information" cr
 ; DIAG-initializer
 
-: make-openable ( path )
-  find-dev if
-    begin ?dup while
-      dup active-package! is-open
-      parent
-    repeat
-  then
-;
-
-: preopen ( chosen-str node-path )
-  2dup make-openable
-  " /chosen" find-device
-  open-dev ?dup if
-    encode-int 2swap property
-  else
-    2drop
-  then
-  device-end
-;
-
 : riscv-server-ref-probe-devices ( -- )
 [IFDEF] CONFIG_DRIVER_PC_SERIAL
   " /" find-device

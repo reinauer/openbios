@@ -26,27 +26,6 @@ finish-device
 
 device-end
 
-: make-openable ( path )
-  find-dev if
-    begin ?dup while
-      dup active-package! is-open
-      parent
-    repeat
-  then
-;
-
-: preopen ( chosen-str node-path )
-  2dup make-openable
-
-  " /chosen" find-device
-  open-dev ?dup if
-    encode-int 2swap property
-  else
-    2drop
-  then
-  device-end
-;
-
 \ Probe ISA timer, PCI, serial, IDE, and floppy device-tree nodes in Forth
 : x86-probe-devices ( -- )
 [IFDEF] CONFIG_DRIVER_IDE
