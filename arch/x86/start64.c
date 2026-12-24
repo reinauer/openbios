@@ -112,6 +112,50 @@ static void relocate(const struct sys_info *info)
 	restart(tables);
 }
 
+#define PTE_PRESENT	0x001UL
+#define PTE_WRITE	0x002UL
+#define PTE_UNCACHED	0x018UL		/* PCD | PWT */
+#define PTE_PAGE_2M	0x080UL
+#define PTE_ADDR	0x000ffffffffff000UL
+#define PAGE_2M		0x200000UL
+
+/* Get the table behind an entry, allocate it if there is none */
+static uint64_t *next_table(uint64_t *entry)
+{
+	static uint64_t tables[8][512] __attribute__((aligned(4096)));
+	static unsigned int used;
+
+	if (!(*entry & PTE_PRESENT)) {
+		if (used == sizeof(tables) / sizeof(tables[0]))
+			return NULL;
+		*entry = (unsigned long)tables[used++] | PTE_PRESENT | PTE_WRITE;
+	}
+	return (uint64_t *)(*entry & PTE_ADDR);
+}
+
+/*
+ * entry64.S maps the first 4 GiB. Map registers of a device above that, also
+ * one to one. Returns 0 if there are no more page tables.
+ */
+int amd64_map_device(unsigned long phys, unsigned long size)
+{
+	unsigned long addr = phys & ~(PAGE_2M - 1);
+	uint64_t *table;
+
+	for (; addr < phys + size; addr += PAGE_2M) {
+		table = next_table(&pgtables[0][(addr >> 39) & 511]);
+		if (table)
+			table = next_table(&table[(addr >> 30) & 511]);
+		if (!table)
+			return 0;
+		table += (addr >> 21) & 511;
+		if (!(*table & PTE_PRESENT))
+			*table = addr | PTE_PRESENT | PTE_WRITE | PTE_UNCACHED |
+				PTE_PAGE_2M;
+	}
+	return 1;
+}
+
 static void get_boot_info(void)
 {
 	memset(&sys_info, 0, sizeof(sys_info));

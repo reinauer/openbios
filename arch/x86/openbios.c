@@ -140,12 +140,25 @@ static void x86_elf_map(void)
 	PUSH(pointer2cell(phys_to_virt(POP())));
 }
 
-/* ( phys.lo phys.hi size -- virt ) */
+/* ( phys.lo phys.hi size -- virt ) phys.lo is the address in 64-bit cells */
 static void x86_pci_map_io(void)
 {
+#ifdef CONFIG_AMD64
+	ucell size = POP();
+	ucell phys;
+
+	POP();
+	phys = POP();
+	if (phys >> 32 && !amd64_map_device(phys, size)) {
+		printk("PCI: cannot map %lx\n", (unsigned long)phys);
+		phys = 0;
+	}
+	PUSH(phys);
+#else
 	POP();
 	POP();
 	x86_elf_map();
+#endif
 }
 
 /* ( virt -- phys ) */
@@ -153,6 +166,18 @@ static void x86_virt_to_phys(void)
 {
 	PUSH(virt_to_phys(cell2pointer(POP())));
 }
+
+#ifdef CONFIG_AMD64
+/* ( -- n ) Width of a physical address */
+static void x86_phys_bits(void)
+{
+	unsigned int eax = 0x80000008, ebx, ecx = 0, edx;
+
+	__asm__ __volatile__("cpuid"
+			     : "+a" (eax), "=b" (ebx), "+c" (ecx), "=d" (edx));
+	PUSH(eax & 0xff);
+}
+#endif
 
 /* ( port buf bytes -- ) Block transfers for the IDE driver */
 static void x86_port_insw(void)
@@ -178,6 +203,9 @@ arch_init( void )
 	bind_func("(elf-map)", x86_elf_map);
 	bind_func("(pci-map-io)", x86_pci_map_io);
 	bind_func("(virt>phys)", x86_virt_to_phys);
+#ifdef CONFIG_AMD64
+	bind_func("(phys-bits)", x86_phys_bits);
+#endif
 	bind_func("(port-insw)", x86_port_insw);
 	bind_func("(port-outsw)", x86_port_outsw);
 	modules_init();

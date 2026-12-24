@@ -165,6 +165,20 @@ host-bigendian? constant cpu-be?
   then
 ;
 
+\ An address above 4 GiB has two cells, the upper half first
+: prop-addr? ( str len -- addr true | false )
+  2dup prop-int? 0= if 2drop false exit then
+  >r cur-phandle get-package-property if r> true exit then
+  8 = if
+    4 + 4 decode-int nip nip
+    h# ffffffff 1 cells 8 = if d# 32 lshift d# 32 rshift then and
+    r> d# 16 lshift d# 16 lshift or
+  else
+    drop r>
+  then
+  true
+;
+
 : parent-method? ( str len -- xt true | false )
   my-self 0= if 2drop false exit then
   my-parent ihandle>phandle find-method
@@ -367,9 +381,9 @@ vblk-sector-size value v-blk-size
 \ -------------------------------------------------------------------------
 
 : vblk-read-props ( -- )
-  " common-cfg" prop-int? if to v-common-cfg then
-  " device-cfg" prop-int? if to v-device-cfg then
-  " notify-base" prop-int? if to v-notify-base then
+  " common-cfg" prop-addr? if to v-common-cfg then
+  " device-cfg" prop-addr? if to v-device-cfg then
+  " notify-base" prop-addr? if to v-notify-base then
   " notify-mult" prop-int? if to v-notify-mult then
 ;
 

@@ -28,6 +28,9 @@ struct sys_info;
 void collect_sys_info(struct sys_info *info);
 void x86_hwinfo_dt_init(const struct sys_info *info);
 
+/* start64.c */
+int amd64_map_device(unsigned long phys, unsigned long size);
+
 /* power.c */
 const void *x86_find_rsdp(void);
 /* PM1 control registers and sleep types for S5, returns 0 if unknown */
