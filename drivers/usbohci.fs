@@ -4,7 +4,8 @@
 \ async ED/TD scratch pool, and interrupt queue rings via IEEE 1275 dma-alloc /
 \ dma-map-in, initializes and resets root hub ports, executes control / bulk /
 \ interrupt transfers, implements quiesce controller halt, and enumerates
-\ USB hubs (usbhub), mass storage (usbmsc), and HID keyboards (usbhid).
+\ USB hubs (usbhub), mass storage (usbmsc), and HID keyboards (usbhid)
+\ and mice (usbmouse).
 \
 \ Copyright (C) 2026 Stefan Reinauer
 \
@@ -101,6 +102,7 @@ h# 08 constant usb-class-msc
 h# 09 constant usb-class-hub
 1     constant usb-hid-subclass-boot
 1     constant usb-hid-proto-kbd
+2     constant usb-hid-proto-mouse
 h# 06 constant usb-msc-subclass-scsi
 h# 50 constant usb-msc-proto-bot
 
@@ -992,7 +994,7 @@ d# 13 cells constant intrq-struct-sz
             then
           endof
           3 of                         \ Interrupt endpoint
-            pc-ptr 2+ c@ dup h# 80 and if
+            pc-ptr 2+ c@ dup h# 80 and ep-intr-in 0= and if
               h# 0f and to ep-intr-in
               pc-ptr 4 + buf-le-w@ h# 07ff and to ep-intr-mps
               pc-ptr 6 + c@ dup 0= if drop d# 10 then to ep-intr-int
@@ -1053,11 +1055,12 @@ d# 13 cells constant intrq-struct-sz
 
     usb-class-hid of
       enum-sub usb-hid-subclass-boot =
-      enum-proto usb-hid-proto-kbd = and
+      enum-proto usb-hid-proto-kbd =
+      enum-proto usb-hid-proto-mouse = or and
       ep-intr-in 0<> and if
         new-device
-        " keyboard" device-name
-        " keyboard" device-type
+        enum-proto usb-hid-proto-mouse = if " mouse" else " keyboard" then
+        2dup device-name device-type
         set-common-child-props
         ep-intr-in  encode-int " intr-in-ep" property
         ep-intr-mps encode-int " intr-in-mps" property
@@ -1065,7 +1068,8 @@ d# 13 cells constant intrq-struct-sz
         ep-intr-mps encode-int " usb-mps" property
         enum-intf   encode-int " usb-intf" property
         ep-intr-int encode-int " usb-interval" property
-        " usbhid" run-fcode-module drop
+        enum-proto usb-hid-proto-mouse = if " usbmouse" else " usbhid" then
+        run-fcode-module drop
         finish-device
       else
         2drop 3drop

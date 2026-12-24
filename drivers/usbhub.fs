@@ -41,6 +41,7 @@ h# 29 constant usb-desc-hub
 h# 03 constant usb-class-hid
 1     constant usb-hid-sub-boot
 1     constant usb-hid-proto-kbd
+2     constant usb-hid-proto-mouse
 h# 08 constant usb-class-msc
 h# 06 constant usb-msc-sub-scsi
 h# 50 constant usb-msc-proto-bot
@@ -334,7 +335,7 @@ d# 64 instance value en-bulkout-mps
             then
           endof
           3 of                         \ Interrupt endpoint
-            pc-ptr 2+ c@ dup h# 80 and if
+            pc-ptr 2+ c@ dup h# 80 and en-intr-ep 0= and if
               h# 0f and to en-intr-ep
               pc-ptr 4 + buf-le-w@ h# 07ff and to en-intr-mps
               pc-ptr 6 + c@ dup 0= if drop d# 10 then to en-intr-iv
@@ -402,11 +403,12 @@ d# 64 instance value en-bulkout-mps
 
   en-class usb-class-hid =
   en-sub   usb-hid-sub-boot = and
-  en-proto usb-hid-proto-kbd = and
+  en-proto usb-hid-proto-kbd =
+  en-proto usb-hid-proto-mouse = or and
   en-intr-ep 0<> and if
     new-device
-    " keyboard" device-name
-    " keyboard" device-type
+    en-proto usb-hid-proto-mouse = if " mouse" else " keyboard" then
+    2dup device-name device-type
     set-common-child-props
     en-intr-ep  encode-int " intr-in-ep"   property
     en-intr-mps encode-int " intr-in-mps"  property
@@ -414,7 +416,8 @@ d# 64 instance value en-bulkout-mps
     en-intr-mps encode-int " usb-mps"      property
     en-intf     encode-int " usb-intf"     property
     en-intr-iv  encode-int " usb-interval" property
-    " usbhid" run-fcode-module drop
+    en-proto usb-hid-proto-mouse = if " usbmouse" else " usbhid" then
+    run-fcode-module drop
     finish-device
   then
 ;

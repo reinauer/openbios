@@ -28,6 +28,7 @@ drv-fcode-$(CONFIG_DRIVER_MACIO)      += cuda.fs:cuda
 drv-fcode-$(CONFIG_DRIVER_MACIO)      += pmu.fs:pmu
 drv-fcode-$(CONFIG_DRIVER_MACIO)      += macio.fs:macio
 drv-fcode-$(CONFIG_DRIVER_PCI)        += usbhid.fs:usbhid
+drv-fcode-$(CONFIG_DRIVER_PCI)        += usbmouse.fs:usbmouse
 drv-fcode-$(CONFIG_DRIVER_PCI)        += usbhub.fs:usbhub
 drv-fcode-$(CONFIG_DRIVER_PCI)        += usbmsc.fs:usbmsc
 drv-fcode-$(CONFIG_DRIVER_PCI)        += usbohci.fs:usbohci
