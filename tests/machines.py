@@ -1,0 +1,126 @@
+# The machines the tests run on
+#
+# Copyright (C) 2026 Stefan Reinauer
+#
+# See the file "COPYING" for further information about
+# the copyright and warranty status of this work.
+
+import glob
+import os
+
+
+class Machine:
+    def __init__(self, name, target, qemu, args, firmware, traits='',
+                 bits=32, big=False, disks=('ide',), nics=(), pci_bus=None):
+        self.name = name
+        self.target = target            # obj-<target>
+        self.qemu = qemu
+        self.args = args
+        self.firmware = firmware        # options, with {} for the directory
+        self.traits = set(traits.split())
+        self.bits = bits
+        self.big = big
+        self.disks = disks
+        self.nics = nics
+        self.pci_bus = pci_bus          # where to add PCI cards
+
+    def disk_args(self, kind, path):
+        args = [a.replace('{}', path) for a in DISK_ARGS[kind]]
+        if kind == 'virtio' and self.pci_bus:
+            args[-1] += ',bus=' + self.pci_bus
+        return args
+
+    def nic_args(self, model, tftp, bootfile):
+        user = 'user,id=n,tftp=%s,bootfile=%s' % (tftp, bootfile)
+        if model == 'sungem':           # on the board
+            return ['-nic', user + ',model=sungem']
+        bus = ',bus=' + self.pci_bus if self.pci_bus else ''
+        return ['-netdev', user, '-device', model + ',netdev=n' + bus]
+
+    def command(self, objdir, extra=()):
+        exe = os.environ.get('QEMU_' + self.qemu.upper(),
+                             'qemu-system-' + self.qemu)
+        out = [exe] + self.args.split()
+        for word in self.firmware.split():
+            out.append(word.replace('{}', objdir))
+        out += ['-nographic', '-monitor', 'none', '-serial', 'stdio']
+        extra = list(extra)
+        if '-nic' not in extra and '-netdev' not in extra:
+            out += ['-net', 'none']
+        return out + extra
+
+
+def _x86(target):
+    return ('-kernel {}/openbios.multiboot -initrd {}/openbios-%s.dict'
+            % target)
+
+
+ELF = '-kernel {}/openbios-builtin.elf'
+BIOS = '-bios {}/openbios-builtin.elf'
+SPARC = BIOS + ' -prom-env auto-boot?=false'
+PPC = '-bios {}/openbios-qemu.elf -prom-env auto-boot?=false'
+
+MACHINES = [
+    Machine('x86-pc', 'x86', 'x86_64', '-M pc -m 256', _x86('x86'),
+            'pci usb', disks=('ide', 'virtio', 'usb'),
+            nics=('virtio-net-pci', 'e1000', 'rtl8139')),
+    Machine('x86-q35', 'x86', 'x86_64', '-M q35 -m 256', _x86('x86'),
+            'pci usb', disks=('sata', 'usb'),
+            nics=('e1000e',)),
+    Machine('amd64-pc', 'amd64', 'x86_64', '-M pc -m 256', _x86('amd64'),
+            'pci usb efi', 64, disks=('ide', 'virtio', 'usb'),
+            nics=('virtio-net-pci', 'e1000', 'rtl8139')),
+    Machine('amd64-q35', 'amd64', 'x86_64', '-M q35 -m 256', _x86('amd64'),
+            'pci usb efi', 64, disks=('sata', 'virtio', 'usb'),
+            nics=('virtio-net-pci', 'e1000e')),
+    Machine('arm-virt', 'arm', 'arm', '-M virt -m 256', ELF, disks=()),
+    Machine('arm64-virt', 'arm64', 'aarch64',
+            '-M virt -cpu cortex-a72 -m 256', ELF, 'pci usb efi', 64,
+            disks=('virtio', 'usb'),
+            nics=('virtio-net-pci', 'e1000', 'rtl8139')),
+    Machine('riscv64-virt', 'riscv64', 'riscv64', '-M virt -m 256', BIOS,
+            'pci usb', 64, disks=('virtio', 'usb'),
+            nics=('virtio-net-pci', 'e1000', 'rtl8139')),
+    Machine('ppc-mac99', 'ppc', 'ppc', '-M mac99,via=pmu -m 512', PPC,
+            'pci mac newworld usb', big=True, disks=('ide', 'virtio', 'usb'),
+            nics=('sungem', 'virtio-net-pci', 'e1000', 'rtl8139')),
+    Machine('ppc-g3beige', 'ppc', 'ppc', '-M g3beige -m 256', PPC,
+            'pci mac', big=True,
+            nics=('virtio-net-pci', 'e1000', 'rtl8139')),
+    Machine('ppc-40p', 'ppc', 'ppc', '-M 40p -m 128', PPC, 'pci', big=True,
+            disks=('scsi',),
+            nics=('e1000', 'rtl8139')),
+    Machine('ppc-g5', 'ppc', 'ppc64', '-M mac99 -cpu 970fx -m 512', PPC,
+            'pci mac newworld', big=True,
+            nics=('sungem',)),
+    Machine('ppc64-g5', 'ppc64', 'ppc64', '-M mac99 -cpu 970fx -m 512', PPC,
+            'pci mac newworld', 64, big=True,
+            nics=('sungem', 'e1000', 'rtl8139')),
+    Machine('sparc32-ss5', 'sparc32', 'sparc', '-M SS-5 -m 128', SPARC,
+            'sparc', big=True, disks=('sbus',)),
+    Machine('sparc64-sun4u', 'sparc64', 'sparc64', '-M sun4u -m 256', SPARC,
+            'pci sparc', 64, big=True, disks=('ide', 'virtio'),
+            pci_bus='pciB',
+            nics=('virtio-net-pci', 'e1000', 'rtl8139')),
+]
+
+DISK_ARGS = {
+    'ide': ['-drive', 'if=ide,format=raw,file={}'],
+    'sata': ['-drive', 'if=ide,format=raw,file={}'],
+    'sbus': ['-drive', 'if=scsi,format=raw,file={}'],
+    'scsi': ['-drive', 'if=scsi,format=raw,file={}'],
+    'virtio': ['-drive', 'if=none,id=d,format=raw,file={}',
+               '-device', 'virtio-blk-pci,drive=d'],
+    'usb': ['-drive', 'if=none,id=d,format=raw,file={}',
+            '-device', 'qemu-xhci', '-device', 'usb-storage,drive=d'],
+}
+
+
+def find_objdir(root, target):
+    """obj-<target> in ROOT, or in a subdirectory of it."""
+    for pat in ('obj-' + target, '*/obj-' + target):
+        for d in sorted(glob.glob(os.path.join(root, pat))):
+            if (glob.glob(d + '/openbios-builtin.elf') or
+                    glob.glob(d + '/openbios-qemu.elf')):
+                return os.path.abspath(d)
+    return None

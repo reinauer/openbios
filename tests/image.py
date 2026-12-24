@@ -1,0 +1,243 @@
+# Disk images for the tests
+#
+# Copyright (C) 2026 Stefan Reinauer
+#
+# See the file "COPYING" for further information about
+# the copyright and warranty status of this work.
+
+import binascii
+import struct
+import uuid
+
+SECTOR = 512
+
+
+def pattern(size, seed=1):
+    """SIZE bytes that differ from sector to sector."""
+    out = bytearray()
+    x = seed
+    while len(out) < size:
+        x = (x * 1103515245 + 12345) & 0xffffffff
+        out += struct.pack('<I', x)
+    return bytes(out[:size])
+
+
+def _short_name(name):
+    base, _, ext = name.upper().partition('.')
+    assert len(base) <= 8 and len(ext) <= 3, name
+    return base.ljust(8).encode() + ext.ljust(3).encode()
+
+
+def fat16(files, mib=8, label='TEST'):
+    """A FAT16 volume. FILES maps 'DIR/NAME.EXT' to the contents."""
+    total = mib * 1024 * 1024 // SECTOR
+    per_cluster, reserved, root_entries = 2, 1, 512
+    root_sectors = root_entries * 32 // SECTOR
+    fat_sectors = (total // per_cluster * 2 + SECTOR - 1) // SECTOR
+    first_data = reserved + 2 * fat_sectors + root_sectors
+    clusters = (total - first_data) // per_cluster
+    assert 4085 <= clusters < 65525
+    fat = [0xfff8, 0xffff] + [0] * clusters
+    data = bytearray(clusters * per_cluster * SECTOR)
+    size = per_cluster * SECTOR
+    used = [2]
+
+    def store(contents):
+        if not contents:
+            return 0
+        first = used[0]
+        count = (len(contents) + size - 1) // size
+        for i in range(count):
+            fat[first + i] = first + i + 1 if i < count - 1 else 0xffff
+        data[(first - 2) * size:(first - 2) * size + len(contents)] = contents
+        used[0] += count
+        return first
+
+    def entry(name, attr, cluster, length):
+        # 2026-01-02 03:04:06
+        return struct.pack('<11sBBBHHHHHHHI', name, attr, 0, 0, 0, 0, 0, 0,
+                           3 << 11 | 4 << 5 | 3, 46 << 9 | 1 << 5 | 2,
+                           cluster, length)
+
+    def directory(tree, parent, is_root):
+        entries = b''
+        for name, node in tree.items():
+            if isinstance(node, dict):
+                first = used[0]
+                used[0] += 1
+                fat[first] = 0xffff
+                body = (entry(b'.          ', 0x10, first, 0) +
+                        entry(b'..         ', 0x10, parent, 0) +
+                        directory(node, first, False))
+                assert len(body) <= size
+                data[(first - 2) * size:(first - 2) * size + len(body)] = body
+                entries += entry(_short_name(name), 0x10, first, 0)
+            else:
+                entries += entry(_short_name(name), 0x20, store(node),
+                                 len(node))
+        return entries
+
+    tree = {}
+    for path, contents in files.items():
+        node = tree
+        *dirs, name = path.split('/')
+        for d in dirs:
+            node = node.setdefault(d, {})
+        node[name] = contents
+    root = (entry(label.upper().ljust(11).encode(), 0x08, 0, 0) +
+            directory(tree, 0, True))
+
+    boot = bytearray(SECTOR)
+    boot[0:3] = b'\xeb\x3c\x90'
+    struct.pack_into('<8sHBHBHHBHHHII', boot, 3, b'OPENBIOS', SECTOR,
+                     per_cluster, reserved, 2, root_entries,
+                     total if total < 65536 else 0, 0xf8, fat_sectors, 32, 64,
+                     0, total if total >= 65536 else 0)
+    struct.pack_into('<BBBI11s8s', boot, 36, 0x80, 0, 0x29, 0x12345678,
+                     label.upper().ljust(11).encode(), b'FAT16   ')
+    boot[510:512] = b'\x55\xaa'
+    table = struct.pack('<%dH' % len(fat), *fat).ljust(fat_sectors * SECTOR,
+                                                       b'\0')
+    out = bytes(boot) + table * 2 + root.ljust(root_sectors * SECTOR, b'\0')
+    return (out + bytes(data)).ljust(total * SECTOR, b'\0')
+
+
+def mbr(primary, logical=(), start=2048):
+    """A disk with an MBR. Partitions are (type, contents) pairs."""
+    def entry(kind, lba, sectors):
+        return struct.pack('<B3sB3sII', 0, b'\xfe\xff\xff', kind,
+                           b'\xfe\xff\xff', lba, sectors)
+
+    disk = bytearray(start * SECTOR)
+    table = []
+
+    def add(contents):
+        lba = len(disk) // SECTOR
+        disk.extend(contents)
+        return lba
+
+    for kind, contents in primary:
+        lba = add(contents)
+        table.append(entry(kind, lba, len(contents) // SECTOR))
+    if logical:
+        ext = len(disk) // SECTOR
+        for i, (kind, contents) in enumerate(logical):
+            ebr = len(disk) // SECTOR
+            sectors = len(contents) // SECTOR
+            disk.extend(bytes(SECTOR))
+            add(contents)
+            rec = entry(kind, 1, sectors)
+            if i < len(logical) - 1:
+                rec += entry(5, ebr + 1 + sectors - ext,
+                             1 + len(logical[i + 1][1]) // SECTOR)
+            at = ebr * SECTOR + 446
+            disk[at:at + len(rec)] = rec
+            disk[ebr * SECTOR + 510:ebr * SECTOR + 512] = b'\x55\xaa'
+        table.append(entry(5, ext, len(disk) // SECTOR - ext))
+    table = b''.join(table)
+    disk[446:446 + len(table)] = table
+    disk[510:512] = b'\x55\xaa'
+    return bytes(disk)
+
+
+def sun(parts, heads=16, sectors=63):
+    """A disk with a Sun label. PARTS are (tag, contents) pairs or None."""
+    cylinder = heads * sectors
+    label = bytearray(SECTOR)
+    body = bytearray()
+    cyl = 1
+    struct.pack_into('>I8xH', label, 128, 1, 8)
+    struct.pack_into('>I', label, 188, 0x600ddeee)
+    struct.pack_into('>HH', label, 436, heads, sectors)
+    for i, part in enumerate(parts):
+        if part is None:
+            continue
+        tag, contents = part
+        count = (len(contents) // SECTOR + cylinder - 1) // cylinder
+        struct.pack_into('>H', label, 142 + 4 * i, tag)
+        struct.pack_into('>II', label, 444 + 8 * i, cyl,
+                         len(contents) // SECTOR)
+        body += contents.ljust(count * cylinder * SECTOR, b'\0')
+        cyl += count
+    struct.pack_into('>HH', label, 432, cyl, 2)
+    struct.pack_into('>H', label, 508, 0xdabe)
+    check = 0
+    for word in struct.unpack('>255H', label[:510]):
+        check ^= word
+    struct.pack_into('>H', label, 510, check)
+    return bytes(label).ljust(cylinder * SECTOR, b'\0') + bytes(body)
+
+
+def efi_app(arch, text):
+    """A UEFI application that prints TEXT and returns success."""
+    if arch == 'x86_64':
+        machine = 0x8664
+        # sub rsp,40; mov rcx,[rdx+64]; lea rdx,[rip+18-n]; call [rcx+8]
+        # xor eax,eax; add rsp,40; ret
+        code = bytes.fromhex('4883ec28 488b4a40 488d15 11000000 ff5108'
+                             '31c0 4883c428 c3').ljust(32, b'\xcc')
+    else:
+        machine = 0xaa64
+        # stp x29,x30,[sp,-16]!; ldr x0,[x1,64]; adr x1,.+24; ldr x2,[x0,8]
+        # blr x2; mov x0,0; ldp x29,x30,[sp],16; ret
+        code = struct.pack('<8I', 0xa9bf7bfd, 0xf9402020, 0x100000c1,
+                           0xf9400402, 0xd63f0040, 0xd2800000, 0xa8c17bfd,
+                           0xd65f03c0)
+    code = (code + text.encode('utf-16le') + b'\0\0').ljust(512, b'\0')
+    assert len(code) == 512
+    # An empty relocation block, so that the image can go anywhere
+    reloc = struct.pack('<IIHH', 0x1000, 12, 0, 0).ljust(512, b'\0')
+    dos = b'MZ'.ljust(60, b'\0') + struct.pack('<I', 64)
+    coff = struct.pack('<4sHHIIIHH', b'PE\0\0', machine, 2, 0, 0, 0, 240,
+                       0x22)
+    optional = struct.pack('<HBBIIIIIQIIHHHHHHIIIIHHQQQQII', 0x20b, 0, 0,
+                           512, 512, 0, 0x1000, 0x1000, 0x400000, 0x1000, 512,
+                           0, 0, 0, 0, 0, 0, 0, 0x3000, 512, 0, 10, 0x140,
+                           0x100000, 0x1000, 0x100000, 0x1000, 0, 16)
+    dirs = [(0, 0)] * 16
+    dirs[5] = (0x2000, 12)
+    optional += b''.join(struct.pack('<II', *d) for d in dirs)
+    assert len(optional) == 240
+
+    def section(name, rva, offset, flags):
+        return struct.pack('<8sIIIIIIHHI', name, 512, rva, 512, offset, 0, 0,
+                           0, 0, flags)
+    head = (dos + coff + optional +
+            section(b'.text', 0x1000, 512, 0x60000020) +
+            section(b'.reloc', 0x2000, 1024, 0x42000040))
+    return head.ljust(512, b'\0') + code + reloc
+
+
+ESP = uuid.UUID('c12a7328-f81f-11d2-ba4b-00a0c93ec93b')
+BASIC = uuid.UUID('ebd0a0a2-b9e5-4433-87c0-68b6b72699c7')
+
+
+def gpt(parts, start=2048):
+    """A disk with a GPT. PARTS are (type uuid, contents) pairs."""
+    body = bytearray()
+    entries = bytearray(128 * 128)
+    lba = start
+    for i, (kind, contents) in enumerate(parts):
+        sectors = len(contents) // SECTOR
+        struct.pack_into('<16s16sQQQ72s', entries, i * 128, kind.bytes_le,
+                         uuid.UUID(int=i + 1).bytes_le, lba, lba + sectors - 1,
+                         0, ('part%d' % (i + 1)).encode('utf-16le'))
+        body += contents
+        lba += sectors
+    total = lba + 33
+
+    def header(mine, other, table):
+        def pack(crc):
+            return struct.pack('<8sIIIIQQQQ16sQIII', b'EFI PART', 0x10000, 92,
+                               crc, 0, mine, other, 34, total - 34,
+                               uuid.UUID(int=99).bytes_le, table, 128, 128,
+                               binascii.crc32(entries))
+        return pack(binascii.crc32(pack(0))).ljust(SECTOR, b'\0')
+
+    protective = bytearray(SECTOR)
+    protective[446:462] = struct.pack('<B3sB3sII', 0, b'\0\x02\0', 0xee,
+                                      b'\xff\xff\xff', 1, total - 1)
+    protective[510:512] = b'\x55\xaa'
+    out = bytes(protective) + header(1, total - 1, 2) + bytes(entries)
+    return (out.ljust(start * SECTOR, b'\0') + bytes(body) + bytes(entries) +
+            header(total - 1, 1, total - 33))

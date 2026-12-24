@@ -1,3 +1,4 @@
 obj-*
 .stgit-*
 config-host.mak
+__pycache__/

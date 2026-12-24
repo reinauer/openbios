@@ -1,0 +1,47 @@
+Tests
+=====
+
+These tests boot OpenBIOS in QEMU and talk to its prompt on the serial
+console. They need Python 3, the qemu-system-* programs and, for the FCode
+test, toke of the fcode-utils. Build the targets to test first:
+
+    ./config/scripts/switch-arch ppc sparc64 amd64
+    make
+    make check
+
+"make check" runs all tests for everything that has been built and has a
+QEMU. For more control start the runner directly:
+
+    tests/run.py ppc                  one target, on all of its machines
+    tests/run.py ppc-mac99 -k disk    one machine, tests with "disk" in
+                                      their name
+    tests/run.py -l logs              keep the console output of failures
+    tests/run.py --list               show the tests
+    tests/run.py --help               everything else
+
+A target or QEMU that is missing is skipped, or an error with --strict. To
+use another QEMU, set QEMU_PPC, QEMU_X86_64 and so on to its path.
+
+Files
+-----
+
+machines.py         the QEMU machines, and how to attach a disk or a network
+                    card to them
+cases.py            the tests
+console.py          a console in a QEMU process
+image.py            makes the disk images: FAT, MBR, GPT, Sun label, and a
+                    small UEFI program
+forth/ieee1275.fs   Forth tests for words the Hayes suite in
+                    forth/bootstrap/hayes.fs does not know
+fcode/control.fth   an FCode program
+
+A test is a function in cases.py. It starts the machine with t.boot() and
+types Forth with c.command(), which returns what was printed:
+
+    @case('base', 'pci')
+    def test_base(t):
+        with t.boot() as c:
+            equal(number(c, 'ff 1+'), 0x100, 'sum')
+
+The words after the name are traits a machine must have (see machines.py).
+With params= a test runs several times, for example once per kind of disk.

@@ -33,6 +33,9 @@ start-build:
 %_defconfig:
 	@sh config/scripts/switch-arch $*
 
+check:
+	@python3 tests/run.py $(CHECKFLAGS)
+
 run:
 	@echo "Running..."
 	@for dir in $(ODIRS); do \
@@ -46,4 +49,4 @@ $(ODIR)/openbios.iso: $(ODIR)/openbios.multiboot $(ODIR)/openbios-x86.dict
 runiso: $(ODIR)/openbios.iso
 	qemu -cdrom $^
 
-.PHONY: all info clean build build-verbose start-build run runiso
+.PHONY: all info clean build build-verbose start-build check run runiso
