@@ -31,6 +31,7 @@ typedef struct heap_block {
 #define HEAP_MIN_BLOCK (HEAP_HDR_SIZE + HEAP_MIN_ALIGN)
 
 static heap_block_t *heap_free_list = NULL;
+static uintptr_t heap_end = 0; /* end of the highest region added */
 
 static inline uintptr_t align_up_ptr(uintptr_t x, size_t a)
 {
@@ -93,6 +94,7 @@ static void heap_insert_free(heap_block_t *d)
 void heap_reset(void)
 {
 	heap_free_list = NULL;
+	heap_end = 0;
 }
 
 void heap_add_region(void *base, size_t size)
@@ -112,6 +114,9 @@ void heap_add_region(void *base, size_t size)
 	blk->next = NULL;
 	blk->size = (ucell)(end - start);
 	heap_insert_free(blk);
+
+	if (end > heap_end)
+		heap_end = end;
 }
 
 int heap_memalign(void **memptr, size_t alignment, size_t size)
@@ -267,8 +272,15 @@ static void forth_heap_free(void)
 		heap_free(cell2pointer(addr));
 }
 
+/* ( -- addr ) */
+static void forth_heap_end(void)
+{
+	PUSH((ucell)heap_end);
+}
+
 void heap_bind_forth(void)
 {
+	bind_func("(heap-end)", forth_heap_end);
 	PUSH_xt(bind_noname_func(forth_heap_alloc));
 	feval("(alloc-mem-xt) !");
 	PUSH_xt(bind_noname_func(forth_heap_free));

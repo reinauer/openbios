@@ -61,6 +61,7 @@ s" 42000000" s" load-base" hex-config
   \ Populate /memory:reg from the DTB (fallback 128 MiB at 0x40000000)
   " (fdt-ram-size)" $find if execute else 2drop 0 0 then  ( ram-lo ram-hi )
   2dup or 0= if 2drop h# 08000000 0 then
+  2dup h# 40000000 -rot init-load-base
   swap >r >r                           ( R: ram-lo ram-hi )
   " /memory" find-device
   0 encode-int
