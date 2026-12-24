@@ -455,7 +455,7 @@ headerless
     get-package-property 0= if
       decode-string 2swap 2drop
       do-find-dev if
-        " assigned-addresses" over get-package-property 0= if
+        " assigned-addresses" 2 pick get-package-property 0= if
           dup d# 12 >= if
             decode-int drop decode-int drop
             decode-int io-cuda-offset + to cuda-base
@@ -463,7 +463,7 @@ headerless
           then
           2drop
         then
-        " address" over prop-int? if
+        " address" 2 pick prop-int? if
           io-cuda-offset + to cuda-base drop exit
         then
         drop

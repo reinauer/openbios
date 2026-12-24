@@ -467,8 +467,8 @@ headerless
 ;
 
 : pmu-has-adb? ( -- flag )
-  pmu-node-ph ?dup if
-    " adb?" swap prop-int? if 0<> exit then
+  pmu-node-ph if
+    " adb?" pmu-node-ph prop-int? if 0<> exit then
   then
   fw-cfg-i32-xt ?dup if
     fw-cfg-ppc-viaconfig swap execute
@@ -535,7 +535,7 @@ headerless
     get-package-property 0= if
       decode-string 2swap 2drop
       do-find-dev if
-        " assigned-addresses" over get-package-property 0= if
+        " assigned-addresses" 2 pick get-package-property 0= if
           dup d# 12 >= if
             decode-int drop decode-int drop
             decode-int io-pmu-offset + to pmu-base
@@ -543,7 +543,7 @@ headerless
           then
           2drop
         then
-        " address" over prop-int? if
+        " address" 2 pick prop-int? if
           io-pmu-offset + to pmu-base drop exit
         then
         drop
