@@ -92,10 +92,4 @@ static inline unsigned char __toupper(unsigned char c) {
 #define tolower(c) __tolower(c)
 #define toupper(c) __toupper(c)
 
-// Propolice support
-extern long __guard[8];
-
-void __stack_smash_handler(const char *func, int damaged);
-void __stack_chk_fail(void);
-
 #endif   /* _H_STRING */
