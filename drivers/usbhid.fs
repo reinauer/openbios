@@ -450,6 +450,15 @@ external
   loop
 ;
 
+\ One bit per key. Mac OS looks for held keys here when it boots.
+d# 32 buffer: hid-keymap
+
+: get-key-map ( -- addr )
+  hid-poll-hw
+  hid-keymap d# 32 erase
+  hid-keymap
+;
+
 : install-abort ( -- )
   hid-abort? if exit then
   hid-queue 0= my-self 0= or if exit then
