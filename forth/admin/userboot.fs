@@ -50,8 +50,10 @@ create (boot-cmd-buf) d# 256 allot
   then
 
   \ Execute platform-specific boot code, e.g. kernel
-  s" platform-boot" $find if 
-    execute		
+  s" platform-boot" $find if
+    execute
+  else
+    2drop
   then
 
   (find-bootdevice)	\ Setup bootargs

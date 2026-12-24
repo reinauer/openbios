@@ -22,7 +22,6 @@
 #define debug printk
 
 static void start_main(void); /* forward decl. */
-void __exit_context(void); /* assembly routine */
 
 /*
  * Main context structure
@@ -152,10 +151,16 @@ struct context *switch_to(struct context *ctx)
     return ret;
 }
 
-/* Start ELF Boot image */
+/* Start ELF Boot or Linux bzImage client */
 unsigned int start_elf(void)
 {
     volatile struct context *ctx = __context;
+    ucell type;
+
+    feval("load-state >ls.file-type @");
+    type = POP();
+    if (type == 14) /* bzimage */
+        return x86_bzimage_go();
 
     ctx = switch_to((struct context *)ctx);
     return ctx->eax;

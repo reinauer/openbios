@@ -4,6 +4,7 @@ pkg-fcode-$(CONFIG_AFFS)            += affs-file-system
 pkg-fcode-$(CONFIG_LOADER_AOUT)     += aout-loader
 pkg-fcode-$(CONFIG_LOADER_BOOTCODE) += bootcode-loader
 pkg-fcode-$(CONFIG_LOADER_BOOTINFO) += bootinfo-loader
+pkg-fcode-$(CONFIG_LOADER_BZIMAGE)  += bzimage-loader
 pkg-fcode-$(CONFIG_CMDLINE)         += cmdline
 pkg-fcode-$(CONFIG_DEBLOCKER)       += deblocker
 pkg-fcode-$(CONFIG_DISK_LABEL)      += disk-label

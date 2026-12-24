@@ -587,6 +587,7 @@ s" true"     s" vga-ndrv?"            bool-config
 [IFDEF] CONFIG_X86
 \ ---- X86 ----
 s" true"     s" little-endian?"       bool-config
+s" 400000"   s" load-base"            hex-config
 [THEN]
 
 [IFDEF] CONFIG_SPARC32
@@ -624,6 +625,9 @@ s" "         s" boot-args"            str-config    \ ???
 \ load-base is value. Hence we redefine load-base here as a
 \ value using its normal default.
 [IFDEF] CONFIG_SPARC64
+load-base value load-base
+[THEN]
+[IFDEF] CONFIG_X86
 load-base value load-base
 [THEN]
 

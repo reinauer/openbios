@@ -38,6 +38,9 @@ static const pci_arch_t default_pci_host = {
 };
 #endif
 
+unsigned long x86_heap_phys_base;
+static unsigned long x86_load_base_phys = 0x00400000UL;
+
 static void init_memory(void)
 {
 	/* Carve an 8 MiB firmware heap right below relocated OpenBIOS if RAM allows,
@@ -67,6 +70,7 @@ static void init_memory(void)
 			if (hp >= base && hp >= 0x400000UL && hp + heap_size <= prog_phys &&
 			    v + heap_size > v) {
 				heap_add_region((void *)v, heap_size);
+				x86_heap_phys_base = hp;
 				added = 1;
 				break;
 			}
@@ -74,6 +78,13 @@ static void init_memory(void)
 	}
 	if (!added)
 		heap_add_region((void *)0x10000, 0x90000);
+
+	if (x86_heap_phys_base >= 0x02000000UL)
+		x86_load_base_phys = 0x01000000UL;
+	else if (x86_heap_phys_base >= 0x00800000UL)
+		x86_load_base_phys = 0x00400000UL;
+	else
+		x86_load_base_phys = 0x00200000UL;
 }
 
 extern void x86_arch_peek(void);
@@ -129,7 +140,11 @@ arch_init( void )
 	feval("setup-video d# 32 to depth-bits openbios-video-width 4 * to line-bytes");
 #endif
 	device_end();
-	bind_func("platform-boot", boot );
+
+	/* Set load-base to a safe virtual address mapping physical RAM below the heap */
+	PUSH((ucell)(uintptr_t)phys_to_virt(x86_load_base_phys));
+	feval("to load-base");
+	bind_func("(x86-bzimage-init)", x86_bzimage_init);
 
 	bind_func("(x86-peek)", x86_arch_peek);
 	bind_func("(x86-poke)", x86_arch_poke);

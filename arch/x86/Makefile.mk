@@ -16,7 +16,6 @@ x86-y := \
 	exception.o \
 	console.o \
 	lib.o \
-	boot.o \
 	context.o \
 	linux_load.o \
 	segment.o \

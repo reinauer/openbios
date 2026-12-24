@@ -130,6 +130,7 @@ variable file-size
 11 constant forth
 12 constant bootcode
 13 constant prep
+14 constant bzimage
 
 
 \ Registered FCode program loader package list (linked list: [phandle|next])

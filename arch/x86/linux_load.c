@@ -1,160 +1,145 @@
 /*
- * Linux/i386 loader
- * Supports bzImage, zImage and Image format.
+ * Linux/i386 & x86-64 bzImage loader (Linux x86 Boot Protocol 2.00-2.15+)
  *
- * Based on work by Steve Gehlbach.
- * Portions are taken from mkelfImage.
+ * Both 32-bit i386 and 64-bit x86-64 Linux bzImage kernels share the same
+ * HdrS boot_params header and 32-bit protected-mode entry point
+ * (code32_start, typically 0x100000); x86-64 kernels build their own early
+ * page tables and switch to long mode from startup_32.
  *
- * 2003-09 by SONE Takeshi
+ * Based on work by Steve Gehlbach and SONE Takeshi (2003).
+ * Updated for modern boot_params and IEEE 1275 load/init-program/go (2026).
  */
 
 #include "config.h"
 #include "kernel/kernel.h"
 #include "libopenbios/bindings.h"
 #include "libopenbios/sys_info.h"
+#include "asm/io.h"
 #include "context.h"
 #include "segment.h"
+#include "openbios.h"
 #include "boot.h"
 
 #define printf printk
+#ifdef CONFIG_DEBUG_BOOT
 #define debug printk
-#define strtoull_with_suffix strtol
+#else
+#define debug(x...)
+#endif
 
-#define LINUX_PARAM_LOC 0x90000
-#define COMMAND_LINE_LOC 0x91000
-#define GDT_LOC 0x92000
-#define STACK_LOC 0x93000
+#define LINUX_PARAM_LOC  0x90000UL
+#define COMMAND_LINE_LOC 0x91000UL
+#define COMMAND_LINE_MAX 2048
+#define GDT_LOC          0x92000UL
+#define STACK_LOC        0x93000UL
 
-#define E820MAX	32		/* number of entries in E820MAP */
+#define LOADFLAG_LOADED_HIGH  (1 << 0)
+#define LOADFLAG_CAN_USE_HEAP (1 << 7)
+
+#define E820MAX 128
 struct e820entry {
-	unsigned long long addr;	/* start of memory segment */
-	unsigned long long size;	/* size of memory segment */
-	unsigned long type;		/* type of memory segment */
-#define E820_RAM	1
-#define E820_RESERVED	2
-#define E820_ACPI	3 /* usable as RAM once ACPI tables have been read */
-#define E820_NVS	4
-};
+    uint64_t addr;
+    uint64_t size;
+    uint32_t type;
+} __attribute__((packed));
 
-/* The header of Linux/i386 kernel */
-struct linux_header {
-    uint8_t  reserved1[0x1f1];		/* 0x000 */
-    uint8_t  setup_sects;		/* 0x1f1 */
-    uint16_t root_flags;		/* 0x1f2 */
-    uint8_t  reserved2[6];		/* 0x1f4 */
-    uint16_t vid_mode;			/* 0x1fa */
-    uint16_t root_dev;			/* 0x1fc */
-    uint16_t boot_sector_magic;		/* 0x1fe */
-    /* 2.00+ */
-    uint8_t  reserved3[2];		/* 0x200 */
-    uint8_t  header_magic[4];		/* 0x202 */
-    uint16_t protocol_version;		/* 0x206 */
-    uint32_t realmode_swtch;		/* 0x208 */
-    uint16_t start_sys;			/* 0x20c */
-    uint16_t kver_addr;			/* 0x20e */
-    uint8_t  type_of_loader;		/* 0x210 */
-    uint8_t  loadflags;			/* 0x211 */
-    uint16_t setup_move_size;		/* 0x212 */
-    uint32_t code32_start;		/* 0x214 */
-    uint32_t ramdisk_image;		/* 0x218 */
-    uint32_t ramdisk_size;		/* 0x21c */
-    uint8_t  reserved4[4];		/* 0x220 */
-    /* 2.01+ */
-    uint16_t heap_end_ptr;		/* 0x224 */
-    uint8_t  reserved5[2];		/* 0x226 */
-    /* 2.02+ */
-    uint32_t cmd_line_ptr;		/* 0x228 */
-    /* 2.03+ */
-    uint32_t initrd_addr_max;		/* 0x22c */
-} __attribute__ ((packed));
+#define E820_RAM      1
+#define E820_RESERVED 2
+#define E820_ACPI     3
+#define E820_NVS      4
 
+/* Linux x86 setup header (at offset 0x1f1 inside bzImage and boot_params) */
+struct linux_setup_header {
+    uint8_t  setup_sects;       /* 0x1f1 */
+    uint16_t root_flags;        /* 0x1f2 */
+    uint32_t syssize;           /* 0x1f4 */
+    uint16_t ram_size;          /* 0x1f8 */
+    uint16_t vid_mode;          /* 0x1fa */
+    uint16_t root_dev;          /* 0x1fc */
+    uint16_t boot_flag;         /* 0x1fe: 0xaa55 */
+    uint16_t jump;              /* 0x200: 0xeb <hdr_extra_len> */
+    uint8_t  header[4];         /* 0x202: "HdrS" */
+    uint16_t version;           /* 0x206: protocol version (BCD-ish, e.g. 0x020f) */
+    uint32_t realmode_swtch;    /* 0x208 */
+    uint16_t start_sys_seg;     /* 0x20c */
+    uint16_t kernel_version;    /* 0x20e */
+    uint8_t  type_of_loader;    /* 0x210 */
+    uint8_t  loadflags;         /* 0x211 */
+    uint16_t setup_move_size;   /* 0x212 */
+    uint32_t code32_start;      /* 0x214 */
+    uint32_t ramdisk_image;     /* 0x218 */
+    uint32_t ramdisk_size;      /* 0x21c */
+    uint32_t bootsect_kludge;   /* 0x220 */
+    uint16_t heap_end_ptr;      /* 0x224 */
+    uint8_t  ext_loader_ver;    /* 0x226 */
+    uint8_t  ext_loader_type;   /* 0x227 */
+    uint32_t cmd_line_ptr;      /* 0x228 */
+    uint32_t initrd_addr_max;   /* 0x22c */
+    uint32_t kernel_alignment;  /* 0x230 */
+    uint8_t  relocatable_kernel;/* 0x234 */
+    uint8_t  min_alignment;     /* 0x235 */
+    uint16_t xloadflags;        /* 0x236 */
+    uint32_t cmdline_size;      /* 0x238 */
+    uint32_t hardware_subarch;  /* 0x23c */
+    uint64_t hardware_subarch_data; /* 0x240 */
+    uint32_t payload_offset;    /* 0x248 */
+    uint32_t payload_length;    /* 0x24c */
+    uint64_t setup_data;        /* 0x250 */
+    uint64_t pref_address;      /* 0x258 */
+    uint32_t init_size;         /* 0x260 */
+} __attribute__((packed));
 
-/* Paramters passed to 32-bit part of Linux
- * This is another view of the structure above.. */
+/* 4096-byte Linux x86 boot_params ("zero page") */
 struct linux_params {
-    uint8_t  orig_x;			/* 0x00 */
-    uint8_t  orig_y;			/* 0x01 */
-    uint16_t ext_mem_k;			/* 0x02 -- EXT_MEM_K sits here */
-    uint16_t orig_video_page;		/* 0x04 */
-    uint8_t  orig_video_mode;		/* 0x06 */
-    uint8_t  orig_video_cols;		/* 0x07 */
-    uint16_t unused2;			/* 0x08 */
-    uint16_t orig_video_ega_bx;		/* 0x0a */
-    uint16_t unused3;			/* 0x0c */
-    uint8_t  orig_video_lines;		/* 0x0e */
-    uint8_t  orig_video_isVGA;		/* 0x0f */
-    uint16_t orig_video_points;		/* 0x10 */
+    uint8_t  orig_x;            /* 0x000 */
+    uint8_t  orig_y;            /* 0x001 */
+    uint16_t ext_mem_k;         /* 0x002 */
+    uint16_t orig_video_page;   /* 0x004 */
+    uint8_t  orig_video_mode;   /* 0x006 */
+    uint8_t  orig_video_cols;   /* 0x007 */
+    uint16_t unused2;           /* 0x008 */
+    uint16_t orig_video_ega_bx; /* 0x00a */
+    uint16_t unused3;           /* 0x00c */
+    uint8_t  orig_video_lines;  /* 0x00e */
+    uint8_t  orig_video_isVGA;  /* 0x00f */
+    uint16_t orig_video_points; /* 0x010 */
 
-    /* VESA graphic mode -- linear frame buffer */
-    uint16_t lfb_width;			/* 0x12 */
-    uint16_t lfb_height;		/* 0x14 */
-    uint16_t lfb_depth;			/* 0x16 */
-    uint32_t lfb_base;			/* 0x18 */
-    uint32_t lfb_size;			/* 0x1c */
-    uint16_t cl_magic;			/* 0x20 */
+    /* VESA linear framebuffer parameters */
+    uint16_t lfb_width;         /* 0x012 */
+    uint16_t lfb_height;        /* 0x014 */
+    uint16_t lfb_depth;         /* 0x016 */
+    uint32_t lfb_base;          /* 0x018 */
+    uint32_t lfb_size;          /* 0x01c */
+    uint16_t cl_magic;          /* 0x020 */
 #define CL_MAGIC_VALUE 0xA33F
-    uint16_t cl_offset;			/* 0x22 */
-    uint16_t lfb_linelength;		/* 0x24 */
-    uint8_t  red_size;			/* 0x26 */
-    uint8_t  red_pos;			/* 0x27 */
-    uint8_t  green_size;		/* 0x28 */
-    uint8_t  green_pos;			/* 0x29 */
-    uint8_t  blue_size;			/* 0x2a */
-    uint8_t  blue_pos;			/* 0x2b */
-    uint8_t  rsvd_size;			/* 0x2c */
-    uint8_t  rsvd_pos;			/* 0x2d */
-    uint16_t vesapm_seg;		/* 0x2e */
-    uint16_t vesapm_off;		/* 0x30 */
-    uint16_t pages;			/* 0x32 */
-    uint8_t  reserved4[12];		/* 0x34 -- 0x3f reserved for future expansion */
+    uint16_t cl_offset;         /* 0x022 */
+    uint16_t lfb_linelength;    /* 0x024 */
+    uint8_t  red_size;          /* 0x026 */
+    uint8_t  red_pos;           /* 0x027 */
+    uint8_t  green_size;        /* 0x028 */
+    uint8_t  green_pos;         /* 0x029 */
+    uint8_t  blue_size;         /* 0x02a */
+    uint8_t  blue_pos;          /* 0x02b */
+    uint8_t  rsvd_size;         /* 0x02c */
+    uint8_t  rsvd_pos;          /* 0x02d */
+    uint16_t vesapm_seg;        /* 0x02e */
+    uint16_t vesapm_off;        /* 0x030 */
+    uint16_t pages;             /* 0x032 */
+    uint8_t  reserved_vid[12];  /* 0x034..0x03f */
 
-    //struct apm_bios_info apm_bios_info;	/* 0x40 */
-    uint8_t  apm_bios_info[0x40];
-    //struct drive_info_struct drive_info;	/* 0x80 */
-    uint8_t  drive_info[0x20];
-    //struct sys_desc_table sys_desc_table;	/* 0xa0 */
-    uint8_t  sys_desc_table[0x140];
-    uint32_t alt_mem_k;			/* 0x1e0 */
-    uint8_t  reserved5[4];		/* 0x1e4 */
-    uint8_t  e820_map_nr;		/* 0x1e8 */
-    uint8_t  reserved6[9];		/* 0x1e9 */
-    uint16_t mount_root_rdonly;		/* 0x1f2 */
-    uint8_t  reserved7[4];		/* 0x1f4 */
-    uint16_t ramdisk_flags;		/* 0x1f8 */
-#define RAMDISK_IMAGE_START_MASK  	0x07FF
-#define RAMDISK_PROMPT_FLAG		0x8000
-#define RAMDISK_LOAD_FLAG		0x4000
-    uint8_t  reserved8[2];		/* 0x1fa */
-    uint16_t orig_root_dev;		/* 0x1fc */
-    uint8_t  reserved9[1];		/* 0x1fe */
-    uint8_t  aux_device_info;		/* 0x1ff */
-    uint8_t  reserved10[2];		/* 0x200 */
-    uint8_t  param_block_signature[4];	/* 0x202 */
-    uint16_t param_block_version;	/* 0x206 */
-    uint8_t  reserved11[8];		/* 0x208 */
-    uint8_t  loader_type;		/* 0x210 */
-#define LOADER_TYPE_LOADLIN         1
-#define LOADER_TYPE_BOOTSECT_LOADER 2
-#define LOADER_TYPE_SYSLINUX        3
-#define LOADER_TYPE_ETHERBOOT       4
-#define LOADER_TYPE_KERNEL          5
-    uint8_t  loader_flags;		/* 0x211 */
-    uint8_t  reserved12[2];		/* 0x212 */
-    uint32_t kernel_start;		/* 0x214 */
-    uint32_t initrd_start;		/* 0x218 */
-    uint32_t initrd_size;		/* 0x21c */
-    uint8_t  reserved12_5[8];		/* 0x220 */
-    uint32_t cmd_line_ptr;		/* 0x228 */
-    uint8_t  reserved13[164];		/* 0x22c */
-    struct e820entry e820_map[E820MAX];	/* 0x2d0 */
-    uint8_t  reserved16[688];		/* 0x550 */
-#define COMMAND_LINE_SIZE 256
-    /* Command line is copied here by 32-bit i386/kernel/head.S.
-     * So I will follow the boot protocol, rather than putting it
-     * directly here. --ts1 */
-    uint8_t  command_line[COMMAND_LINE_SIZE]; /* 0x800 */
-    uint8_t  reserved17[1792];		/* 0x900 - 0x1000 */
-};
+    uint8_t  apm_bios_info[0x40];   /* 0x040 */
+    uint8_t  drive_info[0x20];      /* 0x080 */
+    uint8_t  sys_desc_table[0x140]; /* 0x0a0 */
+    uint32_t alt_mem_k;             /* 0x1e0 */
+    uint8_t  reserved5[4];          /* 0x1e4 */
+    uint8_t  e820_entries;          /* 0x1e8 */
+    uint8_t  reserved6[8];          /* 0x1e9..0x1f0 */
+
+    struct linux_setup_header hdr;  /* 0x1f1..0x263 */
+    uint8_t  reserved_hdr[0x2d0 - 0x1f1 - sizeof(struct linux_setup_header)];
+    struct e820entry e820_table[E820MAX]; /* 0x2d0..0xccf */
+    uint8_t  reserved_tail[0x1000 - 0x2d0 - sizeof(struct e820entry) * E820MAX];
+} __attribute__((packed));
 
 static uint64_t forced_memsize;
 static ihandle_t file_ih;
@@ -162,304 +147,233 @@ static xt_t read_xt, seek_xt, tell_xt;
 
 static int ll_open(const char *spec)
 {
-	ihandle_t ih = open_dev(spec);
-	if (!ih)
-		return -1;
-	read_xt = find_ih_method("read", ih);
-	seek_xt = find_ih_method("seek", ih);
-	tell_xt = find_ih_method("tell", ih);
-	if (!read_xt || !seek_xt) {
-		close_dev(ih);
-		read_xt = seek_xt = tell_xt = 0;
-		return -1;
-	}
-	file_ih = ih;
-	return 0;
+    ihandle_t ih = open_dev(spec);
+    if (!ih)
+        return -1;
+    read_xt = find_ih_method("read", ih);
+    seek_xt = find_ih_method("seek", ih);
+    tell_xt = find_ih_method("tell", ih);
+    if (!read_xt || !seek_xt) {
+        close_dev(ih);
+        read_xt = seek_xt = tell_xt = 0;
+        return -1;
+    }
+    file_ih = ih;
+    return 0;
 }
 
 static void ll_close(void)
 {
-	if (file_ih) {
-		close_dev(file_ih);
-		file_ih = 0;
-		read_xt = seek_xt = tell_xt = 0;
-	}
+    if (file_ih) {
+        close_dev(file_ih);
+        file_ih = 0;
+        read_xt = seek_xt = tell_xt = 0;
+    }
 }
 
 static int ll_read(void *buf, size_t cnt)
 {
-	ucell ret;
-	if (!file_ih)
-		return -1;
-	PUSH(pointer2cell(buf));
-	PUSH(cnt);
-	call_package(read_xt, file_ih);
-	ret = POP();
-	if (!ret && cnt)
-		return -1;
-	return ret;
+    ucell ret;
+    if (!file_ih)
+        return -1;
+    PUSH(pointer2cell(buf));
+    PUSH(cnt);
+    call_package(read_xt, file_ih);
+    ret = POP();
+    if (!ret && cnt)
+        return -1;
+    return (int)ret;
 }
 
 static int ll_seek(long long offs)
 {
-	if (!file_ih)
-		return -1;
-	DPUSH(offs);
-	call_package(seek_xt, file_ih);
-	return (((cell)POP()) >= 0) ? 0 : -1;
+    if (!file_ih)
+        return -1;
+    DPUSH(offs);
+    call_package(seek_xt, file_ih);
+    return (((cell)POP()) >= 0) ? 0 : -1;
 }
 
 static long long ll_tell(void)
 {
-	if (!file_ih || !tell_xt)
-		return -1;
-	call_package(tell_xt, file_ih);
-	return DPOP();
+    if (!file_ih || !tell_xt)
+        return -1;
+    call_package(tell_xt, file_ih);
+    return DPOP();
 }
 
 static unsigned long file_size(void)
 {
-	long long fpos, fsize;
+    long long fpos, fsize;
 
-	/* Save current position */
-	fpos = ll_tell();
+    fpos = ll_tell();
+    ll_seek(-1);
+    fsize = ll_tell();
+    ll_seek(0);
+    if (fpos > 0)
+        ll_seek(fpos);
 
-	/* Go to end of file and get position */
-	ll_seek(-1);
-	fsize = ll_tell();
-
-	/* Go back to old position */
-	ll_seek(0);
-	ll_seek(fpos);
-
-	return fsize;
+    return (unsigned long)fsize;
 }
 
-/* Load the first part the file and check if it's Linux */
-static uint32_t load_linux_header(struct linux_header *hdr)
+static uint64_t parse_mem_size(const char *s, const char **endp)
 {
-    int load_high;
-    uint32_t kern_addr;
+    char *ep = NULL;
+    uint64_t val = (uint64_t)strtol(s, &ep, 0);
 
-    if (ll_read(hdr, sizeof *hdr) != sizeof *hdr) {
-	debug("Can't read Linux header\n");
-	return 0;
+    if (ep && ep > s) {
+        if (*ep == 'K' || *ep == 'k') {
+            val <<= 10;
+            ep++;
+        } else if (*ep == 'M' || *ep == 'm') {
+            val <<= 20;
+            ep++;
+        } else if (*ep == 'G' || *ep == 'g') {
+            val <<= 30;
+            ep++;
+        }
     }
-    if (hdr->boot_sector_magic != 0xaa55) {
-	debug("Not a Linux kernel image\n");
-	return 0;
-    }
-
-    /* Linux is found. Print some information */
-    if (memcmp(hdr->header_magic, "HdrS", 4) != 0) {
-	/* This may be floppy disk image or something.
-	 * Perform a simple (incomplete) sanity check. */
-	if (hdr->setup_sects >= 16
-		|| file_size() - (hdr->setup_sects<<9) >= 512<<10) {
-	    debug("This looks like a bootdisk image but not like Linux...\n");
-	    return 0;
-	}
-
-	printf("Possible very old Linux");
-	/* This kernel does not even have a protocol version.
-	 * Force the value. */
-	hdr->protocol_version = 0; /* pre-2.00 */
-    } else
-	printf("Found Linux");
-    if (hdr->protocol_version >= 0x200 && hdr->kver_addr) {
-	char kver[256];
-	ll_seek(hdr->kver_addr + 0x200);
-	if (ll_read(kver, sizeof kver) != 0) {
-	    kver[255] = 0;
-	    printf(" version %s", kver);
-	}
-    }
-    debug(" (protocol %#x)", hdr->protocol_version);
-    load_high = 0;
-    if (hdr->protocol_version >= 0x200) {
-	debug(" (loadflags %#x)", hdr->loadflags);
-	load_high = hdr->loadflags & 1;
-    }
-    if (load_high) {
-	printf(" bzImage");
-	kern_addr = 0x100000;
-    } else {
-	printf(" zImage or Image");
-	kern_addr = 0x1000;
-    }
-    printf(".\n");
-
-    return kern_addr;
+    if (endp)
+        *endp = ep;
+    return val;
 }
 
-/* Set up parameters for 32-bit kernel */
-static void
-init_linux_params(struct linux_params *params, struct linux_header *hdr)
-{
-    debug("Setting up parameters at %#lx\n", virt_to_phys(params));
-    memset(params, 0, sizeof *params);
-
-    /* Copy some useful values from header */
-    params->mount_root_rdonly = hdr->root_flags;
-    params->orig_root_dev = hdr->root_dev;
-
-    /* Video parameters.
-     * This assumes we have VGA in standard 80x25 text mode,
-     * just like our vga.c does.
-     * Cursor position is filled later to allow some more printf's. */
-    params->orig_video_mode = 3;
-    params->orig_video_cols = 80;
-    params->orig_video_lines = 25;
-    params->orig_video_isVGA = 1;
-    params->orig_video_points = 16;
-
-    params->loader_type = 0xff; /* Unregistered Linux loader */
-}
-
-/* Memory map */
-static void
-set_memory_size(struct linux_params *params, struct sys_info *info)
+static void set_memory_size(struct linux_params *params,
+                            const struct sys_info *info)
 {
     int i;
     uint64_t end;
     uint32_t ramtop = 0;
-    struct e820entry *linux_map;
-    struct memrange *filo_map;
 
-    linux_map = params->e820_map;
-    filo_map = info->memrange;
-    for (i = 0; i < info->n_memranges; i++, linux_map++, filo_map++) {
-	if (i < E820MAX) {
-	    /* Convert to BIOS e820 style */
-	    linux_map->addr = filo_map->base;
-	    linux_map->size = filo_map->size;
-	    linux_map->type = E820_RAM;
-	    debug("%016Lx - %016Lx\n", linux_map->addr,
-		    linux_map->addr + linux_map->size);
-	    params->e820_map_nr = i+1;
-	}
+    params->e820_entries = 0;
+    for (i = 0; i < info->n_memranges; i++) {
+        const struct memrange *r = &info->memrange[i];
+        if (i < E820MAX) {
+            params->e820_table[i].addr = r->base;
+            params->e820_table[i].size = r->size;
+            params->e820_table[i].type = E820_RAM;
+            params->e820_entries = (uint8_t)(i + 1);
+            debug("e820[%d]: %016llx - %016llx\n", i,
+                  (unsigned long long)r->base,
+                  (unsigned long long)(r->base + r->size));
+        }
 
-	/* Find out top of RAM. XXX This ignores hole above 1MB */
-	end = filo_map->base + filo_map->size;
-	if (end < (1ULL << 32)) { /* don't count memory above 4GB */
-	    if (end > ramtop)
-		ramtop = (uint32_t) end;
-	}
+        end = r->base + r->size;
+        if (end < (1ULL << 32) && end > ramtop)
+            ramtop = (uint32_t)end;
     }
-    debug("ramtop=%#x\n", ramtop);
-    /* Size of memory above 1MB in KB */
-    params->alt_mem_k = (ramtop - (1<<20)) >> 10;
-    /* old style, 64MB max */
-    if (ramtop >= (64<<20))
-	params->ext_mem_k = (63<<10);
+
+    if (ramtop > (1U << 20))
+        params->alt_mem_k = (ramtop - (1U << 20)) >> 10;
     else
-	params->ext_mem_k = params->alt_mem_k;
-    debug("ext_mem_k=%d, alt_mem_k=%d\n", params->ext_mem_k, params->alt_mem_k);
+        params->alt_mem_k = 0;
+
+    if (ramtop >= (64U << 20))
+        params->ext_mem_k = (63U << 10);
+    else
+        params->ext_mem_k = (uint16_t)params->alt_mem_k;
+
+    debug("ramtop=%#x ext_mem_k=%u alt_mem_k=%u\n",
+          ramtop, params->ext_mem_k, params->alt_mem_k);
 }
 
 /*
- * Parse command line
- * Some parameters, like initrd=<file>, are not passed to kernel,
- * we are responsible to process them.
- * Parameters for kernel are copied to kern_cmdline. Returns name of initrd.
+ * Parse bootargs: extract initrd=<of-path> (consumed by loader) and
+ * mem=<size>[K|M|G] (used by loader and forwarded to kernel).
  */
 static char *parse_command_line(const char *orig_cmdline, char *kern_cmdline)
 {
     const char *start, *sep, *end, *val;
     char name[64];
     int len;
-    int k_len;
+    int k_len = 0;
     int to_kern;
     char *initrd = NULL;
     int toolong = 0;
 
     forced_memsize = 0;
 
-    if (!orig_cmdline) {
-	*kern_cmdline = 0;
+    if (!orig_cmdline || !orig_cmdline[0]) {
+        *kern_cmdline = 0;
         return NULL;
     }
 
-    k_len = 0;
-    debug("original command line: \"%s\"\n", orig_cmdline);
-    debug("kernel command line at %#lx\n", virt_to_phys(kern_cmdline));
-
     start = orig_cmdline;
     while (*start == ' ')
-	start++;
+        start++;
+
     while (*start) {
-	end = strchr(start, ' ');
-	if (!end)
-	    end = start + strlen(start);
-	sep = strchr(start, '=');
-	if (!sep || sep > end)
-	    sep = end;
-	len = sep - start;
-	if (len >= sizeof(name))
-	    len = sizeof(name) - 1;
-	memcpy(name, start, len);
-	name[len] = 0;
+        end = strchr(start, ' ');
+        if (!end)
+            end = start + strlen(start);
+        sep = strchr(start, '=');
+        if (!sep || sep > end)
+            sep = end;
 
-	if (*sep == '=') {
-	    val = sep + 1;
-	    len = end - val;
-	} else {
+        len = (int)(sep - start);
+        if (len >= (int)sizeof(name))
+            len = (int)sizeof(name) - 1;
+        memcpy(name, start, len);
+        name[len] = 0;
+
+        if (*sep == '=') {
+            val = sep + 1;
+            len = (int)(end - val);
+        } else {
             val = NULL;
-	    len = 0;
-	}
+            len = 0;
+        }
 
-	/* Only initrd= and mem= are handled here. vga= is not,
-	 * which I believe is a paramter to the realmode part of Linux,
-	 * which we don't execute. */
-	if (strcmp(name, "initrd") == 0) {
-	    if (!val)
-		printf("Missing filename to initrd parameter\n");
-	    else {
-		initrd = malloc(len + 1);
-		memcpy(initrd, val, len);
-		initrd[len] = 0;
-		debug("initrd=%s\n", initrd);
-	    }
-	    /* Don't pass this to kernel */
-	    to_kern = 0;
-	} else if (strcmp(name, "mem") == 0) {
-	    if (!val)
-		printf("Missing value for mem parameter\n");
-	    else {
-		forced_memsize = strtoull_with_suffix(val, (char**)&val, 0);
-		if (forced_memsize == 0)
-		    printf("Invalid mem option, ignored\n");
-		if (val != end) {
-		    printf("Garbage after mem=<size>, ignored\n");
-		    forced_memsize = 0;
-		}
-		debug("mem=%Lu\n", forced_memsize);
-	    }
-	    /* mem= is for both loader and kernel */
-	    to_kern = 1;
-	} else
-	    to_kern = 1;
+        if (strcmp(name, "initrd") == 0) {
+            if (!val || !len) {
+                printf("Missing filename for initrd parameter\n");
+            } else {
+                free(initrd);
+                initrd = malloc(len + 1);
+                if (initrd) {
+                    memcpy(initrd, val, len);
+                    initrd[len] = 0;
+                    debug("initrd=%s\n", initrd);
+                }
+            }
+            to_kern = 0;
+        } else if (strcmp(name, "mem") == 0) {
+            if (!val || !len) {
+                printf("Missing value for mem parameter\n");
+            } else {
+                const char *ep = NULL;
+                forced_memsize = parse_mem_size(val, &ep);
+                if (forced_memsize == 0 || ep != end) {
+                    printf("Invalid mem option, ignored\n");
+                    forced_memsize = 0;
+                }
+            }
+            to_kern = 1;
+        } else {
+            to_kern = 1;
+        }
 
-	if (to_kern) {
-	    /* Copy to kernel command line buffer */
-	    if (k_len != 0)
-		kern_cmdline[k_len++] = ' '; /* put separator */
-	    len = end - start;
-	    if (k_len + len >= COMMAND_LINE_SIZE) {
-		len = COMMAND_LINE_SIZE - k_len - 1;
-		if (!toolong) {
-		    printf("Kernel command line is too long; truncated to "
-			    "%d bytes\n", COMMAND_LINE_SIZE-1);
-		    toolong = 1;
-		}
-	    }
-	    memcpy(kern_cmdline + k_len, start, len);
-	    k_len += len;
-	}
+        if (to_kern) {
+            if (k_len != 0 && k_len < COMMAND_LINE_MAX - 1)
+                kern_cmdline[k_len++] = ' ';
+            len = (int)(end - start);
+            if (k_len + len >= COMMAND_LINE_MAX) {
+                len = COMMAND_LINE_MAX - k_len - 1;
+                if (!toolong) {
+                    printf("Kernel command line truncated to %d bytes\n",
+                           COMMAND_LINE_MAX - 1);
+                    toolong = 1;
+                }
+            }
+            if (len > 0) {
+                memcpy(kern_cmdline + k_len, start, len);
+                k_len += len;
+            }
+        }
 
-	start = end;
-	while (*start == ' ')
-	    start++;
+        start = end;
+        while (*start == ' ')
+            start++;
     }
     kern_cmdline[k_len] = 0;
     debug("kernel command line (%d bytes): \"%s\"\n", k_len, kern_cmdline);
@@ -467,265 +381,319 @@ static char *parse_command_line(const char *orig_cmdline, char *kern_cmdline)
     return initrd;
 }
 
-/* Set command line location */
-static void set_command_line_loc(struct linux_params *params,
-	struct linux_header *hdr)
+static int load_initrd(const struct linux_setup_header *hdr,
+                       uint32_t kern_end, struct linux_params *params,
+                       const char *initrd_file)
 {
-    if (hdr->protocol_version >= 0x202) {
-	/* new style */
-	params->cmd_line_ptr = COMMAND_LINE_LOC;
-    } else {
-	/* old style */
-	params->cl_magic = CL_MAGIC_VALUE;
-	params->cl_offset = COMMAND_LINE_LOC - LINUX_PARAM_LOC;
-    }
-}
-
-/* Load 32-bit part of kernel */
-static int load_linux_kernel(struct linux_header *hdr, uint32_t kern_addr)
-{
-    uint32_t kern_offset, kern_size;
-
-    if (hdr->setup_sects == 0)
-	hdr->setup_sects = 4;
-    kern_offset = (hdr->setup_sects + 1) * 512;
-    ll_seek(kern_offset);
-    kern_size = file_size() - kern_offset;
-    debug("offset=%#x addr=%#x size=%#x\n", kern_offset, kern_addr, kern_size);
-
-#if 0
-    if (using_devsize) {
-	printf("Attempt to load up to end of device as kernel; "
-		"specify the image size\n");
-	return 0;
-    }
-#endif
-
-    printf("Loading kernel... ");
-    if (ll_read(phys_to_virt(kern_addr), kern_size) != kern_size) {
-	printf("Can't read kernel\n");
-	return 0;
-    }
-    printf("ok\n");
-
-    return kern_size;
-}
-
-static int load_initrd(struct linux_header *hdr, struct sys_info *info,
-	uint32_t kern_end, struct linux_params *params, const char *initrd_file)
-{
-    uint32_t max;
-    uint32_t start, end, size;
-    uint64_t forced;
+    uint32_t max_addr, end, start, size;
+    uint32_t safe_top;
 
     if (ll_open(initrd_file) != 0) {
-	printf("Can't open initrd: %s\n", initrd_file);
-	return -1;
+        printf("Can't open initrd: %s\n", initrd_file);
+        return -1;
     }
 
-#if 0
-    if (using_devsize) {
-	printf("Attempt to load up to end of device as initrd; "
-		"specify the image size\n");
-	return -1;
+    size = (uint32_t)file_size();
+    if (size == 0) {
+        printf("Initrd is empty: %s\n", initrd_file);
+        ll_close();
+        return -1;
     }
-#endif
 
-    size = file_size();
-
-
-    /* Find out the kernel's restriction on how high the initrd can be
-     * placed */
-    if (hdr->protocol_version >= 0x203)
-	max = hdr->initrd_addr_max;
+    if (hdr->version >= 0x203 && hdr->initrd_addr_max)
+        max_addr = hdr->initrd_addr_max;
     else
-	max = 0x38000000; /* Hardcoded value for older kernels */
+        max_addr = 0x37ffffffU;
 
-    /* FILO itself is at the top of RAM. (relocated)
-     * So, try putting initrd just below us. */
-    end = virt_to_phys(_start);
-    if (end > max)
-	end = max;
+    /* Place initrd safely below OpenBIOS's firmware heap and relocated image. */
+    safe_top = (uint32_t)(x86_heap_phys_base ? x86_heap_phys_base
+                                             : virt_to_phys(&_start));
+    end = safe_top;
+    if (end > max_addr)
+        end = max_addr;
 
-    /* If "mem=" option is given, we have to put the initrd within
-     * the specified range. */
     if (forced_memsize) {
-	forced = forced_memsize;
-	if (forced > max)
-	    forced = max;
-	/* If the "mem=" is lower, it's easy */
-	if (forced <= end)
-	    end = forced;
-	else {
-	    /* Otherwise, see if we can put it above us */
-	    if (virt_to_phys(_end) + size <= forced)
-		end = forced; /* Ok */
-	}
+        uint64_t forced = forced_memsize;
+        if (forced > max_addr)
+            forced = max_addr;
+        if (forced <= end)
+            end = (uint32_t)forced;
     }
 
-    start = end - size;
-    start &= ~0xfff; /* page align */
-    end = start + size;
+    if (end <= size) {
+        printf("Initrd is too big to fit in memory\n");
+        ll_close();
+        return -1;
+    }
 
-    debug("start=%#x end=%#x\n", start, end);
-
+    start = (end - size) & ~0xfffU;
     if (start < kern_end) {
-	printf("Initrd is too big to fit in memory\n");
-	ll_close();
-	return -1;
+        printf("Initrd (%u bytes) overlaps kernel (end=%#x, top=%#x)\n",
+               size, kern_end, end);
+        ll_close();
+        return -1;
     }
 
-    printf("Loading initrd... ");
-    if (ll_read(phys_to_virt(start), size) != size) {
-	printf("Can't read initrd\n");
-	ll_close();
-	return -1;
+    printf("Loading initrd (%u bytes at %#x)... ", size, start);
+    if (ll_read(phys_to_virt(start), size) != (int)size) {
+        printf("failed\n");
+        ll_close();
+        return -1;
     }
     printf("ok\n");
 
-    params->initrd_start = start;
-    params->initrd_size = size;
+    params->hdr.ramdisk_image = start;
+    params->hdr.ramdisk_size = size;
 
     ll_close();
-
     return 0;
 }
 
 static void hardware_setup(void)
 {
-    /* Disable nmi */
+    /* Disable NMI */
     outb(0x80, 0x70);
 
-    /* Make sure any coprocessor is properly reset.. */
+    /* Reset x87 coprocessor */
     outb(0, 0xf0);
     outb(0, 0xf1);
 
-    /* we're getting screwed again and again by this problem of the 8259.
-     * so we're going to leave this lying around for inclusion into
-     * crt0.S on an as-needed basis.
-     *
-     * well, that went ok, I hope. Now we have to reprogram the interrupts :-(
-     * we put them right after the intel-reserved hardware interrupts, at
-     * int 0x20-0x2F. There they won't mess up anything. Sadly IBM really
-     * messed this up with the original PC, and they haven't been able to
-     * rectify it afterwards. Thus the bios puts interrupts at 0x08-0x0f,
-     * which is used for the internal hardware interrupts as well. We just
-     * have to reprogram the 8259's, and it isn't fun.
-     */
+    /* Reprogram 8259A PICs to vectors 0x20-0x2f and mask IRQs */
+    outb(0x11, 0x20);
+    outb(0x11, 0xA0);
 
-    outb(0x11, 0x20);		/* initialization sequence to 8259A-1 */
-    outb(0x11, 0xA0);		/* and to 8259A-2 */
+    outb(0x20, 0x21);
+    outb(0x28, 0xA1);
 
-    outb(0x20, 0x21);		/* start of hardware int's (0x20) */
-    outb(0x28, 0xA1);		/* start of hardware int's 2 (0x28) */
+    outb(0x04, 0x21);
+    outb(0x02, 0xA1);
 
-    outb(0x04, 0x21);		/* 8259-1 is master */
-    outb(0x02, 0xA1);		/* 8259-2 is slave */
-
-    outb(0x01, 0x21);		/* 8086 mode for both */
+    outb(0x01, 0x21);
     outb(0x01, 0xA1);
 
-    outb(0xFF, 0xA1);		/* mask off all interrupts for now */
-    outb(0xFB, 0x21);		/* mask all irq's but irq2 which is cascaded */
+    outb(0xFF, 0xA1);
+    outb(0xFB, 0x21);
 }
 
-/* Start Linux */
-static int start_linux(uint32_t kern_addr, struct linux_params *params)
+static unsigned int start_linux(uint32_t kern_addr, struct linux_params *params)
 {
     struct segment_desc *linux_gdt;
     struct context *ctx;
-    //extern int cursor_x, cursor_y;
 
     ctx = init_context(phys_to_virt(STACK_LOC), 4096, 0);
 
-    /* Linux expects GDT being in low memory */
+    /* Linux expects GDT in low memory with flat code/data at 0x10/0x18 */
     linux_gdt = phys_to_virt(GDT_LOC);
-    memset(linux_gdt, 0, 13*sizeof(struct segment_desc));
-    /* Normal kernel code/data segments */
+    memset(linux_gdt, 0, 14 * sizeof(struct segment_desc));
     linux_gdt[2] = gdt[FLAT_CODE];
     linux_gdt[3] = gdt[FLAT_DATA];
-    /* 2.6 kernel uses 12 and 13, but head.S uses backward-compatible
-     * segments (2 and 3), so it SHOULD not be a problem.
-     * However, some distro kernels (eg. RH9) with backported threading
-     * patch use 12 and 13 also when booting... */
     linux_gdt[12] = gdt[FLAT_CODE];
     linux_gdt[13] = gdt[FLAT_DATA];
+
     ctx->gdt_base = GDT_LOC;
-    ctx->gdt_limit = 14*8-1;
+    ctx->gdt_limit = 14 * 8 - 1;
     ctx->cs = 0x10;
     ctx->ds = 0x18;
     ctx->es = 0x18;
     ctx->fs = 0x18;
     ctx->gs = 0x18;
     ctx->ss = 0x18;
+    ctx->esp = virt_to_phys(ESP_LOC(ctx));
+    ctx->return_addr = virt_to_phys(__exit_context);
+    ctx->eflags = 0; /* IF=0 per Linux x86 Boot Protocol */
 
-    /* Parameter location */
+    /* Zero-page physical address in %esi; %ebp=%edi=%ebx=0 */
     ctx->esi = virt_to_phys(params);
-
-    /* Entry point */
     ctx->eip = kern_addr;
 
-    debug("eip=%#x\n", kern_addr);
-    printf("Jumping to entry point...\n");
+    debug("Jumping to Linux bzImage at %#x (boot_params=%#x)...\n",
+          kern_addr, ctx->esi);
 
-#ifdef VGA_CONSOLE
-    /* Update VGA cursor position.
-     * This must be here because the printf changes the value! */
-    params->orig_x = cursor_x;
-    params->orig_y = cursor_y;
-#endif
-
-    /* Go... */
     ctx = switch_to(ctx);
 
-    /* It's impossible but... */
-    printf("Returned with eax=%#x\n", ctx->eax);
-
+    printf("Linux returned with eax=%#x\n", ctx->eax);
     return ctx->eax;
 }
 
-int linux_load(struct sys_info *info, const char *file, const char *cmdline)
+static void get_chosen_bootargs(char *buf, size_t bufsz)
 {
-    struct linux_header hdr;
+    phandle_t chosen;
+    int len = 0;
+    char *prop;
+
+    buf[0] = '\0';
+    chosen = find_dev("/chosen");
+    if (!chosen)
+        return;
+    prop = get_property(chosen, "bootargs", &len);
+    if (!prop || len <= 0)
+        return;
+    if ((size_t)len >= bufsz)
+        len = (int)bufsz - 1;
+    memcpy(buf, prop, len);
+    buf[len] = '\0';
+}
+
+/*
+ * Prepare a Linux bzImage/zImage already loaded at load-base for `go`.
+ * Bound to Forth word `(x86-bzimage-init)` and called by packages/bzimage-loader.fs.
+ */
+void x86_bzimage_init(void)
+{
+    uint8_t *img;
+    size_t img_size;
+    struct linux_setup_header hdr;
     struct linux_params *params;
-    uint32_t kern_addr, kern_size;
+    uint32_t setup_sects, kern_offset, kern_size, kern_addr, kern_end;
+    size_t hdr_end;
+    char bootargs[COMMAND_LINE_MAX];
     char *initrd_file = NULL;
 
-    if (ll_open(file) != 0) {
-	return -1;
+    feval("load-base");
+    img = (uint8_t *)(uintptr_t)POP();
+    feval("load-size");
+    img_size = (size_t)POP();
+
+    if (!img || img_size < 0x230)
+        return;
+
+    memcpy(&hdr, img + 0x1f1, sizeof(hdr));
+    if (hdr.boot_flag != 0xaa55 || memcmp(hdr.header, "HdrS", 4) != 0 ||
+        hdr.version < 0x200)
+        return;
+
+    setup_sects = hdr.setup_sects ? hdr.setup_sects : 4;
+    kern_offset = (setup_sects + 1) * 512U;
+    if (kern_offset >= img_size) {
+        printf("bzImage truncated (offset %#x >= size %#lx)\n",
+               kern_offset, (unsigned long)img_size);
+        return;
+    }
+    kern_size = (uint32_t)(img_size - kern_offset);
+
+    if (hdr.loadflags & LOADFLAG_LOADED_HIGH) {
+        kern_addr = hdr.code32_start ? hdr.code32_start : 0x100000U;
+    } else {
+        kern_addr = 0x1000U;
     }
 
-    kern_addr = load_linux_header(&hdr);
-    if (kern_addr == 0) {
-	ll_close();
-	return LOADER_NOT_SUPPORT;
+    printf("Found Linux%s (protocol %d.%02d, %s",
+           (hdr.version >= 0x20c && (hdr.xloadflags & 1)) ? " x86-64" : " x86",
+           hdr.version >> 8, hdr.version & 0xff,
+           (hdr.loadflags & LOADFLAG_LOADED_HIGH) ? "bzImage" : "zImage");
+    if (hdr.kernel_version) {
+        size_t kv_off = (size_t)hdr.kernel_version + 0x200;
+        if (kv_off < kern_offset) {
+            char kver[128];
+            size_t avail = kern_offset - kv_off;
+            if (avail >= sizeof(kver))
+                avail = sizeof(kver) - 1;
+            memcpy(kver, img + kv_off, avail);
+            kver[avail] = '\0';
+            printf(", %s", kver);
+        }
     }
+    printf(")\n");
 
+    /* Build 4096-byte boot_params at 0x90000 */
     params = phys_to_virt(LINUX_PARAM_LOC);
-    init_linux_params(params, &hdr);
-    set_memory_size(params, info);
-    initrd_file = parse_command_line(cmdline, phys_to_virt(COMMAND_LINE_LOC));
-    set_command_line_loc(params, &hdr);
+    memset(params, 0, sizeof(*params));
 
-    kern_size = load_linux_kernel(&hdr, kern_addr);
-    ll_close();
-    if (kern_size == 0) {
-	if (initrd_file)
-	    free(initrd_file);
-	return -1;
+    /* Copy full setup_header verbatim so modern 32-bit/64-bit kernels see all fields */
+    hdr_end = 0x202 + img[0x201];
+    if (hdr_end < 0x230)
+        hdr_end = 0x230;
+    if (hdr_end > 0x2d0)
+        hdr_end = 0x2d0;
+    if (hdr_end > img_size)
+        hdr_end = img_size;
+    memcpy((uint8_t *)params + 0x1f1, img + 0x1f1, hdr_end - 0x1f1);
+
+    /* Video parameters: forward coreboot linear framebuffer if present,
+     * otherwise default to standard 80x25 VGA text mode. */
+    if (sys_info.cb.has_fb && sys_info.cb.fb_phys &&
+        sys_info.cb.fb_width && sys_info.cb.fb_height) {
+        const struct coreboot_info *cb = &sys_info.cb;
+        params->orig_video_isVGA = 0x23; /* VIDEO_TYPE_VLFB */
+        params->lfb_width = (uint16_t)cb->fb_width;
+        params->lfb_height = (uint16_t)cb->fb_height;
+        params->lfb_depth = (uint16_t)cb->fb_bpp;
+        params->lfb_base = (uint32_t)cb->fb_phys;
+        params->lfb_linelength = (uint16_t)cb->fb_stride;
+        params->lfb_size = ((cb->fb_stride * cb->fb_height) + 65535U) >> 16;
+        params->red_size = cb->fb_red_size;
+        params->red_pos = cb->fb_red_pos;
+        params->green_size = cb->fb_green_size;
+        params->green_pos = cb->fb_green_pos;
+        params->blue_size = cb->fb_blue_size;
+        params->blue_pos = cb->fb_blue_pos;
+    } else {
+        params->orig_video_mode = 3;
+        params->orig_video_cols = 80;
+        params->orig_video_lines = 25;
+        params->orig_video_isVGA = 1;
+        params->orig_video_points = 16;
+    }
+
+    params->hdr.type_of_loader = 0xff;
+    params->hdr.code32_start = kern_addr;
+    params->hdr.ramdisk_image = 0;
+    params->hdr.ramdisk_size = 0;
+    if (hdr.version >= 0x201) {
+        params->hdr.loadflags |= LOADFLAG_CAN_USE_HEAP;
+        params->hdr.heap_end_ptr = 0xe000 - 0x200;
+    }
+
+    set_memory_size(params, &sys_info);
+
+    get_chosen_bootargs(bootargs, sizeof(bootargs));
+    initrd_file = parse_command_line(bootargs, phys_to_virt(COMMAND_LINE_LOC));
+    if (hdr.version >= 0x202) {
+        params->hdr.cmd_line_ptr = COMMAND_LINE_LOC;
+    } else {
+        params->cl_magic = CL_MAGIC_VALUE;
+        params->cl_offset = (uint16_t)(COMMAND_LINE_LOC - LINUX_PARAM_LOC);
+    }
+
+    /* Relocate protected-mode kernel payload (overlap-safe) */
+    debug("Relocating kernel: %u bytes -> %#x\n", kern_size, kern_addr);
+    memmove(phys_to_virt(kern_addr), img + kern_offset, kern_size);
+
+    kern_end = kern_addr + kern_size;
+    if (hdr.version >= 0x20a && hdr.init_size > kern_size) {
+        uint32_t init_end = kern_addr + hdr.init_size;
+        uint32_t safe_top = (uint32_t)(x86_heap_phys_base ? x86_heap_phys_base
+                                                          : virt_to_phys(&_start));
+        if (init_end < safe_top)
+            kern_end = init_end;
     }
 
     if (initrd_file) {
-	if (load_initrd(&hdr, info, kern_addr+kern_size, params, initrd_file)
-		!= 0) {
-	    free(initrd_file);
-	    return -1;
-	}
-	free(initrd_file);
+        int rc = load_initrd(&hdr, kern_end, params, initrd_file);
+        free(initrd_file);
+        if (rc != 0)
+            return;
     }
 
-    hardware_setup();
+    /* Mark image valid for IEEE 1275 `go` */
+    PUSH(kern_addr);
+    feval("load-state >ls.entry !");
+    PUSH(14); /* bzimage */
+    feval("load-state >ls.file-type !");
+    PUSH(LINUX_PARAM_LOC);
+    feval("load-state >ls.param !");
+    feval("1 state-valid !");
+}
 
-    start_linux(kern_addr, params);
-    return 0;
+unsigned int x86_bzimage_go(void)
+{
+    uint32_t entry, param;
+
+    feval("load-state >ls.entry @");
+    entry = (uint32_t)POP();
+    feval("load-state >ls.param @");
+    param = (uint32_t)POP();
+
+    hardware_setup();
+    return start_linux(entry, phys_to_virt(param));
 }

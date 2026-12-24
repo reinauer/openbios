@@ -38,6 +38,7 @@ init_context(uint8_t *stack, uint32_t stack_size, int num_param);
 
 /* Switch context */
 struct context *switch_to(struct context *);
+void __exit_context(void);
 
 /* Holds physical address of boot context */
 extern unsigned long __boot_ctx;

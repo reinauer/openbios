@@ -88,4 +88,7 @@
 [IFDEF] CONFIG_LOADER_PREP
   s" prep-loader" init-fcode-package
 [THEN]
+[IFDEF] CONFIG_LOADER_BZIMAGE
+  s" bzimage-loader" init-fcode-package
+[THEN]
 ;
