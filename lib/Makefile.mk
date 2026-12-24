@@ -39,12 +39,15 @@ OPENBIOS_DICT_SRCS += \
 
 EFI_RT_OBJS := $(ODIR)/target/lib/efi/runtime/runtime.o \
 	$(ODIR)/target/arch/$(if $(CONFIG_X86),x86,$(ARCH))/efi_runtime.o
+# The linker for bare-metal RISC-V has no -pie. Relaxing could turn addresses
+# relative to the code into absolute ones.
+EFI_RT_LDFLAGS := $(if $(CONFIG_RISCV64),--no-relax,-pie --no-dynamic-linker -z norelro)
 EFI_RT_LDS  := $(SRCDIR)/lib/efi/runtime/runtime.lds
 EFI_RT_BIN  := $(ODIR)/efi-runtime.bin
 EFI_RT_HDR  := $(ODIR)/target/include/efi-runtime.h
 
 $(EFI_RT_BIN): $(EFI_RT_OBJS) $(EFI_RT_LDS)
-	$(call quiet-command,$(LD) -pie --no-dynamic-linker -z noexecstack -z norelro --no-warn-rwx-segments -T $(EFI_RT_LDS) -o $@.elf $(EFI_RT_OBJS) && $(TARGET)objcopy -O binary $@.elf $@,"  LINK  $(TARGET_DIR)$@")
+	$(call quiet-command,$(LD) $(EFI_RT_LDFLAGS) -z noexecstack --no-warn-rwx-segments -T $(EFI_RT_LDS) -o $@.elf $(EFI_RT_OBJS) && $(TARGET)objcopy -O binary $@.elf $@,"  LINK  $(TARGET_DIR)$@")
 
 $(EFI_RT_HDR): $(EFI_RT_BIN) $(GEN_FORTH_BUNDLE)
 	$(call quiet-command,$(GEN_FORTH_BUNDLE) --bin-to-c efi_runtime_image -o $@ $<,"  GEN   $(TARGET_DIR)$@")

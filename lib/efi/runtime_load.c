@@ -27,7 +27,6 @@ struct efi_rt_data *efi_rt;
 int efi_runtime_init(void)
 {
 	struct efi_rt_header h;
-	const struct efi_rela *r, *end;
 	uint64_t base, start;
 	efi_uintn_t pages;
 	uint8_t *image;
@@ -54,12 +53,9 @@ int efi_runtime_init(void)
 	image = (uint8_t *)base;
 	memset(image, 0, h.mem_size);
 	memcpy(image, efi_runtime_image, h.file_size);
-	r = (const void *)(image + h.rela_start);
-	end = (const void *)(image + h.rela_end);
-	for (; r < end; r++)
-		*(uint64_t *)(image + r->offset) = base + r->addend;
 	if (arch_hooks.sync_icache)
 		arch_hooks.sync_icache((char *)image, (char *)image + h.data_start);
+	((void (*)(void))(image + h.init))();
 	efi_rt = (struct efi_rt_data *)(image + h.data);
 	arch_efi_platform(&efi_rt->platform);
 	if (efi_rt->platform.rtc)

@@ -149,8 +149,7 @@ static efi_status_t EFIAPI set_virtual_address_map(efi_uintn_t map_size,
 {
 	static int done;
 	uint64_t base = (uint64_t)_image;
-	const struct efi_rela *r;
-	uint64_t delta, data_delta;
+	uint64_t delta, data_delta, *p;
 
 	if (!rt_data.at_runtime || done)
 		return EFI_UNSUPPORTED;
@@ -173,9 +172,11 @@ static efi_status_t EFIAPI set_virtual_address_map(efi_uintn_t map_size,
 	virtual_map = 0;
 	done = 1;
 
-	/* This includes the pointers in the tables */
-	for (r = (const void *)_rela; r < (const struct efi_rela *)_erela; r++)
-		*(uint64_t *)(base + r->offset) += delta;
+	for (p = (uint64_t *)&rt.get_time; p < (uint64_t *)(&rt + 1); p++)
+		*p += delta;
+	rt_data.st.firmware_vendor = (void *)((uint64_t)rt_data.st.firmware_vendor + delta);
+	rt_data.st.runtime_services = (void *)((uint64_t)rt_data.st.runtime_services + delta);
+	rt_data.st.configuration_table = (void *)((uint64_t)rt_data.st.configuration_table + delta);
 	update_crc(&rt_data.st.hdr);
 	update_crc(&rt.hdr);
 	return EFI_SUCCESS;
@@ -417,20 +418,6 @@ static efi_runtime_services_t rt = {
 		.revision = EFI_REVISION,
 		.header_size = sizeof(rt),
 	},
-	.get_time = get_time,
-	.set_time = set_time,
-	.get_wakeup_time = get_wakeup_time,
-	.set_wakeup_time = set_wakeup_time,
-	.set_virtual_address_map = set_virtual_address_map,
-	.convert_pointer = convert_pointer,
-	.get_variable = get_variable,
-	.get_next_variable_name = get_next_variable_name,
-	.set_variable = set_variable,
-	.get_next_high_monotonic_count = get_next_high_monotonic_count,
-	.reset_system = reset_system,
-	.update_capsule = update_capsule,
-	.query_capsule_capabilities = query_capsule_capabilities,
-	.query_variable_info = query_variable_info,
 };
 
 struct efi_rt_data rt_data = {
@@ -440,10 +427,33 @@ struct efi_rt_data rt_data = {
 			.revision = EFI_REVISION,
 			.header_size = sizeof(rt_data.st),
 		},
-		.firmware_vendor = rt_data.vendor,
 		.firmware_revision = 0x00010001,
-		.runtime_services = &rt,
-		.configuration_table = rt_data.config_tables,
 	},
 	.vendor = u"OpenBIOS",
 };
+
+/*
+ * Called once after loading. The image has no relocations, so all pointers
+ * are set here, where the code computes them from its own address.
+ */
+void rt_init(void)
+{
+	rt.get_time = get_time;
+	rt.set_time = set_time;
+	rt.get_wakeup_time = get_wakeup_time;
+	rt.set_wakeup_time = set_wakeup_time;
+	rt.set_virtual_address_map = set_virtual_address_map;
+	rt.convert_pointer = convert_pointer;
+	rt.get_variable = get_variable;
+	rt.get_next_variable_name = get_next_variable_name;
+	rt.set_variable = set_variable;
+	rt.get_next_high_monotonic_count = get_next_high_monotonic_count;
+	rt.reset_system = reset_system;
+	rt.update_capsule = update_capsule;
+	rt.query_capsule_capabilities = query_capsule_capabilities;
+	rt.query_variable_info = query_variable_info;
+
+	rt_data.st.firmware_vendor = rt_data.vendor;
+	rt_data.st.runtime_services = &rt;
+	rt_data.st.configuration_table = rt_data.config_tables;
+}

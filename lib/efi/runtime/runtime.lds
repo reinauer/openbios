@@ -1,4 +1,5 @@
-/* The runtime services image, linked at 0 and relocated when it is loaded */
+/* The runtime services image, linked at 0. It has to run at any address,
+ * so it must not need relocations. */
 
 SECTIONS
 {
@@ -10,16 +11,13 @@ SECTIONS
 		QUAD(ABSOLUTE(_data))
 		QUAD(ABSOLUTE(_edata))
 		QUAD(ABSOLUTE(_end))
-		QUAD(ABSOLUTE(_rela))
-		QUAD(ABSOLUTE(_erela))
+		QUAD(ABSOLUTE(rt_init))
 		QUAD(ABSOLUTE(rt_data))
 	}
 	.text : { *(.text .text.*) }
 	.rodata : { *(.rodata .rodata.*) }
-	. = ALIGN(8);
-	_rela = .;
 	.rela.dyn : { *(.rela .rela.*) }
-	_erela = .;
+	ASSERT(SIZEOF(.rela.dyn) == 0, "The runtime services need relocations")
 	.dynamic : { *(.dynamic) }
 	.dynsym : { *(.dynsym) }
 	.dynstr : { *(.dynstr) }

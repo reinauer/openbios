@@ -25,15 +25,8 @@ struct efi_rt_header {
 	uint64_t data_start;		/* page aligned, code is before it */
 	uint64_t file_size;
 	uint64_t mem_size;		/* with bss */
-	uint64_t rela_start;
-	uint64_t rela_end;
+	uint64_t init;			/* void rt_init(void) */
 	uint64_t data;			/* struct efi_rt_data */
-};
-
-struct efi_rela {
-	uint64_t offset;
-	uint64_t info;
-	int64_t addend;
 };
 
 /* Nothing is shared with other images, so no global offset table is needed */
@@ -41,8 +34,10 @@ struct efi_rela {
 
 extern struct efi_rt_data rt_data;
 
+void rt_init(void);
+
 /* runtime.lds */
-extern const char _image[], _data[], _rela[], _erela[];
+extern const char _image[], _data[];
 
 /* Right from 1901 to 2099, which is more than the clocks can store */
 static inline uint32_t rt_days_in_month(uint32_t year, uint32_t month)
