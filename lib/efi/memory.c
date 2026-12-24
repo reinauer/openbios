@@ -17,6 +17,14 @@
 /* Memory below this is preferred, some devices cannot reach more */
 #define LOW_LIMIT	(1ULL << 32)
 
+/* RISC-V code reaches 2 GiB in each direction, and RAM starts at 2 GiB there.
+ * GRUB takes its heap from the top of RAM and needs to be near it. */
+#ifdef CONFIG_RISCV64
+#define PREFER_LOW	0
+#else
+#define PREFER_LOW	1
+#endif
+
 /* Nothing is allocated above the memory that is mapped */
 static uint64_t mapped_limit;
 
@@ -246,6 +254,9 @@ efi_status_t EFIAPI efi_allocate_pages(uint32_t how, uint32_t type,
 	if (how == EFI_ALLOCATE_MAX_ADDRESS &&
 	    (*memory >> EFI_PAGE_SHIFT) < limit)
 		limit = (*memory + 1) >> EFI_PAGE_SHIFT;
+
+	if (!PREFER_LOW)
+		low = limit;
 
 	/* Page 0 stays free, it would look like NULL */
 	status = allocate_below(1, limit < low ? limit : low, type, pages, memory);

@@ -29,6 +29,7 @@ struct efi_platform {
 	uint16_t pm1a_cnt, pm1b_cnt;	/* ACPI registers to enter S5 */
 	uint8_t s5_typ_a, s5_typ_b;
 	uint8_t psci_smc;		/* instruction that calls PSCI */
+	uint32_t boot_hart;		/* RISC-V */
 };
 
 /* Tables that QEMU provides */

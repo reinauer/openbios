@@ -21,6 +21,8 @@ riscv64-y := \
 	arch/riscv64/arch.o \
 	$(BOARD_DIR)/board.o
 
+riscv64-$(CONFIG_EFI) += arch/riscv64/efi.o arch/riscv64/efi_entry.o
+
 RISCV64_OBJS := $(addprefix $(ODIR)/target/,$(riscv64-y))
 
 $(ODIR)/target/arch/riscv64/%.o: EXTRA_CFLAGS := -I$(SRCDIR)/arch/riscv64

@@ -29,6 +29,13 @@
 #define EFI_VA_END	__builtin_va_end
 #define EFI_MACHINE	0xaa64
 #define EFI_BOOT_FILE	u"\\EFI\\BOOT\\BOOTAA64.EFI"
+#elif defined(__riscv) && __riscv_xlen == 64
+#define EFIAPI
+#define EFI_VA_LIST	__builtin_va_list
+#define EFI_VA_START	__builtin_va_start
+#define EFI_VA_END	__builtin_va_end
+#define EFI_MACHINE	0x5064
+#define EFI_BOOT_FILE	u"\\EFI\\BOOT\\BOOTRISCV64.EFI"
 #else
 #error "No UEFI support for this architecture"
 #endif
@@ -513,6 +520,9 @@ extern const efi_guid_t efi_guid_block_io;
 extern const efi_guid_t efi_guid_file_system;
 
 void efi_boottime_init(void);
+
+/* riscv.c */
+void efi_riscv_init(void);
 void efi_update_crc(efi_table_hdr_t *hdr);
 int efi_guid_equal(const efi_guid_t *a, const efi_guid_t *b);
 int efi_valid_handle(efi_handle_t handle);

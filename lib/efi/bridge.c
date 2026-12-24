@@ -264,6 +264,9 @@ static int init_once(void)
 	}
 	done = 1;
 	efi_boottime_init();
+#ifdef __riscv
+	efi_riscv_init();
+#endif
 	efi_console_init();
 	efi_graphics_init();
 	efi_disk_init();
