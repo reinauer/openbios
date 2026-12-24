@@ -534,12 +534,12 @@ h# fe800000 value pci-iova-cursor
 
 : pci-alloc-iova ( size -- va )
   " /virtual-memory" do-find-dev if
-    " claim" over find-method if
+    " claim" 2 pick find-method if
       to alloc-vm-xt drop
       " /virtual-memory" open-package ?dup if
         >r
-        0 swap h# 1000
-        alloc-vm-xt r@ call-package
+        h# 1000                        ( size align  R: ih )
+        alloc-vm-xt r@ call-package    ( va  R: ih )
         r> close-package
         exit
       then
