@@ -445,8 +445,8 @@ h# 800 constant ($nv-max)
 
 : show-children ( -- )
   ?active-package
-  " show-children" over find-method if
-    nip execute exit
+  " show-children" 2 pick find-method if
+    drop get-package-path " show-children" execute-device-method drop exit
   then
   drop
   ls
