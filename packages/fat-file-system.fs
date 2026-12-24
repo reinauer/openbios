@@ -58,6 +58,9 @@ h# 120 constant lfn-buf-sz              \ 288 B (20 LFN slots * 13 = 260 + NUL)
 0 instance value file-size              \ byte size (32-bit unsigned)
 0 instance value file-pos               \ current read offset
 0 instance value is-dir?
+0 instance value file-attr
+0 instance value file-date
+0 instance value file-time
 
 \ Per-instance O(1) sequential cluster cursor
 0 instance value cur-cidx               \ logical cluster index cached
@@ -582,6 +585,7 @@ h# 120 constant lfn-buf-sz              \ 288 B (20 LFN slots * 13 = 260 + NUL)
 0 value sr-off
 0 value sr-ent
 0 value sr-list-mode                    \ false = search, true = print for `dir`
+-1 value sr-index                       \ >= 0: find the entry with this number
 
 : .dec2 ( n -- )
   base @ >r d# 10 base !
@@ -651,6 +655,13 @@ h# 120 constant lfn-buf-sz              \ 288 B (20 LFN slots * 13 = 260 + NUL)
     false to ent-has-lfn
   then
   sr-ent decode-sfn
+
+  sr-index 0>= if
+    \ Keep the long name of the entry that was found
+    sr-index 0= if true to sr-found true to sr-done exit then
+    sr-index 1- to sr-index
+    reset-lfn exit
+  then
 
   sr-list-mode if
     print-fat-entry
@@ -730,6 +741,8 @@ h# 120 constant lfn-buf-sz              \ 288 B (20 LFN slots * 13 = 260 + NUL)
   \ Start at root directory (clus=0 for FAT12/16, v-root-clus for FAT32)
   v-root-clus to ent-clus
   0 to ent-size
+  0 to ent-date
+  0 to ent-time
   attr-dir to ent-attr
 
   begin
@@ -849,6 +862,9 @@ external
   ent-clus to file-clus
   ent-size to file-size
   ent-attr attr-dir and 0<> to is-dir?
+  ent-attr to file-attr
+  ent-date to file-date
+  ent-time to file-time
   0 to cur-cidx
   file-clus to cur-clus
 
@@ -1024,6 +1040,35 @@ external
   cr
   ent-clus true walk-fat-dir drop
   free-walk
+;
+
+\ DOS attributes, date and time of the open file or directory
+: file-info ( -- size attr date time )
+  file-size file-attr file-date file-time
+;
+
+h# 104 buffer: de-name
+0 value de-len
+
+\ Entry number n of the open directory
+: dir-entry ( n -- name-str name-len size attr date time true | false )
+  is-dir? 0= if drop false exit then
+  load-inst-vol
+  alloc-walk 0= if free-walk drop false exit then
+  to sr-index
+  file-clus false walk-fat-dir
+  -1 to sr-index
+  dup if
+    ent-has-lfn if wk-lfn-buf lfn-len else wk-sfn-buf sfn-len then
+    h# 104 min dup to de-len
+    de-name swap move
+  then
+  free-walk
+  if
+    de-name de-len ent-size ent-attr ent-date ent-time true
+  else
+    false
+  then
 ;
 
 : block-size ( -- size )
