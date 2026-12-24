@@ -157,6 +157,10 @@ static efi_status_t EFIAPI set_virtual_address_map(efi_uintn_t map_size,
 		virtual_map = 0;
 		return EFI_NOT_FOUND;
 	}
+	/* The clock can have registers in memory */
+	if (rt_data.platform.rtc &&
+	    find_delta(rt_data.platform.rtc, &data_delta))
+		rt_data.platform.rtc += data_delta;
 	virtual_map = 0;
 	done = 1;
 

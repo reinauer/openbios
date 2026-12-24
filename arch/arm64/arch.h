@@ -20,6 +20,9 @@ static inline unsigned long arm64_current_el(void)
 	return (el >> 2) & 3;
 }
 
+/* Is PSCI called with smc or with hvc? Provided by the board. */
+int arm64_psci_smc(void);
+
 /* mmu.c */
 void arm64_flush_dcache(const struct sys_info *info);
 void arm64_sync_icache(char *start, char *stop);

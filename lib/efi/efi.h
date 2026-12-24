@@ -22,6 +22,13 @@
 #define EFI_VA_END	__builtin_ms_va_end
 #define EFI_MACHINE	0x8664
 #define EFI_BOOT_FILE	u"\\EFI\\BOOT\\BOOTX64.EFI"
+#elif defined(__aarch64__)
+#define EFIAPI
+#define EFI_VA_LIST	__builtin_va_list
+#define EFI_VA_START	__builtin_va_start
+#define EFI_VA_END	__builtin_va_end
+#define EFI_MACHINE	0xaa64
+#define EFI_BOOT_FILE	u"\\EFI\\BOOT\\BOOTAA64.EFI"
 #else
 #error "No UEFI support for this architecture"
 #endif
@@ -521,6 +528,7 @@ void efi_memory_init(void);
 efi_status_t efi_reserve(uint64_t base, uint64_t size, uint32_t type);
 efi_uintn_t efi_memory_map_key(void);
 void efi_set_memory_type(uint64_t memory, efi_uintn_t pages, uint32_t type);
+void efi_add_runtime_mmio(uint64_t addr, efi_uintn_t pages);
 void *efi_alloc(efi_uintn_t size);	/* zeroed boot services data */
 void efi_free(void *p);
 efi_status_t EFIAPI efi_allocate_pages(uint32_t how, uint32_t type,
@@ -564,6 +572,7 @@ void efi_putchar(int c);
 int efi_getchar(void);			/* -1 if there is none */
 uint64_t efi_msecs(void);
 void efi_quiesce(void);
+void *efi_read_fw_cfg(const char *name, uint32_t *size);
 
 struct efi_disk_info {
 	unsigned long device;		/* phandle */

@@ -16,15 +16,14 @@
 #include "libopenbios/fdt.h"
 #include "libopenbios/startup.h"
 #include "libopenbios/sys_info.h"
+#include "arch.h"
+#include "psci.h"
 
 #define QEMU_VIRT_RAM_BASE     0x40000000UL
 #define QEMU_VIRT_PL011_BASE   0x09000000UL
 #define PL011_DR               0x00
 #define PL011_FR               0x18
 #define PL011_FR_TXFF          (1U << 5)
-
-#define PSCI_SYSTEM_OFF        0x84000008UL
-#define PSCI_SYSTEM_RESET      0x84000009UL
 
 static int early_pl011_putchar(int c)
 {
@@ -65,46 +64,33 @@ void board_memmap_init(struct sys_info *info)
 }
 
 /*
- * The secure firmware or the hypervisor implements PSCI, and the instruction
- * that calls it depends on that. The device tree tells which one. Without a
- * device tree, code at EL2 has only secure firmware above it.
+ * The device tree tells how to call PSCI. Without one, code at EL2 has only
+ * secure firmware above it.
  */
-static void psci_call(unsigned long fn)
+int arm64_psci_smc(void)
 {
-	register unsigned long x0 __asm__("x0");
 	const void *dtb = (const void *)(uintptr_t)sys_info.boot_arg;
 	const char *method;
-	unsigned long el;
 	u32 len;
-	int smc;
 
-	__asm__ __volatile__("mrs %0, CurrentEL" : "=r"(el));
-	smc = (el >> 2) == 2;
 	method = fdt_get_prop(dtb, "arm,psci-1.0", "method", &len);
 	if (!method)
 		method = fdt_get_prop(dtb, "arm,psci-0.2", "method", &len);
 	if (method && len == 4)
-		smc = !memcmp(method, "smc", 4);
-
-	x0 = fn;
-	if (smc)
-		__asm__ __volatile__("smc #0" : "+r"(x0) ::
-				     "x1", "x2", "x3", "memory");
-	else
-		__asm__ __volatile__("hvc #0" : "+r"(x0) ::
-				     "x1", "x2", "x3", "memory");
+		return !memcmp(method, "smc", 4);
+	return arm64_current_el() == 2;
 }
 
 void board_power_off(void)
 {
-	psci_call(PSCI_SYSTEM_OFF);
+	psci_call(arm64_psci_smc(), PSCI_SYSTEM_OFF);
 	for (;;)
 		__asm__ __volatile__("wfe");
 }
 
 void board_reset_all(void)
 {
-	psci_call(PSCI_SYSTEM_RESET);
+	psci_call(arm64_psci_smc(), PSCI_SYSTEM_RESET);
 	for (;;)
 		__asm__ __volatile__("wfe");
 }

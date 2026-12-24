@@ -40,6 +40,16 @@ uint64_t efi_msecs(void)
 	return POP();
 }
 
+/* Read a file from QEMU. The caller frees it. */
+void *efi_read_fw_cfg(const char *name, uint32_t *size)
+{
+	push_str(name);
+	if (eword("fw-cfg-read-file", 2) || !POP())
+		return NULL;
+	*size = POP();
+	return cell2pointer(POP());
+}
+
 void efi_quiesce(void)
 {
 	eword("quiesce", 0);

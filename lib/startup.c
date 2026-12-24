@@ -16,6 +16,7 @@
 #include "libc/string.h"
 #include "libopenbios/arch.h"
 #include "libopenbios/bindings.h"
+#include "libopenbios/efi.h"
 #include "libopenbios/fdt.h"
 #include "libopenbios/heap.h"
 #include "libopenbios/initprogram.h"
@@ -49,6 +50,11 @@ unsigned int start_elf(void)
 {
 	ucell entry;
 
+#ifdef CONFIG_EFI
+	feval("load-state >ls.file-type @");
+	if (POP() == LS_PE)
+		return efi_go();
+#endif
 	feval("load-state >ls.entry @");
 	entry = POP();
 	if (!entry)
@@ -90,6 +96,9 @@ static void arch_init(void)
 	arch_bind_hooks();
 	bind_func("platform-boot", platform_boot);
 	bind_func("fdt-prop", fdt_prop);
+#ifdef CONFIG_EFI
+	efi_bind_forth();
+#endif
 	board_init(&sys_info);
 	device_end();
 }

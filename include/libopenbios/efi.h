@@ -24,9 +24,16 @@ struct efi_platform {
 	const void *acpi;		/* RSDP */
 	const void *smbios;
 	const void *smbios3;
+	const void *dtb;		/* device tree */
+	uint64_t rtc;			/* registers of the clock */
 	uint16_t pm1a_cnt, pm1b_cnt;	/* ACPI registers to enter S5 */
 	uint8_t s5_typ_a, s5_typ_b;
+	uint8_t psci_smc;		/* instruction that calls PSCI */
 };
+
+/* Tables that QEMU provides */
+const void *efi_qemu_acpi(void);
+const void *efi_qemu_smbios3(void);
 
 void arch_efi_platform(struct efi_platform *p);
 

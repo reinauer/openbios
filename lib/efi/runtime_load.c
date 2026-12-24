@@ -9,9 +9,18 @@
 
 #include "config.h"
 #include "libc/string.h"
+#include "libopenbios/arch.h"
 #include "libopenbios/bindings.h"
 #include "runtime/runtime.h"
 #include "efi-runtime.h"
+
+/* Granularity of the memory that the runtime services use (UEFI specification
+ * 2.10, section 2.3.6 for AArch64) */
+#ifdef __aarch64__
+#define RT_PAGES	16UL
+#else
+#define RT_PAGES	1UL
+#endif
 
 struct efi_rt_data *efi_rt;
 
@@ -19,15 +28,25 @@ int efi_runtime_init(void)
 {
 	struct efi_rt_header h;
 	const struct efi_rela *r, *end;
-	uint64_t base;
+	uint64_t base, start;
+	efi_uintn_t pages;
 	uint8_t *image;
 
 	/* The array has no particular alignment */
 	memcpy(&h, efi_runtime_image, sizeof(h));
+	/* The memory must fit to all page sizes that the OS can have */
+	pages = (EFI_PAGES(h.mem_size) + RT_PAGES - 1) & ~(RT_PAGES - 1);
 	if (h.magic != EFI_RT_MAGIC ||
 	    efi_allocate_pages(EFI_ALLOCATE_ANY_PAGES, EFI_RUNTIME_SERVICES_DATA,
-			       EFI_PAGES(h.mem_size), &base) != EFI_SUCCESS)
+			       pages + RT_PAGES - 1, &start) != EFI_SUCCESS)
 		return -1;
+	base = (start + RT_PAGES * EFI_PAGE_SIZE - 1) &
+	       ~(uint64_t)(RT_PAGES * EFI_PAGE_SIZE - 1);
+	if (base > start)
+		efi_free_pages(start, (base - start) >> EFI_PAGE_SHIFT);
+	if (base - start < (RT_PAGES - 1) * EFI_PAGE_SIZE)
+		efi_free_pages(base + pages * EFI_PAGE_SIZE,
+			       RT_PAGES - 1 - ((base - start) >> EFI_PAGE_SHIFT));
 
 	/* Separate regions let the OS write-protect the code */
 	efi_set_memory_type(base, EFI_PAGES(h.data_start), EFI_RUNTIME_SERVICES_CODE);
@@ -39,7 +58,11 @@ int efi_runtime_init(void)
 	end = (const void *)(image + h.rela_end);
 	for (; r < end; r++)
 		*(uint64_t *)(image + r->offset) = base + r->addend;
+	if (arch_hooks.sync_icache)
+		arch_hooks.sync_icache((char *)image, (char *)image + h.data_start);
 	efi_rt = (struct efi_rt_data *)(image + h.data);
 	arch_efi_platform(&efi_rt->platform);
+	if (efi_rt->platform.rtc)
+		efi_add_runtime_mmio(efi_rt->platform.rtc, RT_PAGES);
 	return 0;
 }
