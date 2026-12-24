@@ -53,6 +53,16 @@ variable fs-handlers
   r> 2 cells + !
 ;
 
+\ On media without a partition table, partition 0 is the whole disk:
+\ "0" and "0,<path>" mean the same as "" and ",<path>".
+: disk-args ( -- str len )
+  my-args
+  dup 0= if exit then
+  over c@ h# 30 <> if exit then
+  dup 1 > if over 1+ c@ h# 2c <> if exit then then
+  1- swap 1+ swap
+;
+
 external
 
 : register-part-handler ( handler-ph -- )
@@ -124,12 +134,17 @@ external
     true exit
   then
 
-  \ No partition table found: probe whole disk for a filesystem
+  \ No partition table found: partition 0 without a path is the raw disk
+  disk-args nip 0= if
+    true exit
+  then
+
+  \ Probe whole disk for a filesystem
   0 0 my-self find-filesystem          ( ph | 0 )
   ?dup if
     dup to filesystem-ph
     \ Strip optional leading ',' (e.g. from "dir cd:,\"); interpose only if a path remains
-    my-args dup 0> if
+    disk-args dup 0> if
       over c@ h# 2c = if 1- swap 1+ swap then
     then
     dup 0> if
