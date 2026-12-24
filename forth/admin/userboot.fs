@@ -82,4 +82,6 @@ defer (boot-menu-xt)
 : graphics-boot ( -- ) interactive-boot ;
 : boot-menu     ( -- ) interactive-boot ;
 : multi-boot    ( -- ) interactive-boot ;
-: mac-boot      ( -- ) interactive-boot ;
+
+\ Mac OS X puts this into boot-command. Apple's firmware boots with it.
+: mac-boot      ( -- ) s" " $boot ;
