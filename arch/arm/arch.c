@@ -98,7 +98,7 @@ unsigned int start_elf(void)
 	ucell entry;
 	void (*fn)(unsigned long, unsigned long, unsigned long);
 
-	feval("saved-program-state >sps.entry @");
+	feval("load-state >ls.entry @");
 	entry = POP();
 	if (!entry)
 		return 0;
