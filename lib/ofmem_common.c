@@ -669,16 +669,14 @@ static int unmap_page_range( ucell virt, ucell size )
 	plink = &ofmem->trans;
 
 	while (*plink && (*plink)->virt < virt+size) {
-		translation_t **plinkentry = plink;
 		translation_t *t = *plink;
 
-		/* move ahead */
-		plink = &t->next;
-
-		if (t->virt >= virt && t->virt + t->size <= virt+size) {
-
-			/* unlink entry */
-			*plinkentry = t->next;
+		if (t->virt < virt || t->virt + t->size > virt+size) {
+			/* keep this one, move ahead */
+			plink = &t->next;
+		} else {
+			/* unlink entry; plink now refers to the one after it */
+			*plink = t->next;
 
 			OFMEM_TRACE("unmap_page_range found "
 					FMT_ucellx " -> " FMT_plx " " FMT_ucellx
