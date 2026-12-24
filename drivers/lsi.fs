@@ -390,7 +390,7 @@ lsi-targets d# 32 cells 0 fill
   true
 ;
 
-: lsi-read-sector ( scsi-blk id -- err? )
+: (lsi-read-sector) ( scsi-blk id -- err? )
   to probe-id
   lsi-buf lsi-off-cmd + d# 10 0 fill
   scsi-read-10 lsi-buf lsi-off-cmd + c!
@@ -410,6 +410,21 @@ lsi-targets d# 32 cells 0 fill
   lsi-scripts-iova h# 2a 4 * + lsi-dsp lsi-rl-le!
   lsi-wait-irq
   lsi-buf lsi-buf-iova h# 1000 do-dma-sync
+;
+
+\ After a reset, a target answers the next command with a unit attention
+\ condition instead of data. TEST UNIT READY takes it away.
+: lsi-read-sector ( scsi-blk id -- err? )
+  true -rot
+  3 0 do                               ( err? scsi-blk id )
+    2dup (lsi-read-sector) 0= if
+      rot drop false -rot leave
+    then
+    5 0 do
+      dup lsi-tur if leave then
+    loop
+  loop
+  2drop
 ;
 
 : lsi-configure ( -- ok? )
@@ -514,6 +529,10 @@ overload
 
 : (sd-block-size) ( -- n )
   lsi-blk-size
+;
+
+: (sd-#blocks) ( id -- n )
+  sd-sectors@
 ;
 
 : (sd-max-transfer) ( -- n )
@@ -718,6 +737,7 @@ headerless
   then
   " external" lsi-eval
   " : block-size "(22 20)(sd-block-size)"(22) $call-parent ;" lsi-eval
+  " : #blocks lsi-unit "(22 20)(sd-#blocks)"(22) $call-parent ;" lsi-eval
   " : max-transfer "(22 20)(sd-max-transfer)"(22) $call-parent ;" lsi-eval
   " : read-blocks lsi-unit "(22 20)(sd-read-blocks)"(22) $call-parent ;" lsi-eval
   " : load "(22 20)(load-dev)"(22) $find if my-self swap execute else 2drop drop 0 then ;" lsi-eval
