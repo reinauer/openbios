@@ -106,9 +106,12 @@ init_context(uint8_t *stack, uint32_t stack_size, int num_params)
 int
 arch_init_program(void)
 {
-    struct context volatile *ctx = __context;
+    struct context *ctx;
     ucell type, entry, param;
-    
+
+    ctx = client_ctx = init_context(image_stack, sizeof image_stack, 1);
+    __context = ctx;
+
     /* Fill in reasonable default for flat memory model */
     ctx->gdt_base = virt_to_phys(gdt);
     ctx->gdt_limit = GDT_LIMIT;
@@ -167,6 +170,8 @@ unsigned int start_elf(void)
     if (type == 14) /* bzimage */
         return x86_bzimage_go();
 
+    /* Keep the state the program left for .registers */
     ctx = switch_to((struct context *)ctx);
+    __context = (struct context *)ctx;
     return ctx->eax;
 }

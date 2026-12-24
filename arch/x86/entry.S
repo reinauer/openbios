@@ -107,8 +107,8 @@ __exit_context:
 	pushl	%cs
 	call	__switch_context
 
-	/* We get here if the other context attempt to switch to this
-	 * dead context. This should not happen. */
+	/* We get here if the program is started again without init-program */
+	jmp	__exit_context
 
 halt:
 	cli

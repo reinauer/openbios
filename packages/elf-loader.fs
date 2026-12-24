@@ -35,6 +35,7 @@ headerless
 " (arch-elf-ok?)" find-xt value arch-elf-ok-xt
 " (elf-claim)" find-xt value elf-claim-xt
 " (flush-icache-range)" find-xt value flush-icache-xt
+" (elf-map)" find-xt value elf-map-xt
 
 : get-load-base ( -- addr )
   " load-base" $find if execute else 2drop 0 then
@@ -116,6 +117,7 @@ headerless
 0 value el-filesz
 0 value el-memsz
 0 value el-copy
+0 value el-dest
 
 0 value el-dev
 0 value el-seek-xt
@@ -298,15 +300,18 @@ external
           el-vaddr el-memsz rot execute
         then
 
+        \ Address at which the firmware sees the segment
+        el-vaddr elf-map-xt ?dup if execute then to el-dest
+
         \ Copy initialized file bytes
         el-filesz el-memsz min to el-copy
         el-copy 0> if
-          el-base el-poffs + el-vaddr el-copy move
+          el-base el-poffs + el-dest el-copy move
         then
 
         \ Zero uninitialized BSS tail (p_memsz - p_filesz)
         el-memsz el-copy u> if
-          el-vaddr el-copy + el-memsz el-copy - 0 fill
+          el-dest el-copy + el-memsz el-copy - 0 fill
         then
 
         \ Synchronize instruction cache on architectures that require it

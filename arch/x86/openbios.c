@@ -133,6 +133,12 @@ void mdelay(unsigned int msecs)
 }
 #endif
 
+/* ( phys -- addr ) Programs use flat addresses, 32-bit firmware does not */
+static void x86_elf_map(void)
+{
+	PUSH(pointer2cell(phys_to_virt(POP())));
+}
+
 /* ( port buf bytes -- ) Block transfers for the IDE driver */
 static void x86_port_insw(void)
 {
@@ -154,6 +160,7 @@ static void
 arch_init( void )
 {
 	openbios_init();
+	bind_func("(elf-map)", x86_elf_map);
 	bind_func("(port-insw)", x86_port_insw);
 	bind_func("(port-outsw)", x86_port_outsw);
 	modules_init();
