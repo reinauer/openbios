@@ -465,16 +465,16 @@ overload
 ;
 
 : load ( addr -- size )
-  " load" " obp-tftp" find-package if
+  my-args " obp-tftp" find-package if
     open-package ?dup if
-      >r r@ $call-method
+      >r " load" r@ $call-method
       r> close-package
-    else
-      2drop drop 0
+      exit
     then
   else
-    2drop 2drop drop 0
+    2drop
   then
+  drop 0
 ;
 
 : selftest ( -- fail-code )
