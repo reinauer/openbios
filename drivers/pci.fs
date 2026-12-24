@@ -228,10 +228,10 @@ create dev-assigned d# 7 cells allot
 create dev-sizes    d# 7 cells allot
 
 \ -------------------------------------------------------------------------
-\ Operating systems for these machines may expect the addresses that a
-\ simple count upwards in scan order has always given
+\ Operating systems for sun4u may expect the addresses that a simple count
+\ upwards in scan order has always given
 : pci-fixed-layout? ( -- flag )
-  pci-plat plat-x86 <> pci-plat plat-gpex <> and
+  pci-plat plat-sabre =
 ;
 
 \ -------------------------------------------------------------------------
@@ -1391,6 +1391,13 @@ defer scan-bus-vec
   8 lshift swap d# 11 lshift or swap d# 16 lshift or
 ;
 
+-1 value mac-io-bdf
+
+: ps-mac-io? ( -- flag )
+  ps-bdf pci-reg-vendor-id + cfg-w@ h# 106b =
+  ps-bdf pci-reg-class-device + cfg-w@ h# ff00 = and
+;
+
 : scan-function ( bus dev fn -- multi? )
   2 pick to ps-bus
   make-bdf to ps-bdf
@@ -1402,6 +1409,7 @@ defer scan-bus-vec
     ps-bdf pci-reg-class-device + cfg-w@
     pci-cls-bridge 8 lshift pci-sub-pci or = if scan-bridge then
   else
+    ps-mac-io? if ps-bdf to mac-io-bdf then
     6 pci-reg-rom-addr scan-bars
   then
   h# 80 and 0<>
@@ -1563,8 +1571,13 @@ mem64-ranges /ranges 0 fill
   then
 ;
 
-\ Place what needs the low addresses first, then what is hardest to place
+\ MorphOS does not look up the address of mac-io in the device tree. It
+\ expects the chip where Apple has it, at the start of the memory space.
+\ Then place what needs the low addresses, then what is hardest to place.
 : res-better? ( res1 res2 -- flag )
+  over res>bdf @ mac-io-bdf = over res>bdf @ mac-io-bdf = <> if
+    drop res>bdf @ mac-io-bdf = exit
+  then
   over res-64bit res-flag? over res-64bit res-flag? <> if
     nip res-64bit res-flag? exit
   then
