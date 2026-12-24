@@ -34,7 +34,7 @@ _start:
 	str	r3, [r0], #4
 	b	1b
 2:
-	ldr	r0, =arm_boot_arg
+	ldr	r0, =boot_arg
 	str	r5, [r0]
 
 	bl	openbios

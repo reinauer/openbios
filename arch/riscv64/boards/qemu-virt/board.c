@@ -12,10 +12,11 @@
 #include "asm/io.h"
 #include "libopenbios/bindings.h"
 #include "libopenbios/console.h"
-#include "libopenbios/heap.h"
+#include "libopenbios/startup.h"
 #include "libopenbios/sys_info.h"
 #include "arch.h"
 
+#define QEMU_VIRT_RAM_BASE     0x80000000UL
 #define QEMU_VIRT_UART_BASE    0x10000000UL
 #define QEMU_VIRT_CLINT_MTIME  0x0200bff8UL
 #define QEMU_VIRT_TEST_BASE    0x00100000UL
@@ -26,8 +27,6 @@
 
 #define SIFIVE_TEST_FINISHER_PASS  0x5555U
 #define SIFIVE_TEST_FINISHER_RESET 0x7777U
-
-#define FIRMWARE_HEAP_SIZE     (12 * 1024 * 1024)
 
 static int early_uart_putchar(int c)
 {
@@ -52,11 +51,15 @@ void board_early_console_init(void)
 #endif
 }
 
-void board_heap_init(void)
+/* The DTB address is always passed in a1 */
+unsigned long board_find_dtb(void)
 {
-	uintptr_t heap_start = ((uintptr_t)&_end + 0xfffUL) & ~0xfffUL;
+	return 0;
+}
 
-	heap_add_region((void *)heap_start, FIRMWARE_HEAP_SIZE);
+void board_memmap_init(struct sys_info *info)
+{
+	memmap_add(info, QEMU_VIRT_RAM_BASE, 128 * 1024 * 1024, MEMRANGE_RAM);
 }
 
 void board_power_off(void)
@@ -88,4 +91,5 @@ void board_init(struct sys_info *info)
 	(void)info;
 #endif
 	fword("qemu-virt-probe-devices");
+	riscv64_identify_cpu();
 }

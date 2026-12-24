@@ -1,5 +1,5 @@
 /*
- * ARM 32-bit (ARMv7-A) core OpenBIOS runtime
+ * ARM 32-bit (ARMv7-A) support for the shared startup
  *
  * Copyright (C) 2026 Stefan Reinauer
  *
@@ -9,120 +9,38 @@
 
 #include "config.h"
 #include "asm/types.h"
-#include "asm/io.h"
-#include "kernel/kernel.h"
-#include "kernel/stack.h"
-#include "libc/stdlib.h"
-#include "libc/string.h"
-#include "libopenbios/bindings.h"
-#include "libopenbios/console.h"
-#include "libopenbios/fdt.h"
-#include "libopenbios/heap.h"
-#include "libopenbios/initprogram.h"
-#include "libopenbios/openbios.h"
-#include "libopenbios/sys_info.h"
-#include "arch.h"
+#include "libopenbios/arch.h"
+#include "libopenbios/startup.h"
 
-unsigned long virt_offset;
-unsigned long arm_boot_arg;
-
-struct context * volatile __context;
-
-void collect_multiboot_info(struct sys_info *info);
-void __divide_error(void);
-
-void __divide_error(void)
-{
-	printk("panic: division by zero\n");
-	for (;;)
-		__asm__ __volatile__("wfe");
-}
-
-static void arm_get_msecs(void)
+static unsigned long long arm_msecs(void)
 {
 	u32 lo, hi, freq;
-	u64 ticks;
 
 	__asm__ __volatile__("mrrc p15, 0, %0, %1, c14" : "=r"(lo), "=r"(hi));
 	__asm__ __volatile__("mrc p15, 0, %0, c14, c0, 0" : "=r"(freq));
-	ticks = ((u64)hi << 32) | lo;
-	if (freq >= 1000)
-		PUSH((ucell)(ticks / (freq / 1000)));
-	else
-		PUSH(0);
-}
-
-int arch_init_program(void)
-{
-	return 0;
-}
-
-unsigned int start_elf(void)
-{
-	ucell entry;
-	void (*fn)(unsigned long, unsigned long, unsigned long);
-
-	feval("load-state >ls.entry @");
-	entry = POP();
-	if (!entry)
+	if (freq < 1000)
 		return 0;
+	return (((u64)hi << 32) | lo) / (freq / 1000);
+}
 
+static void arm_sync_icache(char *start, char *stop)
+{
+	(void)start;
+	(void)stop;
 	__asm__ __volatile__("dsb\n\tmcr p15, 0, %0, c7, c5, 0\n\tdsb\n\tisb"
 			     :: "r"(0) : "memory");
-	fn = (void (*)(unsigned long, unsigned long, unsigned long))(uintptr_t)entry;
-	fn(0, ~0UL, arm_boot_arg);
-	return 0;
 }
 
-static void arch_boot(void)
+/* Linux boot protocol: r0 = 0, r1 = machine type (none), r2 = DTB */
+void arch_start_program(uintptr_t entry)
 {
+	((void (*)(unsigned long, unsigned long, unsigned long))entry)
+		(0, ~0UL, boot_arg);
 }
 
-static void arch_init(void)
-{
-	openbios_init();
-	modules_init();
-	bind_func("(arm-msecs)", arm_get_msecs);
-	feval("['] (arm-get-msecs) to (get-msecs)");
-	bind_func("(arch-power-off)", board_power_off);
-	bind_func("(arch-reset-all)", board_reset_all);
-	feval("['] (arch-power-off) to power-off");
-	feval("['] (arch-reset-all) to reset-all");
-	bind_func("platform-boot", arch_boot);
-	fdt_bind_forth();
-	board_init(&sys_info);
-	device_end();
-}
-
-int openbios(void)
-{
-	board_early_console_init();
-	board_heap_init();
-
-	memset(&sys_info, 0, sizeof(sys_info));
-	if (!arm_boot_arg)
-		arm_boot_arg = board_find_dtb();
-	sys_info.boot_arg = arm_boot_arg;
-
-	collect_multiboot_info(&sys_info);
-#ifdef CONFIG_COREBOOT
-	collect_coreboot_info(&sys_info);
-#endif
-
-	PC = load_dictionary((const char *)sys_info.dict_start,
-			     (ucell)((uintptr_t)sys_info.dict_end -
-				     (uintptr_t)sys_info.dict_start));
-	if (!PC) {
-		printk("panic: no dictionary entry point.\n");
-		return -1;
-	}
-
-	forth_init();
-	heap_bind_forth();
-
-	PUSH_xt(bind_noname_func(arch_init));
-	fword("PREPOST-initializer");
-
-	enterforth((xt_t)PC);
-	return 0;
-}
+const struct arch_hooks arch_hooks = {
+	.msecs = arm_msecs,
+	.power_off = board_power_off,
+	.reset = board_reset_all,
+	.sync_icache = arm_sync_icache,
+};

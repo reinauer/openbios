@@ -41,6 +41,7 @@
 #include "libopenbios/bindings.h"
 #include "libopenbios/console.h"
 #include "libopenbios/openbios.h"
+#include "libopenbios/arch.h"
 #include "openbios-version.h"
 
 #include "blk.h"
@@ -80,14 +81,6 @@ ucell ofmem_claim(ucell addr, ucell size, ucell align)
 {
     return 0;
 }
-
-#ifdef CONFIG_PPC
-extern void flush_icache_range(char *start, char *stop);
-
-void flush_icache_range(char *start, char *stop)
-{
-}
-#endif
 
 #ifdef CONFIG_PPC
 /* Expose system level is_machine helpers to make generic code easier */
@@ -521,7 +514,7 @@ unix_arch_poke(void)
 	PUSH(-1);
 }
 
-static void
+static unsigned long long
 unix_get_msecs(void)
 {
 	static unsigned long long start_ms = 0;
@@ -546,8 +539,12 @@ unix_get_msecs(void)
 		start_ms = now_ms;
 		initialized = 1;
 	}
-	PUSH((ucell)(now_ms - start_ms));
+	return (now_ms - start_ms);
 }
+
+const struct arch_hooks arch_hooks = {
+	.msecs = unix_get_msecs,
+};
 
 #ifdef CONFIG_PLUGINS
 static void
@@ -647,8 +644,7 @@ arch_init( void )
 	bind_func("(unix-poke)", unix_arch_poke);
 	feval("['] (unix-peek) to (arch-peek) ['] (unix-poke) to (arch-poke)");
 	feval("['] (arch-peek-dispatch) to (peek) ['] (arch-poke-dispatch) to (poke)");
-	bind_func("(unix-get-msecs)", unix_get_msecs);
-	feval("['] (unix-get-msecs) to (get-msecs)");
+	arch_bind_hooks();
         bind_func("platform-boot", boot);
 }
 

@@ -40,7 +40,7 @@ _start:
 	/* Publish boot hartid and boot_arg (DTB or coreboot table pointer) */
 	la	t0, riscv64_boot_hartid
 	sd	s0, 0(t0)
-	la	t0, riscv64_boot_arg
+	la	t0, boot_arg
 	sd	s1, 0(t0)
 
 	call	openbios

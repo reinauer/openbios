@@ -7,7 +7,7 @@
 
 include config.fs
 
-\ Fallback load address; init-load-base computes it once the RAM size is known
+\ Fallback load address; init-load-base computes it from the memory map
 s" 82000000" s" load-base" hex-config
 
 :noname
@@ -34,17 +34,8 @@ s" 82000000" s" load-base" hex-config
   " /serial" encode-string " ttya" property
 [THEN]
 
-  \ Populate /memory:reg from FDT RAM size at 0x80000000
-  " (fdt-ram-size)" $find if execute else 2drop 0 0 then  ( ram-lo ram-hi )
-  2dup or 0= if 2drop h# 08000000 0 then
-  2dup h# 80000000 -rot init-load-base
-  swap >r >r                           ( R: ram-lo ram-hi )
-  " /memory" find-device
-  0 encode-int
-  h# 80000000 encode-int encode+
-  r> encode-int encode+
-  r> encode-int encode+
-  " reg" property
+  set-memory-reg
+  init-load-base
 
 [IFDEF] CONFIG_DRIVER_PCI
   " /" find-device

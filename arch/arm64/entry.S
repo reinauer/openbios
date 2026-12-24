@@ -35,8 +35,8 @@ _start:
 	str	xzr, [x1], #8
 	b	1b
 2:
-	adrp	x1, arm64_boot_arg
-	add	x1, x1, :lo12:arm64_boot_arg
+	adrp	x1, boot_arg
+	add	x1, x1, :lo12:boot_arg
 	str	x19, [x1]
 
 	bl	openbios

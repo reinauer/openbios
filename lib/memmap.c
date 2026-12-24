@@ -122,7 +122,40 @@ static void forth_memmap_fetch(void)
 	PUSH(-1);
 }
 
+/* ( index -- base-lo base-hi size-lo size-hi true | false )
+ * Installed RAM, with the parts used by the firmware included */
+static void forth_ram_range(void)
+{
+	ucell want = POP(), n = 0;
+	unsigned long long base = 0, end = 0;
+	int i;
+
+	for (i = 0; i < sys_info.n_memranges; i++) {
+		const struct memrange *r = &sys_info.memrange[i];
+
+		if (r->type != MEMRANGE_RAM && r->type != MEMRANGE_FIRMWARE)
+			continue;
+		if (n && r->base == end) {
+			end += r->size;
+			continue;
+		}
+		if (n == want + 1)
+			break;
+		base = r->base;
+		end = base + r->size;
+		n++;
+	}
+	if (n != want + 1) {
+		PUSH(0);
+		return;
+	}
+	push_u64(base);
+	push_u64(end - base);
+	PUSH(-1);
+}
+
 void memmap_bind_forth(void)
 {
+	bind_func("(ram-range@)", forth_ram_range);
 	bind_func("(memmap@)", forth_memmap_fetch);
 }

@@ -22,6 +22,7 @@
 
 #include "config.h"
 #include "libopenbios/openbios.h"
+#include "libopenbios/arch.h"
 #include "libopenbios/bindings.h"
 #include "libopenbios/sys_info.h"
 #include "libopenbios/console.h"
@@ -847,14 +848,14 @@ static void adler32(void)
     RET(s2 << 16 | s1);
 }
 
-/* ( size -- virt ) */
-static void
-ppc_forth_get_msecs(void)
-{
-    PUSH((ucell)ppc_get_msecs());
-}
+/* power-off and reset-all come from the CUDA and PMU drivers */
+const struct arch_hooks arch_hooks = {
+    .msecs = ppc_get_msecs,
+    .sync_icache = flush_icache_range,
+};
 
 #ifdef CONFIG_DRIVER_PCI
+/* ( size -- virt ) */
 static void
 ppc_pci_map_io(void)
 {
@@ -980,8 +981,7 @@ arch_of_init(void)
     feval("['] (ppc-peek) to (arch-peek) ['] (ppc-poke) to (arch-poke)");
     feval("['] (arch-peek-dispatch) to (peek) ['] (arch-poke-dispatch) to (poke)");
 
-    bind_func("(ppc-get-msecs)", ppc_forth_get_msecs);
-    feval("['] (ppc-get-msecs) to (get-msecs)");
+    arch_bind_hooks();
 
 #ifdef CONFIG_DRIVER_PCI
     ppc_pci_init();

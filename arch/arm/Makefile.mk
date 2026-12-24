@@ -5,7 +5,6 @@ BOARD_DIR := arch/arm/boards/qemu-virt
 FORTH_INCDIRS += $(SRCDIR)/arch/arm $(SRCDIR)/$(BOARD_DIR)
 
 OPENBIOS_ARM_DICT_SRCS := \
-	arch/arm/cpu.fs \
 	$(BOARD_DIR)/tree.fs \
 	$(BOARD_DIR)/init.fs
 

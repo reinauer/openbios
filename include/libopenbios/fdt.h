@@ -12,8 +12,10 @@
 
 #include "asm/types.h"
 
+struct sys_info;
+
 int fdt_valid(const void *dtb);
-u64 fdt_ram_size(const void *dtb);
-void fdt_bind_forth(void);
+u32 fdt_size(const void *dtb);
+void fdt_collect_memmap(const void *dtb, struct sys_info *info);
 
 #endif /* _H_LIBOPENBIOS_FDT */

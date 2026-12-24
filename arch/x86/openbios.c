@@ -8,6 +8,7 @@
 
 #include "config.h"
 #include "libopenbios/openbios.h"
+#include "libopenbios/arch.h"
 #include "libopenbios/bindings.h"
 #include "libopenbios/console.h"
 #include "libopenbios/heap.h"
@@ -133,6 +134,11 @@ void mdelay(unsigned int msecs)
 	udelay(msecs * 1000);
 }
 #endif
+
+/* The PIT driver provides get-msecs */
+const struct arch_hooks arch_hooks = {
+	.msecs = 0,
+};
 
 static void
 arch_init( void )

@@ -9,7 +9,6 @@ endif
 FORTH_INCDIRS += $(SRCDIR)/arch/riscv64 $(SRCDIR)/$(BOARD_DIR)
 
 OPENBIOS_RISCV64_DICT_SRCS := \
-	arch/riscv64/cpu.fs \
 	$(BOARD_DIR)/tree.fs \
 	$(BOARD_DIR)/init.fs
 

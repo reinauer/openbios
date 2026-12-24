@@ -1,5 +1,5 @@
 /*
- * RISC-V 64-bit core OpenBIOS runtime
+ * RISC-V 64-bit support for the shared startup
  *
  * Copyright (C) 2026 Stefan Reinauer
  *
@@ -9,25 +9,16 @@
 
 #include "config.h"
 #include "asm/types.h"
-#include "asm/io.h"
 #include "kernel/kernel.h"
-#include "kernel/stack.h"
-#include "libc/stdlib.h"
 #include "libc/string.h"
 #include "libc/vsprintf.h"
+#include "libopenbios/arch.h"
 #include "libopenbios/bindings.h"
-#include "libopenbios/console.h"
-#include "libopenbios/fdt.h"
-#include "libopenbios/heap.h"
-#include "libopenbios/initprogram.h"
-#include "libopenbios/openbios.h"
-#include "libopenbios/sys_info.h"
+#include "libopenbios/startup.h"
 #include "arch.h"
 #include "../../kernel/vtf_image.h"
 
-unsigned long virt_offset;
 unsigned long riscv64_boot_hartid;
-unsigned long riscv64_boot_arg;
 
 void riscv64_trap_handler(unsigned long mcause, unsigned long mepc,
 			  unsigned long mtval, unsigned long ra);
@@ -40,43 +31,26 @@ void riscv64_trap_handler(unsigned long mcause, unsigned long mepc,
 	board_power_off();
 }
 
-struct context * volatile __context;
-
-void collect_multiboot_info(struct sys_info *info);
-void __divide_error(void);
-
-void __divide_error(void)
+static void riscv64_sync_icache(char *start, char *stop)
 {
-	printk("panic: division by zero\n");
-	for (;;)
-		__asm__ __volatile__("wfi");
-}
-
-static void riscv64_get_msecs(void)
-{
-	PUSH((ucell)board_get_msecs());
-}
-
-int arch_init_program(void)
-{
-	return 0;
-}
-
-unsigned int start_elf(void)
-{
-	ucell entry;
-	void (*fn)(unsigned long, unsigned long);
-
-	feval("load-state >ls.entry @");
-	entry = POP();
-	if (!entry)
-		return 0;
-
+	(void)start;
+	(void)stop;
 	__asm__ __volatile__("fence.i" ::: "memory");
-	fn = (void (*)(unsigned long, unsigned long))(uintptr_t)entry;
-	fn(riscv64_boot_hartid, riscv64_boot_arg);
-	return 0;
 }
+
+/* Linux boot protocol: a0 = hartid, a1 = DTB */
+void arch_start_program(uintptr_t entry)
+{
+	((void (*)(unsigned long, unsigned long))entry)
+		(riscv64_boot_hartid, boot_arg);
+}
+
+const struct arch_hooks arch_hooks = {
+	.msecs = board_get_msecs,
+	.power_off = board_power_off,
+	.reset = board_reset_all,
+	.sync_icache = riscv64_sync_icache,
+};
 
 static unsigned long read_csr_mvendorid(void)
 {
@@ -106,7 +80,7 @@ static unsigned long read_csr_misa(void)
 	return v;
 }
 
-static void riscv64_identify_cpu(void)
+void riscv64_identify_cpu(void)
 {
 	static const char isa_order[] = "imafdqcbvh";
 	unsigned long mvendorid = read_csr_mvendorid();
@@ -193,56 +167,4 @@ static void riscv64_identify_cpu(void)
 	set_int_property(ph, "mvendorid", (u32)mvendorid);
 	set_int_property(ph, "marchid", (u32)marchid);
 	set_int_property(ph, "mimpid", (u32)mimpid);
-}
-
-static void arch_boot(void)
-{
-}
-
-static void arch_init(void)
-{
-	openbios_init();
-	modules_init();
-	bind_func("(riscv-msecs)", riscv64_get_msecs);
-	feval("['] (riscv-get-msecs) to (get-msecs)");
-	bind_func("(arch-power-off)", board_power_off);
-	bind_func("(arch-reset-all)", board_reset_all);
-	feval("['] (arch-power-off) to power-off");
-	feval("['] (arch-reset-all) to reset-all");
-	bind_func("platform-boot", arch_boot);
-	fdt_bind_forth();
-	board_init(&sys_info);
-	riscv64_identify_cpu();
-	device_end();
-}
-
-int openbios(void)
-{
-	board_early_console_init();
-	board_heap_init();
-
-	memset(&sys_info, 0, sizeof(sys_info));
-	sys_info.boot_arg = riscv64_boot_arg;
-
-	collect_multiboot_info(&sys_info);
-#ifdef CONFIG_COREBOOT
-	collect_coreboot_info(&sys_info);
-#endif
-
-	PC = load_dictionary((const char *)sys_info.dict_start,
-			     (ucell)((uintptr_t)sys_info.dict_end -
-				     (uintptr_t)sys_info.dict_start));
-	if (!PC) {
-		printk("panic: no dictionary entry point.\n");
-		return -1;
-	}
-
-	forth_init();
-	heap_bind_forth();
-
-	PUSH_xt(bind_noname_func(arch_init));
-	fword("PREPOST-initializer");
-
-	enterforth((xt_t)PC);
-	return 0;
 }

@@ -8,6 +8,7 @@
 
 #include "config.h"
 #include "libopenbios/openbios.h"
+#include "libopenbios/arch.h"
 #include "libopenbios/bindings.h"
 #include "libopenbios/console.h"
 #include "context.h"
@@ -443,11 +444,6 @@ static void cpu_generic_init(const struct cpudef *cpu, uint32_t clock_frequency)
     push_str("/openprom/client-services");
     fword("find-device");
     bind_func("SUNW,set-trap-table", set_trap_table);
-
-    // Reset
-    bind_func("sparc64-reset-all", sparc64_reset_all);
-    push_str("' sparc64-reset-all to reset-all");
-    fword("eval");
 }
 
 static const struct cpudef sparc_defs[] = {
@@ -865,7 +861,7 @@ extern volatile uint64_t *obp_ticks_pointer;
 extern void sparc64_arch_peek(void);
 extern void sparc64_arch_poke(void);
 
-static void
+static unsigned long long
 sparc64_get_msecs(void)
 {
     uint64_t pstate, pil, tick, ticks_ms, obp_ms = 0;
@@ -880,11 +876,16 @@ sparc64_get_msecs(void)
         obp_ms = *obp_ticks_pointer;
 
     if (obp_ms != 0 && (pstate & PSTATE_IE) && pil < 14) {
-        PUSH((ucell)(obp_ms > ticks_ms ? obp_ms : ticks_ms));
-    } else {
-        PUSH((ucell)ticks_ms);
+        return obp_ms > ticks_ms ? obp_ms : ticks_ms;
     }
+    return ticks_ms;
 }
+
+const struct arch_hooks arch_hooks = {
+    .msecs = sparc64_get_msecs,
+    .power_off = sparc64_power_off,
+    .reset = sparc64_reset_all,
+};
 
 static void
 sparc64_pci_map_io(void)
@@ -955,8 +956,7 @@ arch_init( void )
         /* Point to the Forth obp-ticks variable before PCI probe so ms works */
         fword("obp-ticks");
         obp_ticks_pointer = cell2pointer(POP());
-        bind_func("(sparc64-get-msecs)", sparc64_get_msecs);
-        feval("['] (sparc64-get-msecs) to (get-msecs)");
+        arch_bind_hooks();
 
 #ifdef CONFIG_DRIVER_PCI
         sparc64_pci_init();
@@ -968,11 +968,6 @@ arch_init( void )
         fword("(nvconf-init)");
         sparc64_boot_config_init();
         device_end();
-
-        /* Bind power functions */
-        bind_func("sparc64-power-off", sparc64_power_off);
-        push_str("' sparc64-power-off to power-off");
-        fword("eval");
 
         /* Bind fault-trapping peek/poke */
         bind_func("(sparc64-peek)", sparc64_arch_peek);

@@ -13,9 +13,8 @@
 #include "libopenbios/bindings.h"
 #include "libopenbios/console.h"
 #include "libopenbios/fdt.h"
-#include "libopenbios/heap.h"
+#include "libopenbios/startup.h"
 #include "libopenbios/sys_info.h"
-#include "arch.h"
 
 #define QEMU_VIRT_RAM_BASE     0x40000000UL
 #define QEMU_VIRT_PL011_BASE   0x09000000UL
@@ -25,8 +24,6 @@
 
 #define PSCI_SYSTEM_OFF        0x84000008UL
 #define PSCI_SYSTEM_RESET      0x84000009UL
-
-#define FIRMWARE_HEAP_SIZE     (12 * 1024 * 1024)
 
 static int early_pl011_putchar(int c)
 {
@@ -52,13 +49,6 @@ void board_early_console_init(void)
 #endif
 }
 
-void board_heap_init(void)
-{
-	uintptr_t heap_start = ((uintptr_t)&_end + 0xfffUL) & ~0xfffUL;
-
-	heap_add_region((void *)heap_start, FIRMWARE_HEAP_SIZE);
-}
-
 /*
  * QEMU passes the DTB address in a register only to Linux-style images. For
  * an ELF like this one the registers are 0 and the DTB is at the start of RAM.
@@ -66,6 +56,11 @@ void board_heap_init(void)
 unsigned long board_find_dtb(void)
 {
 	return fdt_valid((const void *)QEMU_VIRT_RAM_BASE) ? QEMU_VIRT_RAM_BASE : 0;
+}
+
+void board_memmap_init(struct sys_info *info)
+{
+	memmap_add(info, QEMU_VIRT_RAM_BASE, 128 * 1024 * 1024, MEMRANGE_RAM);
 }
 
 static void psci_call(unsigned long fn)

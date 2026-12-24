@@ -17,6 +17,7 @@
 #include "config.h"
 #include "libc/byteorder.h"
 #include "libopenbios/openbios.h"
+#include "libopenbios/arch.h"
 #include "libopenbios/bindings.h"
 #include "libopenbios/fcode_modules.h"
 #include "libopenbios/initprogram.h"
@@ -31,7 +32,6 @@
 #endif
 #ifdef CONFIG_PPC
 #include "drivers/drivers.h"
-extern void flush_icache_range(char *start, char *stop);
 #endif
 
 struct sys_info sys_info;
@@ -189,26 +189,9 @@ forth_flush_icache_range(void)
 {
 	ucell len = POP();
 	ucell addr = POP();
-#ifdef CONFIG_PPC
-	flush_icache_range((char *)cell2pointer(addr),
-			   (char *)cell2pointer(addr + len));
-#elif defined(__riscv)
-	(void)addr;
-	(void)len;
-	__asm__ __volatile__("fence.i" ::: "memory");
-#elif defined(__aarch64__) && !defined(CONFIG_HOST_UNIX)
-	(void)addr;
-	(void)len;
-	__asm__ __volatile__("dsb sy\n\tic iallu\n\tdsb sy\n\tisb" ::: "memory");
-#elif defined(__arm__) && !defined(CONFIG_HOST_UNIX)
-	(void)addr;
-	(void)len;
-	__asm__ __volatile__("dsb\n\tmcr p15, 0, %0, c7, c5, 0\n\tdsb\n\tisb"
-			     :: "r"(0) : "memory");
-#else
-	(void)addr;
-	(void)len;
-#endif
+	if (arch_hooks.sync_icache)
+		arch_hooks.sync_icache((char *)cell2pointer(addr),
+				       (char *)cell2pointer(addr + len));
 }
 
 /* ( -- flag ) */
