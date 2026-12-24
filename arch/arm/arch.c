@@ -16,6 +16,7 @@
 #include "libc/string.h"
 #include "libopenbios/bindings.h"
 #include "libopenbios/console.h"
+#include "libopenbios/fdt.h"
 #include "libopenbios/heap.h"
 #include "libopenbios/initprogram.h"
 #include "libopenbios/openbios.h"
@@ -88,6 +89,7 @@ static void arch_init(void)
 	feval("['] (arch-power-off) to power-off");
 	feval("['] (arch-reset-all) to reset-all");
 	bind_func("platform-boot", arch_boot);
+	fdt_bind_forth();
 	board_init(&sys_info);
 	device_end();
 }
@@ -98,6 +100,8 @@ int openbios(void)
 	board_heap_init();
 
 	memset(&sys_info, 0, sizeof(sys_info));
+	if (!arm_boot_arg)
+		arm_boot_arg = board_find_dtb();
 	sys_info.boot_arg = arm_boot_arg;
 
 	collect_multiboot_info(&sys_info);

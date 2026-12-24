@@ -12,10 +12,12 @@
 #include "asm/io.h"
 #include "libopenbios/bindings.h"
 #include "libopenbios/console.h"
+#include "libopenbios/fdt.h"
 #include "libopenbios/heap.h"
 #include "libopenbios/sys_info.h"
 #include "arch.h"
 
+#define QEMU_VIRT_RAM_BASE     0x40000000UL
 #define QEMU_VIRT_PL011_BASE   0x09000000UL
 #define PL011_DR               0x00
 #define PL011_FR               0x18
@@ -55,6 +57,15 @@ void board_heap_init(void)
 	uintptr_t heap_start = ((uintptr_t)&_end + 0xfffUL) & ~0xfffUL;
 
 	heap_add_region((void *)heap_start, FIRMWARE_HEAP_SIZE);
+}
+
+/*
+ * QEMU passes the DTB address in a register only to Linux-style images. For
+ * an ELF like this one the registers are 0 and the DTB is at the start of RAM.
+ */
+unsigned long board_find_dtb(void)
+{
+	return fdt_valid((const void *)QEMU_VIRT_RAM_BASE) ? QEMU_VIRT_RAM_BASE : 0;
 }
 
 static void psci_call(unsigned long fn)

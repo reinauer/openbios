@@ -16,6 +16,7 @@ extern unsigned long arm_boot_arg;
 
 void board_early_console_init(void);
 void board_heap_init(void);
+unsigned long board_find_dtb(void);
 void board_init(struct sys_info *info);
 void board_power_off(void);
 void board_reset_all(void);

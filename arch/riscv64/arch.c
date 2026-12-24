@@ -17,6 +17,7 @@
 #include "libc/vsprintf.h"
 #include "libopenbios/bindings.h"
 #include "libopenbios/console.h"
+#include "libopenbios/fdt.h"
 #include "libopenbios/heap.h"
 #include "libopenbios/initprogram.h"
 #include "libopenbios/openbios.h"
@@ -209,6 +210,7 @@ static void arch_init(void)
 	feval("['] (arch-power-off) to power-off");
 	feval("['] (arch-reset-all) to reset-all");
 	bind_func("platform-boot", arch_boot);
+	fdt_bind_forth();
 	board_init(&sys_info);
 	riscv64_identify_cpu();
 	device_end();

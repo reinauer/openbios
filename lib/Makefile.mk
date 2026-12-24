@@ -14,6 +14,9 @@ lib-y := \
 
 lib-$(CONFIG_DRIVER_FW_CFG) += fw_cfg.o
 lib-$(CONFIG_OFMEM)         += ofmem_common.o
+ifneq ($(filter y,$(CONFIG_ARM) $(CONFIG_ARM64) $(CONFIG_RISCV64)),)
+lib-$(if $(CONFIG_HOST_UNIX),,y) += fdt.o
+endif
 ifeq ($(CONFIG_HOST_UNIX),)
 lib-y                       += elf_info.o heap.o runtime.o
 lib-$(CONFIG_COREBOOT)      += coreboot_info.o

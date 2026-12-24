@@ -7,7 +7,7 @@
 
 include config.fs
 
-\ Default program load address: 32 MiB into RAM, above the firmware and its heap
+\ Fallback load address; init-load-base computes it once the RAM size is known
 s" 82000000" s" load-base" hex-config
 
 :noname
@@ -35,11 +35,8 @@ s" 82000000" s" load-base" hex-config
 [THEN]
 
   \ Populate /memory:reg from FDT RAM size at 0x80000000
-  " (rvsp-ram-size)" $find if
-    execute
-  else
-    2drop h# 08000000 0
-  then
+  " (fdt-ram-size)" $find if execute else 2drop 0 0 then  ( ram-lo ram-hi )
+  2dup or 0= if 2drop h# 08000000 0 then
   swap >r >r                           ( R: ram-lo ram-hi )
   " /memory" find-device
   0 encode-int
