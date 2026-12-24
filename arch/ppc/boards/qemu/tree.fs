@@ -59,6 +59,9 @@ new-device
 	0 encode-int " #size-cells" property
 	external
 
+	: open true ;
+	: close ;
+
 	: encode-unit ( unit -- str len )
 		pocket tohexstr
 	;
