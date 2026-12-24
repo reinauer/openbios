@@ -4,7 +4,8 @@
 \ Binding Rev 2.1 across PPC (Grackle / UniNorth / U3 / Raven PReP), SPARC64
 \ (Sabre / Simba / EBus), and x86/amd64 (i440FX / i82378). Provides config
 \ space accessors (config-b@/w@/l@/b!/w!/l!), decode-unit / encode-unit,
-\ map-in / pci-map-in / map-out, dma-* relays, BAR probing and allocation,
+\ map-in / pci-map-in / map-out, dma-* relays, allocation of buses, BARs and
+\ bridge windows (or the use of those the firmware before us has assigned),
 \ PCI-to-PCI bridge recursion, interrupt-map wiring, multi-image 'PCIR'
 \ Option ROM FCode probing via byte-load, QEMU VGA NDRV loading, and
 \ built-in FCode module dispatch via $eval-fcode-module.
@@ -44,6 +45,10 @@ h# 1c constant pci-reg-io-base
 h# 1d constant pci-reg-io-limit
 h# 20 constant pci-reg-mem-base
 h# 22 constant pci-reg-mem-limit
+h# 24 constant pci-reg-pref-base
+h# 26 constant pci-reg-pref-limit
+h# 28 constant pci-reg-pref-base-hi
+h# 2c constant pci-reg-pref-limit-hi
 h# 2c constant pci-reg-subsys-vid
 h# 2e constant pci-reg-subsys-id
 h# 30 constant pci-reg-rom-addr
@@ -149,6 +154,8 @@ headerless
 " spacew!"            (find-xt) value spacew!-xt
 " spacel!"            (find-xt) value spacel!-xt
 " (ide-probe-bus)"    (find-xt) value ide-probe-bus-xt
+" keep-pci-allocation?" (find-xt) value keep-alloc-xt
+" (phys-bits)"        (find-xt) value phys-bits-xt
 
 : host-bigendian? ( -- flag )
   2 alloc-mem
@@ -161,6 +168,15 @@ host-bigendian? constant cpu-be?
 
 : u32-mask ( -- mask )
   h# ffff h# ffff wljoin
+;
+
+: u32 ( n -- u32 )  u32-mask and ;
+
+\ Address cells are 32 or 64 bits wide
+: cell64? ( -- flag )  1 cells 8 = ;
+: hi32 ( u -- hi32 )  cell64? if d# 32 rshift else drop 0 then ;
+: mk64 ( lo32 hi32 -- u64 )
+  cell64? if d# 32 lshift swap u32 or else drop then
 ;
 
 : le-rw@ ( addr -- u16 )
@@ -190,12 +206,14 @@ cfg-mode-pio  value pci-cfg-mode
 0             value pci-cfg-base
 0             value pci-cfg-len
 0             value pci-host-mem-off     \ host_pci_base
-0             value pci-mem-cursor       \ current mem BAR cursor
+0             value pci-mem-base         \ window for BARs
 0             value pci-mem-limit
 0             value pci-io-base          \ host I/O aperture base
-0             value pci-io-cursor        \ current I/O BAR cursor
+0             value pci-io-first         \ first port for BARs
 0             value pci-io-limit
 0             value pci-bus-cursor
+0             value pci-mem64-base       \ window above 4 GiB
+0             value pci-mem64-limit
 0             value pci-host-ph
 0             value pci-pic-ph
 
@@ -208,6 +226,13 @@ create pci-path-buf d# 160 allot
 create dev-regions  d# 7 cells allot
 create dev-assigned d# 7 cells allot
 create dev-sizes    d# 7 cells allot
+
+\ -------------------------------------------------------------------------
+\ Operating systems for these machines may expect the addresses that a
+\ simple count upwards in scan order has always given
+: pci-fixed-layout? ( -- flag )
+  pci-plat plat-x86 <> pci-plat plat-gpex <> and
+;
 
 \ -------------------------------------------------------------------------
 \ Package, property, and string helpers
@@ -619,7 +644,7 @@ h# fe800000 value pci-iova-cursor
       then
     endof
     \ MEMORY_SPACE_32 or MEMORY_SPACE_64
-    drop 2drop                         ( lo )
+    drop drop mk64                     ( phys )
     pci-host-mem-off +
     pv-sz map-host-region
     0                                  ( virt dummy-for-endcase )
@@ -996,19 +1021,34 @@ headerless
   r> h# ffffff and or
   r> h# ff and or                      ( phys.hi  R: lo )
   encode-int
-  0 encode-int encode+
+  r@ hi32 encode-int encode+
   r> encode-int encode+
 ;
 
+\ One cell, or two if the address is above 4 GiB
+: encode-address ( addr -- prop len )
+  pci-fixed-layout? 0= over hi32 0<> and if
+    dup hi32 encode-int rot encode-int encode+
+  else
+    encode-int
+  then
+;
+
+\ Map a BAR for a driver that expects a 32-bit address
+: map-bar32 ( phys.lo phys.mid phys.hi size -- virt | 0 )
+  pci-phys>virt
+  pci-fixed-layout? 0= over hi32 0<> and if drop 0 then
+;
+
 : encode-pci-size64 ( sz -- prop len )
-  0 encode-int
+  dup hi32 encode-int
   rot encode-int encode+
 ;
 
 : encode-host-cell ( u64-lo ncells -- prop len )
   case
     1 of encode-int endof
-    2 of 0 encode-int rot encode-int encode+ endof
+    2 of dup hi32 encode-int rot encode-int encode+ endof
     drop encode-int 0
   endcase
 ;
@@ -1040,109 +1080,775 @@ headerless
 ;
 
 \ -------------------------------------------------------------------------
-\ BAR probing & allocation
+\ PCI resources
 \ -------------------------------------------------------------------------
+\
+\ A resource is a BAR, an expansion ROM or a window of a bridge. pci-init
+\ needs four passes, because the window of a bridge depends on everything
+\ behind the bridge:
+\
+\   scan    number the buses, find the resources and their sizes
+\   place   find an address for every resource
+\   store   write the addresses into BARs and bridge windows
+\   nodes   create the device nodes and start the drivers
+\
+\ If keep-pci-allocation? is set, the firmware that started us has done this
+\ already. The scan reads its bus numbers and addresses, and nothing is
+\ placed or stored. A BAR without an address, or with decoding turned off,
+\ stays off: the firmware may have a reason for it.
 
-0 value bar-omask
-0 value bar-smask
-0 value bar-sz
-0 value bar-reloc
-0 value bar-min-align
-0 value bar-amask
+\ Types
+0 constant res-io
+1 constant res-mem                     \ 32-bit window of a bridge
+2 constant res-pref                    \ prefetchable memory
 
-0 value cob-off
-0 value cob-reg
-0 value cob-bdf
+\ Flags
+h# 01 constant res-64bit               \ can be above 4 GiB
+h# 02 constant res-window
+h# 04 constant res-rom
+h# 08 constant res-assigned            \ res>base is valid
+h# 10 constant res-placed              \ the place pass is done with it
+h# 20 constant res-stored
+h# 40 constant res-failed              \ no room
 
-: configure-one-bar ( cfg-bdf reg cfg-off -- )
-  to cob-off to cob-reg to cob-bdf
-  0 dev-assigned cob-reg cells + !
-  0 dev-sizes    cob-reg cells + !
-  0 dev-regions  cob-reg cells + !
+0 value res-table
+0 value res-count
+0 value res-max
 
-  bar-omask h# 0f and 4 = if
-    0 to bar-omask
-    exit
+: res>bus    ( res -- addr ) ;
+: res>bdf    ( res -- addr )  1 cells + ;
+: res>reg    ( res -- addr )  2 cells + ;
+: res>type   ( res -- addr )  3 cells + ;
+: res>flags  ( res -- addr )  4 cells + ;
+: res>size   ( res -- addr )  5 cells + ;
+: res>align  ( res -- addr )  6 cells + ;
+: res>base   ( res -- addr )  7 cells + ;
+: res>raw    ( res -- addr )  8 cells + ; \ BAR before we changed it
+: res>attr   ( res -- addr )  9 cells + ; \ type bits of the BAR
+: res>sec    ( res -- addr )  d# 10 cells + ; \ bus behind a window
+: /res       ( -- n )         d# 11 cells ;
+
+: res ( index -- res )  /res * res-table + ;
+
+: res-flag? ( res flag -- flag? )  swap res>flags @ and 0<> ;
+: res-set   ( res flag -- )        over res>flags @ or swap res>flags ! ;
+
+: new-res ( -- res )
+  res-count res-max = if
+    res-max d# 64 + /res * alloc-mem   ( new )
+    res-table over res-count /res * move
+    res-table ?dup if res-max /res * free-mem then
+    to res-table
+    res-max d# 64 + to res-max
   then
-
-  cob-bdf cob-off + cfg-l@ dev-regions cob-reg cells + !
-  u32-mask cob-bdf cob-off + cfg-l!
-  cob-bdf cob-off + cfg-l@ to bar-smask
-  bar-smask 0= bar-smask u32-mask = or if
-    0 to bar-omask
-    exit
-  then
-
-  bar-smask 1 and 0<> cob-reg 6 <> and if
-    1 to bar-amask
-    h# 80 to bar-min-align
-  else
-    cob-reg 6 = if
-      h# 7ff to bar-amask
-    else
-      h# 0f to bar-amask
-    then
-    h# 10000 to bar-min-align
-  then
-
-  cob-reg 6 = if
-    0 to bar-omask
-  else
-    bar-smask bar-amask and to bar-omask
-  then
-  bar-smask bar-amask invert and to bar-smask
-  bar-smask invert 1+ u32-mask and dup to bar-sz
-  dev-sizes cob-reg cells + !
-  bar-sz bar-min-align max to bar-sz
-
-  bar-amask 1 = if
-    pci-io-cursor bar-sz 1- + bar-sz 1- invert and to bar-reloc
-    bar-reloc bar-sz + to pci-io-cursor
-  else
-    pci-mem-cursor bar-sz 1- + bar-sz 1- invert and to bar-reloc
-    bar-reloc bar-sz + to pci-mem-cursor
-  then
-
-  bar-reloc bar-omask or
-  dup cob-bdf cob-off + cfg-l!
-  dev-assigned cob-reg cells + !
+  res-count res dup /res 0 fill
+  res-count 1+ to res-count
 ;
 
-0 value cb-idx
-0 value cb-nbars
-0 value cb-rom
-0 value cb-bdf
+: keep-allocation? ( -- flag )
+  keep-alloc-xt ?dup if execute else false then
+;
 
-: configure-all-bars ( cfg-bdf num-bars rom-off -- )
-  to cb-rom to cb-nbars to cb-bdf
-  0 to bar-omask
+: umax ( u1 u2 -- u )  2dup u< if swap then drop ;
+: align-to ( n align -- n' )  1- tuck + swap invert and ;
+
+\ -------------------------------------------------------------------------
+\ Pass 1: scan
+\ -------------------------------------------------------------------------
+
+\ Bits of a register that can change. Read-only registers have none.
+: moving-l ( cfg-addr -- bits )
+  dup cfg-l@ >r
+  u32-mask over cfg-l!  dup cfg-l@     ( cfg-addr ones )
+  0 2 pick cfg-l!       over cfg-l@    ( cfg-addr ones zeros )
+  xor r> rot cfg-l!
+;
+
+: moving-w ( cfg-addr -- bits )
+  dup cfg-w@ >r
+  h# ffff over cfg-w!   dup cfg-w@
+  0 2 pick cfg-w!       over cfg-w@
+  xor r> rot cfg-w!
+;
+
+: decode-on ( bits bdf -- )
+  pci-reg-command + dup cfg-w@ rot or swap cfg-w!
+;
+
+: decode-off ( bits bdf -- )
+  pci-reg-command + dup cfg-w@ rot invert and swap cfg-w!
+;
+
+0 value ps-bus
+0 value ps-bdf
+0 value ps-cmd
+0 value ps-raw
+0 value ps-moving
+0 value ps-attr
+0 value ps-res
+
+\ Does the firmware before us want this BAR or window to be used?
+: ps-in-use? ( type -- flag )
+  res-io = if pci-cmd-io else pci-cmd-mem then ps-cmd and 0<>
+;
+
+: ps-new-bar ( reg type flags -- )
+  new-res to ps-res
+  ps-res res>flags !
+  ps-res res>type !
+  ps-res res>reg !
+  ps-bus ps-res res>bus !
+  ps-bdf ps-res res>bdf !
+  ps-raw ps-res res>raw !
+  ps-attr ps-res res>attr !
+  ps-moving dup negate and
+  dup ps-res res>size ! ps-res res>align !
+  keep-allocation? if
+    ps-raw ps-moving and dup 0<> ps-res res>type @ ps-in-use? and if
+      ps-res res>base !
+      ps-res res-assigned res-set
+    else
+      drop
+    then
+  then
+;
+
+: scan-bar ( reg -- next-reg )
+  ps-bdf over + cfg-l@ to ps-raw
+  ps-bdf over + moving-l to ps-moving
+  ps-raw ps-moving invert and h# 0f and to ps-attr
+  ps-attr 1 and if
+    1 to ps-attr
+    ps-moving if dup res-io 0 ps-new-bar then
+    4 + exit
+  then
+  ps-attr 6 and 4 <> if
+    ps-moving if
+      dup ps-attr 8 and if res-pref else res-mem then 0 ps-new-bar
+    then
+    4 + exit
+  then
+  \ 64-bit BAR
+  ps-bdf over + 4 + cfg-l@
+  cell64? 0= over 0<> and if
+    drop ps-attr to ps-raw             \ we cannot reach this address
+  else
+    ps-raw swap mk64 to ps-raw
+  then
+  ps-bdf over + 4 + moving-l
+  cell64? 0= ps-moving 0= and over 0<> and if
+    \ 4 GiB or more, but only 32-bit addresses
+    drop
+    dup ps-attr 8 and if res-pref else res-mem then
+    res-64bit ps-new-bar               \ size 0: will not find a place
+  else
+    ps-moving swap mk64 to ps-moving
+    ps-moving if
+      dup ps-attr 8 and if res-pref else res-mem then res-64bit ps-new-bar
+    then
+  then
+  8 +
+;
+
+: scan-rom ( reg -- )
+  ps-bdf over + cfg-l@ to ps-raw
+  ps-bdf over + moving-l h# 7ff invert and to ps-moving
+  0 to ps-attr
+  ps-moving if
+    res-mem res-rom ps-new-bar
+  else
+    drop
+  then
+;
+
+: scan-bars ( num-bars rom-reg -- )
+  >r
+  ps-bdf pci-reg-command + cfg-w@ to ps-cmd
+  pci-cmd-io pci-cmd-mem or ps-bdf decode-off
+  4 * pci-reg-bar0 + pci-reg-bar0
+  begin 2dup > while scan-bar repeat 2drop
+  r> scan-rom
+  ps-cmd ps-bdf pci-reg-command + cfg-w!
+;
+
+\ Bridge windows. Base and limit include the upper halves.
+0 value pw-lo
+0 value pw-hi
+
+: window-get ( type -- )
+  case
+    res-io of
+      ps-bdf pci-reg-io-base + cfg-b@ h# f0 and 8 lshift
+      ps-bdf pci-reg-io-base-hi + cfg-w@ d# 16 lshift or to pw-lo
+      ps-bdf pci-reg-io-limit + cfg-b@ h# f0 and 8 lshift h# fff or
+      ps-bdf pci-reg-io-limit-hi + cfg-w@ d# 16 lshift or to pw-hi
+    endof
+    res-mem of
+      ps-bdf pci-reg-mem-base + cfg-w@ h# fff0 and d# 16 lshift to pw-lo
+      ps-bdf pci-reg-mem-limit + cfg-w@ h# fff0 and d# 16 lshift
+      h# fffff or to pw-hi
+    endof
+    res-pref of
+      ps-bdf pci-reg-pref-base + cfg-w@ h# fff0 and d# 16 lshift
+      ps-bdf pci-reg-pref-base-hi + cfg-l@ mk64 to pw-lo
+      ps-bdf pci-reg-pref-limit + cfg-w@ h# fff0 and d# 16 lshift
+      h# fffff or ps-bdf pci-reg-pref-limit-hi + cfg-l@ mk64 to pw-hi
+    endof
+  endcase
+;
+
+: window-put ( bdf type lo hi -- )
+  to pw-hi to pw-lo
+  swap to ps-bdf
+  case
+    res-io of
+      pw-lo 8 rshift h# f0 and ps-bdf pci-reg-io-base + cfg-b!
+      pw-lo d# 16 rshift h# ffff and ps-bdf pci-reg-io-base-hi + cfg-w!
+      pw-hi 8 rshift h# f0 and ps-bdf pci-reg-io-limit + cfg-b!
+      pw-hi d# 16 rshift h# ffff and ps-bdf pci-reg-io-limit-hi + cfg-w!
+    endof
+    res-mem of
+      pw-lo d# 16 rshift h# fff0 and ps-bdf pci-reg-mem-base + cfg-w!
+      pw-hi d# 16 rshift h# fff0 and ps-bdf pci-reg-mem-limit + cfg-w!
+    endof
+    res-pref of
+      pw-lo d# 16 rshift h# fff0 and ps-bdf pci-reg-pref-base + cfg-w!
+      pw-lo hi32 ps-bdf pci-reg-pref-base-hi + cfg-l!
+      pw-hi d# 16 rshift h# fff0 and ps-bdf pci-reg-pref-limit + cfg-w!
+      pw-hi hi32 ps-bdf pci-reg-pref-limit-hi + cfg-l!
+    endof
+  endcase
+;
+
+: scan-window ( reg type granularity secondary -- )
+  new-res to ps-res
+  ps-res res>sec !
+  ps-res res>align !
+  dup ps-res res>type !
+  swap ps-res res>reg !                ( type )
+  ps-bus ps-res res>bus !
+  ps-bdf ps-res res>bdf !
+  ps-res res-window res-set
+  dup res-pref = cell64? and if
+    ps-bdf pci-reg-pref-base + cfg-w@ h# 0f and 1 = if
+      ps-res res-64bit res-set
+    then
+  then
+  keep-allocation? if
+    dup window-get
+    ps-in-use? pw-lo 0<> and pw-lo pw-hi u<= and if
+      pw-lo ps-res res>base !
+      pw-hi pw-lo - 1+ ps-res res>size !
+      ps-res res-assigned res-set
+    then
+  else
+    drop
+  then
+;
+
+: scan-windows ( secondary -- )
+  ps-bdf pci-reg-io-base + moving-w if
+    pci-reg-io-base res-io h# 1000 3 pick scan-window
+  then
+  pci-reg-mem-base res-mem h# 100000 3 pick scan-window
+  \ With a fixed layout, all memory goes to the other window
+  pci-fixed-layout? 0= if
+    ps-bdf pci-reg-pref-base + moving-w if
+      pci-reg-pref-base res-pref h# 100000 3 pick scan-window
+    then
+  then
+  drop
+;
+
+defer scan-bus-vec
+
+: scan-bridge ( -- )
+  ps-bdf >r ps-bus >r
+  keep-allocation? if
+    ps-bdf pci-reg-secondary-bus + cfg-b@
+    dup ps-bus > if
+      ps-bdf pci-reg-subordinate-bus + cfg-b@ pci-bus-cursor max
+      to pci-bus-cursor
+      dup scan-windows
+      dup scan-bus-vec
+    then
+    drop
+  else
+    pci-bus-cursor 1+ dup to pci-bus-cursor
+    ps-bus ps-bdf pci-reg-primary-bus + cfg-b!
+    dup    ps-bdf pci-reg-secondary-bus + cfg-b!
+    h# ff  ps-bdf pci-reg-subordinate-bus + cfg-b!
+    dup scan-windows
+    scan-bus-vec
+  then
+  r> to ps-bus r> to ps-bdf
+  keep-allocation? 0= if
+    pci-bus-cursor ps-bdf pci-reg-subordinate-bus + cfg-b!
+  then
+;
+
+: make-bdf ( bus dev fn -- cfg-bdf )
+  8 lshift swap d# 11 lshift or swap d# 16 lshift or
+;
+
+: scan-function ( bus dev fn -- multi? )
+  2 pick to ps-bus
+  make-bdf to ps-bdf
+  ps-bdf pci-reg-vendor-id + cfg-w@
+  dup h# ffff = swap 0= or if false exit then
+  ps-bdf pci-reg-header-type + cfg-b@          ( header-type )
+  dup h# 7f and 1 = if
+    2 pci-reg-bridge-rom scan-bars
+    ps-bdf pci-reg-class-device + cfg-w@
+    pci-cls-bridge 8 lshift pci-sub-pci or = if scan-bridge then
+  else
+    6 pci-reg-rom-addr scan-bars
+  then
+  h# 80 and 0<>
+;
+
+: scan-slot ( bus dev -- )
+  2dup 0 scan-function if
+    8 1 do 2dup i scan-function drop loop
+  then
+  2drop
+;
+
+: scan-bus ( bus -- )
+  d# 32 0 do dup i scan-slot loop drop
+;
+' scan-bus to scan-bus-vec
+
+: scan-sabre-bus ( -- )
+  \ The host bridge, then pciA (1.1) and pciB (1.0)
+  0 0 0 scan-function drop
+  0 1 1 scan-function drop
+  0 1 0 scan-function drop
+  d# 32 2 do 0 i 0 scan-function drop loop
+;
+
+\ -------------------------------------------------------------------------
+\ Free address ranges
+\ -------------------------------------------------------------------------
+
+\ A list has a count and pairs of first and last address. A pair with
+\ first > last is empty.
+d# 48 constant max-ranges
+: /ranges ( -- n )  max-ranges 2* 1+ cells ;
+create io-ranges    max-ranges 2* 1+ cells allot
+create mem-ranges   max-ranges 2* 1+ cells allot
+create mem64-ranges max-ranges 2* 1+ cells allot
+io-ranges    /ranges 0 fill
+mem-ranges   /ranges 0 fill
+mem64-ranges /ranges 0 fill
+
+: range ( index list -- addr )  cell+ swap 2* cells + ;
+: range@ ( index list -- first last )  range dup @ swap cell+ @ ;
+: range! ( first last index list -- )  range tuck cell+ ! ! ;
+
+: add-range ( first last list -- )
+  2 pick 2 pick u> if 3drop exit then
+  dup @ max-ranges = if 3drop exit then
+  dup @ over >r swap range! 1 r> +!
+;
+
+0 value rr-first
+0 value rr-last
+0 value rr-list
+
+: remove-range ( first last list -- )
+  to rr-list to rr-last to rr-first
+  rr-list @ 0 ?do
+    i rr-list range@                   ( first last )
+    2dup u> 0=
+    2 pick rr-last u> 0= and
+    over rr-first u< 0= and if
+      \ They overlap. Keep what is in front and what is behind.
+      over rr-first u< if
+        over rr-first 1- i rr-list range!
+        rr-last over u< if rr-last 1+ over rr-list add-range then
+      else
+        rr-last over u< if
+          rr-last 1+ over i rr-list range!
+        else
+          1 0 i rr-list range!
+        then
+      then
+    then
+    2drop
+  loop
+;
+
+0 value fr-size
+0 value fr-align
+0 value fr-best
+0 value fr-from
+0 value fr-found?
+
+\ Take the lowest free address
+: take-range ( size align list -- base true | false )
+  to rr-list to fr-align to fr-size
+  false to fr-found?
+  rr-list @ 0 ?do
+    i rr-list range@ 2dup u> if
+      2drop
+    else
+      over fr-align align-to           ( first last base )
+      \ Watch for addresses that wrap around
+      dup 3 pick u< 0=                 ( first last base ok? )
+      over fr-size 1- + 2 pick u< 0= and
+      over fr-size 1- + 3 pick u> 0= and
+      fr-found? if over fr-best u< and then if
+        to fr-best over to fr-from true to fr-found?
+      else
+        drop
+      then
+      2drop
+    then
+  loop
+  fr-found? if
+    \ A fixed layout does not go back to fill gaps
+    pci-fixed-layout? if fr-from else fr-best then
+    fr-best fr-size 1- + rr-list remove-range
+    fr-best true
+  else
+    false
+  then
+;
+
+\ -------------------------------------------------------------------------
+\ Pass 2: place
+\ -------------------------------------------------------------------------
+
+\ Give each BAR a page of its own, for all page sizes up to 64 KiB
+: res-place-size ( res -- size )
+  dup res>size @ swap
+  dup res-window res-flag? if drop exit then
+  res>type @ res-io = if h# 80 else h# 10000 then umax
+;
+: res-place-align ( res -- align )
+  dup res>align @
+  swap dup res-window res-flag? if drop else res-place-size umax then
+;
+
+0 value pf-bus
+0 value pf-64?
+0 value pf-found?
+
+: find-pref-window ( bus -- )
+  to pf-bus
+  false to pf-found?
+  res-count 0 ?do
+    i res dup res-window res-flag?
+    over res>type @ res-pref = and
+    over res>sec @ pf-bus = and if
+      res-64bit res-flag? to pf-64?
+      true to pf-found? leave
+    else
+      drop
+    then
+  loop
+;
+
+\ The window that a resource needs. Only 64-bit BARs go to a 64-bit
+\ prefetchable window, because it can be above 4 GiB. Without a matching
+\ window, prefetchable memory can be behind the other one.
+: res-window-type ( res -- type )
+  dup res>type @ dup res-pref <> if nip exit then
+  drop dup res>bus @ find-pref-window
+  pf-found? if
+    pf-64? 0= swap res-64bit res-flag? or if res-pref else res-mem then
+  else
+    drop res-mem
+  then
+;
+
+\ Place what needs the low addresses first, then what is hardest to place
+: res-better? ( res1 res2 -- flag )
+  over res-64bit res-flag? over res-64bit res-flag? <> if
+    nip res-64bit res-flag? exit
+  then
+  2dup res-place-align swap res-place-align swap 2dup <> if
+    2swap 2drop u> exit
+  then
+  2drop
+  res-place-size swap res-place-size u<
+;
+
+0 value nx-bus
+0 value nx-type
+0 value nx-best
+
+: next-res ( bus type -- res | 0 )
+  to nx-type to nx-bus
+  0 to nx-best
+  res-count 0 ?do
+    i res
+    dup res>bus @ nx-bus =
+    over res-placed res-flag? 0= and if
+      dup res-window-type nx-type = if
+        nx-best 0= if
+          dup to nx-best
+          pci-fixed-layout? if drop leave then
+        else
+          dup nx-best res-better? if dup to nx-best then
+        then
+      then
+    then
+    drop
+  loop
+  nx-best
+;
+
+: res-fail ( res -- )
+  dup res-failed res-placed or res-set
+  dup res-rom res-flag? if drop exit then
+  cr ." PCI: no room for " dup res-window res-flag? if ." window " else ." BAR " then
+  dup res>reg @ u. ." of "
+  res>bdf @ dup d# 16 rshift h# ff and u.
+  dup d# 11 rshift h# 1f and u. 8 rshift 7 and u. cr
+;
+
+\ A window with nothing behind it needs no place. A BAR of size 0 is too
+\ large for our cells.
+: res-empty? ( res -- flag )
+  dup res>size @ if drop false exit then
+  dup res-window res-flag? if res-placed res-set else res-fail then
+  true
+;
+
+defer size-window-vec
+
+\ Place everything behind a bridge at offsets from the start of the window
+: size-window ( window -- )
+  res-count 0 ?do
+    i res
+    dup res-window res-flag?
+    over res>bus @ 3 pick res>sec @ = and if
+      dup res-window-type 2 pick res>type @ = if
+        dup size-window-vec
+      then
+    then
+    drop
+  loop
+  0                                    ( window offset )
+  begin
+    over res>sec @ 2 pick res>type @ next-res ?dup
+  while                                ( window offset res )
+    dup res-empty? if
+      drop
+    else
+      2dup res-place-align align-to    ( window offset res base )
+      over res-place-size over +       ( window offset res base end )
+      dup 4 pick u<
+      5 pick res-64bit res-flag? 0= 2 pick h# 80000000 u32 u> and or if
+        2drop res-fail
+      else
+        >r over res>base !
+        dup res-placed res-set
+        nip res-place-align over res>align @ umax over res>align !
+        r>
+      then
+    then
+  repeat                               ( window offset )
+  over res>type @ res-io = if h# 1000 else h# 100000 then align-to
+  swap res>size !
+;
+' size-window to size-window-vec
+
+: res-put ( base res -- )
+  tuck res>base ! res-assigned res-placed or res-set
+;
+
+: place-root ( type -- )
+  begin 0 over next-res ?dup while     ( type res )
+    dup res-empty? if
+      drop
+    else
+      dup res-place-size over res-place-align
+      3 pick res-io = if io-ranges else mem-ranges then take-range if
+        over res-put drop
+      else
+        dup res-64bit res-flag? if
+          dup res-place-size over res-place-align mem64-ranges take-range if
+            over res-put drop
+          else
+            res-fail
+          then
+        else
+          res-fail
+        then
+      then
+    then
+  repeat
+  drop
+;
+
+\ Offsets become addresses. A window is always in front of the resources
+\ behind it in the table.
+: place-behind ( window -- )
+  res-count 0 ?do
+    i res
+    dup res>bus @ 2 pick res>sec @ =
+    over res-failed res-flag? 0= and
+    over res-placed res-flag? and
+    over res-assigned res-flag? 0= and if
+      dup res-window res-flag? over res>size @ 0= and 0= if
+        dup res-window-type 2 pick res>type @ = if
+          over res-assigned res-flag? if
+            over res>base @ over res>base @ + over res-put
+          else
+            dup res-failed res-set
+          then
+        then
+      then
+    then
+    drop
+  loop
+  drop
+;
+
+\ The sun4u host bridge has fixed addresses for each of the Simba buses
+: place-simba-a ( -- )
+  res-count 0 ?do
+    i res
+    dup res-window res-flag? over res>bdf @ h# 0900 = and if
+      dup res>size @ if
+        dup res>type @ res-io = if 0 else h# 20000000 then over res-put
+      else
+        dup res-placed res-set
+      then
+    then
+    drop
+  loop
+;
+
+: place-resources ( -- )
+  res-count 0 ?do
+    i res dup res-window res-flag? over res>bus @ 0= and
+    over res-placed res-flag? 0= and if
+      size-window
+    else
+      drop
+    then
+  loop
+  pci-plat plat-sabre = if place-simba-a then
+  res-io place-root
+  res-mem place-root
+  res-count 0 ?do
+    i res dup res-window res-flag? over res-stored res-flag? 0= and if
+      place-behind
+    else
+      drop
+    then
+  loop
+;
+
+\ -------------------------------------------------------------------------
+\ Pass 3: store
+\ -------------------------------------------------------------------------
+
+: store-bar ( res -- )
+  dup res-assigned res-flag? if
+    dup res>base @ over res>attr @ or
+  else
+    0
+  then                                 ( res value )
+  over dup res>bdf @ swap res>reg @ + >r
+  dup u32 r@ cfg-l!
+  swap res>attr @ 7 and 4 = if hi32 r@ 4 + cfg-l! else drop then
+  r> drop
+;
+
+: store-window ( res -- )
+  dup res>bdf @ over res>type @ rot
+  dup res-assigned res-flag? if
+    dup res>base @ swap res>size @ over + 1-
+  else
+    drop h# fffff000 u32 0             \ closed: the base is above the limit
+  then
+  window-put
+;
+
+: store-resources ( -- )
+  res-count 0 ?do
+    i res dup res-stored res-flag? 0= if
+      pci-cmd-io pci-cmd-mem or over res>bdf @ decode-off
+    then
+    drop
+  loop
+  res-count 0 ?do
+    i res dup res-stored res-flag? 0= if
+      dup res-window res-flag? if dup store-window else dup store-bar then
+    then
+    drop
+  loop
+  res-count 0 ?do
+    i res dup res-stored res-flag? 0= if
+      dup res-assigned res-flag? if
+        dup res>type @ res-io = if pci-cmd-io else pci-cmd-mem then
+        over res>bdf @ decode-on
+      then
+      dup res-stored res-set
+    then
+    drop
+  loop
+  \ A BAR without an address must not decode address 0
+  res-count 0 ?do
+    i res dup res-failed res-flag?
+    over res-window res-rom or res-flag? 0= and if
+      dup res>type @ res-io = if pci-cmd-io else pci-cmd-mem then
+      over res>bdf @ decode-off
+    then
+    drop
+  loop
+;
+
+: allocate-resources ( -- )
+  keep-allocation? 0= if place-resources store-resources then
+;
+
+\ -------------------------------------------------------------------------
+\ Resources of the device that gets its node
+\ -------------------------------------------------------------------------
+
+0 value dev-off?                       \ it has BARs, but cannot use them
+0 value gb-bdf
+0 value gb-used
+
+: get-bars ( cfg-bdf -- )
+  to gb-bdf
   dev-assigned d# 7 cells 0 fill
   dev-sizes    d# 7 cells 0 fill
   dev-regions  d# 7 cells 0 fill
-
-  0 to cb-idx
-  begin cb-idx cb-nbars < while
-    cb-bdf cb-idx dup 4 * pci-reg-bar0 + configure-one-bar
-    dev-assigned cb-idx cells + @ decode-bar-raw drop nip
-    pci-space-mem64 = if
-      cb-idx 1+ cb-nbars < if
-        0 cb-bdf cb-idx 1+ 4 * pci-reg-bar0 + cfg-l!
+  false to dev-off?
+  false to gb-used
+  res-count 0 ?do
+    i res dup res>bdf @ gb-bdf = over res-window res-flag? 0= and if
+      dup res-rom res-flag? if
+        6
+      else
+        dup res>reg @ pci-reg-bar0 - 2 rshift
+        over res-assigned res-flag? if true to gb-used then
+        over res-failed res-flag? if true to dev-off? then
+      then cells                       ( res offset )
+      over res>raw @   over dev-regions + !
+      over res>size @  over dev-sizes + !
+      over res-assigned res-flag? if
+        over res>base @ 2 pick res>attr @ or over dev-assigned + !
       then
-      0 to bar-omask
-      cb-idx 2 + to cb-idx
-    else
-      cb-idx 1+ to cb-idx
+      drop
     then
-  repeat
+    drop
+  loop
+  \ All its BARs may be off on purpose
+  dev-sizes @ dev-sizes cell+ @ or dev-sizes 2 cells + @ or
+  dev-sizes 3 cells + @ or dev-sizes 4 cells + @ or dev-sizes 5 cells + @ or
+  0<> gb-used 0= and if true to dev-off? then
+;
 
-  cb-rom if
-    0 to bar-omask
-    cb-bdf 6 cb-rom configure-one-bar
-  then
-
-  cb-bdf pci-reg-command + cfg-w@
-  pci-cmd-io or pci-cmd-mem or
-  cb-bdf pci-reg-command + cfg-w!
+: assigned-size ( bar# -- size | 0 )
+  dup cells dev-assigned + @ if cells dev-sizes + @ else drop 0 then
 ;
 
 \ -------------------------------------------------------------------------
@@ -1581,7 +2287,7 @@ create pci-compat-buf d# 64 allot
   to sr-nbars to sr-bdf
   0 to prop-acc-len
   sr-nbars 0 ?do
-    dev-sizes i cells + @ ?dup if
+    i assigned-size ?dup if
       dev-assigned i cells + @ decode-bar-raw       ( sz flags space mask )
       to bm-mask sr-bdf i 4 * pci-reg-bar0 +
       dev-assigned i cells + @ bm-mask invert and
@@ -1600,7 +2306,7 @@ create pci-compat-buf d# 64 allot
   to sr-nbars to sr-bdf
   0 to prop-acc-len
   sr-nbars 0 ?do
-    dev-sizes i cells + @ ?dup if
+    i assigned-size ?dup if
       dev-assigned i cells + @ decode-bar-raw       ( sz flags space mask )
       to bm-mask sr-bdf i 4 * pci-reg-bar0 +
       dev-assigned i cells + @ bm-mask invert and
@@ -1623,7 +2329,7 @@ create pci-compat-buf d# 64 allot
   to sr-nbars to sr-bdf
   0 to prop-acc-len
   sr-nbars 0 ?do
-    dev-sizes i cells + @ ?dup if
+    i assigned-size ?dup if
       dev-assigned i cells + @ decode-bar-raw       ( sz flags space mask )
       to bm-mask i 4 * pci-reg-bar0 +               ( sz flags space bar-off )
       dup encode-int 0 encode-int encode+           ( sz flags space bar-off c-a c-l )
@@ -1645,7 +2351,7 @@ create pci-compat-buf d# 64 allot
   pci-plat plat-heathrow <> if drop exit then
   0 to prop-acc-len
   0 ?do
-    dev-sizes i cells + @ 0<> if
+    i assigned-size if
       dev-assigned i cells + @ decode-bar-raw       ( flags space mask )
       rot drop
       dev-assigned i cells + @ swap invert and
@@ -1702,7 +2408,7 @@ create pci-compat-buf d# 64 allot
 
 : probe-pci-option-rom ( cfg-bdf rom-off -- claimed? )
   false to rom-claimed?
-  dev-sizes d# 6 cells + @ dup 0= if
+  6 assigned-size dup 0= if
     drop 2drop false exit
   then
   to rom-sz
@@ -1822,16 +2528,16 @@ create pci-compat-buf d# 64 allot
           pci-phys>virt vt-off + to vt-virt
           vt-cfg-type case
             1 of
-              vt-virt encode-int " common-cfg" property
+              vt-virt encode-address " common-cfg" property
               vt-found 1 or to vt-found
             endof
             2 of
-              vt-virt encode-int " notify-base" property
+              vt-virt encode-address " notify-base" property
               dup vt-cap-idx + d# 16 + cfg-l@ encode-int " notify-mult" property
               vt-found 2 or to vt-found
             endof
             4 of
-              vt-virt encode-int " device-cfg" property
+              vt-virt encode-address " device-cfg" property
               vt-found 4 or to vt-found
             endof
           endcase
@@ -1854,7 +2560,7 @@ create pci-compat-buf d# 64 allot
   dup pci-reg-command + cfg-w@ pci-cmd-mem or pci-cmd-bus-master or
   swap pci-reg-command + cfg-w!
   h# 24 pci-bar>pci-addr if
-    pci-phys>virt ?dup if
+    map-bar32 ?dup if
       encode-int " address" property
       " ahci" run-fcode-module drop
     then
@@ -1871,10 +2577,10 @@ create pci-compat-buf d# 64 allot
   0 to lsi-mmio
   0 to lsi-ram
   h# 14 pci-bar>pci-addr if
-    drop h# 400 pci-phys>virt to lsi-mmio
+    drop h# 400 map-bar32 to lsi-mmio
   then
   h# 18 pci-bar>pci-addr if
-    drop h# 400 pci-phys>virt to lsi-ram
+    drop h# 400 map-bar32 to lsi-ram
   then
   lsi-mmio if
     lsi-mmio encode-int " address" property
@@ -1933,7 +2639,7 @@ create gem-mac 6 allot
 
 : configure-sungem ( -- )
   h# 10 pci-bar>pci-addr if
-    drop h# 8000 pci-phys>virt ?dup if
+    drop h# 8000 map-bar32 ?dup if
       dup h# 6080 + le-rl@
       dup h# ff and       gem-mac 5 + c!
       8 rshift h# ff and  gem-mac 4 + c!
@@ -1978,7 +2684,7 @@ create gem-mac 6 allot
 
   0 to ebus-io-phys
   6 0 do
-    dev-sizes i cells + @ 0<> if
+    i assigned-size if
       dev-assigned i cells + @ decode-bar-raw
       rot drop swap pci-space-io = if
         dev-assigned i cells + @ swap invert and
@@ -2145,7 +2851,7 @@ create gem-mac 6 allot
   cur-cls pci-cls-display = cur-sub 0 = and cur-if 0 = and if
     maybe-attach-vga-ndrv
     0= if
-      dev-assigned @ 0<> if
+      dev-assigned @ dup 0<> swap hi32 0= and if
         " QEMU,VGA" run-fcode-module drop
       then
     then
@@ -2184,7 +2890,7 @@ create gem-mac 6 allot
         dp-bdf pci-reg-command + cfg-w@ pci-cmd-io or pci-cmd-bus-master or
         dp-bdf pci-reg-command + cfg-w!
         pci-reg-bar0 h# 10 + pci-bar>pci-addr if
-          pci-phys>virt ?dup if
+          map-bar32 ?dup if
             dup h# 10000 u>= if
               encode-int " address" property
             else
@@ -2198,7 +2904,7 @@ create gem-mac 6 allot
         dp-bdf pci-reg-command + cfg-w@ pci-cmd-mem or pci-cmd-bus-master or
         dp-bdf pci-reg-command + cfg-w!
         pci-reg-bar0 pci-bar>pci-addr if
-          pci-phys>virt ?dup if
+          map-bar32 ?dup if
             encode-int " address" property
           then
         then
@@ -2208,7 +2914,7 @@ create gem-mac 6 allot
         dp-bdf pci-reg-command + cfg-w@ pci-cmd-mem or pci-cmd-bus-master or
         dp-bdf pci-reg-command + cfg-w!
         pci-reg-bar0 pci-bar>pci-addr if
-          pci-phys>virt ?dup if
+          map-bar32 ?dup if
             encode-int " address" property
           then
         then
@@ -2338,85 +3044,47 @@ defer scan-pci-bus-vec
 ;
 
 0 value br-bdf
-0 value br-pri
 0 value br-sec
-0 value br-sub
-0 value br-old-mem
-0 value br-old-io
 
-: configure-pci-bridge ( cfg-bdf pri-bus -- )
+\ Forward only what the windows of the bridge let through
+: build-bridge-ranges ( cfg-bdf -- )
+  to br-bdf
+  " ranges" has-prop? if exit then
+  0 to prop-acc-len
+  res-count 0 ?do
+    i res dup res>bdf @ br-bdf = over res-window res-flag? and
+    over res-assigned res-flag? and if
+      dup res>type @ case
+        res-io of 0 pci-space-io endof
+        res-pref of pci-flag-pref over res>base @ hi32 if pci-space-mem64 else pci-space-mem32 then endof
+        0 pci-space-mem32 rot
+      endcase                          ( res flags space )
+      2dup 0 0 6 pick res>base @ encode-pci-phys 2swap
+      0 0 6 pick res>base @ encode-pci-phys encode+
+      2 pick res>size @ encode-pci-size64 encode+
+      append-prop
+    then
+    drop
+  loop
+  prop-acc-len if prop-acc-addr prop-acc-len " ranges" property then
+;
+
+\ Create the nodes behind a bridge
+: configure-pci-bridge ( cfg-bdf -- )
   \ Save bridge state on return stack to support nested PCI-to-PCI bridges
-  br-bdf >r br-pri >r br-sec >r br-sub >r br-old-mem >r br-old-io >r
-
-  to br-pri to br-bdf
-  pci-bus-cursor to br-sec
-
-  br-pri br-bdf pci-reg-primary-bus + cfg-b!
-  br-sec br-bdf pci-reg-secondary-bus + cfg-b!
-  h# ff  br-bdf pci-reg-subordinate-bus + cfg-b!
-  br-sec encode-int " bus-range" property
-
-  br-pri 0> pci-io-cursor h# 1000 < and if
-    0 to pci-io-cursor
+  br-bdf >r br-sec >r
+  dup pci-reg-secondary-bus + cfg-b@ to br-sec
+  br-sec over d# 16 rshift h# ff and > if
+    dup pci-reg-command + dup cfg-w@ pci-cmd-bus-master or swap cfg-w!
+    br-sec encode-int
+    2 pick pci-reg-subordinate-bus + cfg-b@ encode-int encode+
+    " bus-range" property
+    build-bridge-ranges
+    br-sec scan-pci-bus-vec
+  else
+    drop
   then
-
-  \ Align mem up to 1 MiB, io up to 4 KiB
-  pci-mem-cursor h# fffff + h# fffff invert and dup to pci-mem-cursor to br-old-mem
-  pci-io-cursor  h# fff +   h# fff   invert and dup to pci-io-cursor  to br-old-io
-
-  pci-mem-cursor d# 16 rshift h# 0f invert and br-bdf pci-reg-mem-base + cfg-w!
-  h# fff0 br-bdf pci-reg-mem-limit + cfg-w!
-  pci-io-cursor  d# 16 rshift br-bdf pci-reg-io-base-hi + cfg-w!
-  pci-io-cursor  8 rshift h# 0f invert and br-bdf pci-reg-io-base + cfg-b!
-
-  pci-io-cursor h# ffff + dup
-  d# 16 rshift br-bdf pci-reg-io-limit-hi + cfg-w!
-  8 rshift h# 0f invert and br-bdf pci-reg-io-limit + cfg-b!
-
-  br-bdf pci-reg-command + cfg-w@
-  pci-cmd-io or pci-cmd-mem or pci-cmd-bus-master or
-  br-bdf pci-reg-command + cfg-w!
-
-  \ Scan secondary bus behind this bridge
-  br-sec scan-pci-bus-vec
-
-  pci-bus-cursor to br-sub
-  br-sub br-bdf pci-reg-subordinate-bus + cfg-b!
-
-  pci-mem-cursor h# fffff + h# fffff invert and to pci-mem-cursor
-  pci-io-cursor  h# fff +   h# fff   invert and to pci-io-cursor
-
-  pci-mem-cursor 1- d# 16 rshift h# 0f invert and br-bdf pci-reg-mem-limit + cfg-w!
-  pci-io-cursor  1- d# 16 rshift br-bdf pci-reg-io-limit-hi + cfg-w!
-  pci-io-cursor  1- 8 rshift h# 0f invert and br-bdf pci-reg-io-limit + cfg-b!
-
-  br-bdf pci-reg-command + cfg-w@
-  pci-mem-cursor br-old-mem = if pci-cmd-mem invert and then
-  pci-io-cursor  br-old-io  = if pci-cmd-io  invert and then
-  br-bdf pci-reg-command + cfg-w!
-
-  br-sec encode-int br-sub encode-int encode+ " bus-range" property
-
-  " ranges" has-prop? 0= if
-    0 to prop-acc-len
-    pci-io-cursor br-old-io > if
-      0 pci-space-io 0 0 br-old-io encode-pci-phys
-      0 pci-space-io 0 0 br-old-io encode-pci-phys encode+
-      pci-io-cursor br-old-io - encode-pci-size64 encode+
-      append-prop
-    then
-    pci-mem-cursor br-old-mem > if
-      0 pci-space-mem32 0 0 br-old-mem encode-pci-phys
-      0 pci-space-mem32 0 0 br-old-mem encode-pci-phys encode+
-      pci-mem-cursor br-old-mem - encode-pci-size64 encode+
-      append-prop
-    then
-    prop-acc-len 0<> if
-      prop-acc-addr prop-acc-len " ranges" property
-    then
-  then
-
-  r> to br-old-io r> to br-old-mem r> to br-sub r> to br-sec r> to br-pri r> to br-bdf
+  r> to br-sec r> to br-bdf
 ;
 
 : configure-pci-irq ( cfg-bdf -- )
@@ -2424,7 +3092,11 @@ defer scan-pci-bus-vec
   cur-irq-pin if
     dup d# 11 rshift h# 1f and cur-irq-pin + 1- 3 and
     cells pci-irq-map + @ to cur-irq-line
-    cur-irq-line over pci-reg-intr-line + cfg-b!
+    keep-allocation? if
+      dup pci-reg-intr-line + cfg-b@ to cur-irq-line
+    else
+      cur-irq-line over pci-reg-intr-line + cfg-b!
+    then
   else
     -1 to cur-irq-line
   then
@@ -2543,7 +3215,10 @@ defer scan-pci-bus-vec
       then
 
       sc-bdf configure-pci-irq
-      sc-bdf sc-nbars sc-rom configure-all-bars
+      sc-bdf get-bars
+      sc-htype h# 7f and 1 <> dev-off? 0= and keep-allocation? 0= and if
+        pci-cmd-io pci-cmd-mem or sc-bdf decode-on
+      then
 
       apply-compact-device-props
       set-default-pci-identity
@@ -2567,19 +3242,19 @@ defer scan-pci-bus-vec
 
       \ Populate video dimensions before VGA Option ROM or built-in FCode runs
       sc-host? 0= cur-cls pci-cls-display = and cur-sub 0 = and cur-if 0 = and
-      dev-assigned @ 0<> and if
+      dev-assigned @ dup 0<> swap hi32 0= and and if
         setup-video-xt ?dup if execute then
       then
 
       \ Probe multi-image 'PCIR' Option ROM FCode before built-in fallback
       sc-host? 0= if
-        sc-bdf sc-rom probe-pci-option-rom to sc-rom-ok
+        dev-off? if false else sc-bdf sc-rom probe-pci-option-rom then to sc-rom-ok
       else
         false to sc-rom-ok
       then
 
       \ Dispatch built-in chip/device FCode module
-      sc-host? 0= if
+      sc-host? 0= dev-off? 0= and if
         sc-bdf sc-rom-ok dispatch-pci-driver
       then
 
@@ -2595,8 +3270,7 @@ defer scan-pci-bus-vec
 
       \ Recurse into secondary PCI buses behind PCI-to-PCI bridges
       cur-cls pci-cls-bridge = cur-sub pci-sub-pci = and if
-        pci-bus-cursor 1+ to pci-bus-cursor
-        sc-bdf cd-bus configure-pci-bridge
+        sc-bdf configure-pci-bridge
         \ Build Simba pciB interrupt-map after secondary bus devices are probed
         cur-vid h# 108e = cur-did h# 5000 = and sc-fn 0= and if
           cur-phandle build-simba-b-interrupt-map
@@ -2641,11 +3315,7 @@ defer scan-pci-bus-vec
   drop
   \ Host bridge (0:0.0), then pciA (0:1.1), then pciB (0:1.0)
   0 0 0 configure-pci-device drop
-  0           to pci-io-cursor
-  h# 20000000 to pci-mem-cursor
   0 1 1 configure-pci-device drop
-  h# 00800000 to pci-io-cursor
-  h# 60000000 to pci-mem-cursor
   0 1 0 configure-pci-device drop
   d# 32 2 do
     0 i 0 configure-pci-device drop
@@ -2681,6 +3351,7 @@ defer scan-pci-bus-vec
 : probe-pci-slot ( dev -- )
   dup h# 1f u> if drop exit then
   dup pci-slot-present? if drop exit then
+  0 over scan-slot allocate-resources
   false 0
   begin
     0 3 pick 2 pick configure-pci-device if
@@ -2735,7 +3406,7 @@ defer scan-pci-bus-vec
 
   pci-plat plat-heathrow = if
     0 pci-space-mem32 0 0 0 encode-pci-phys
-    h# fd000000 " #address-cells" root-int? encode-host-cell encode+
+    h# fd000000 u32 " #address-cells" root-int? encode-host-cell encode+
     h# 01000000 encode-pci-size64 encode+
     append-prop
   then
@@ -2743,12 +3414,12 @@ defer scan-pci-bus-vec
   \ Memory space
   pci-plat plat-prep = if
     0 pci-space-mem32 0 0 0 encode-pci-phys
-    h# c0100000 " #address-cells" root-int? encode-host-cell encode+
+    h# c0100000 u32 " #address-cells" root-int? encode-host-cell encode+
     pci-mem-limit encode-pci-size64 encode+
   else
-    0 pci-space-mem32 0 0 h# 80000000 encode-pci-phys
-    h# 80000000 " #address-cells" root-int? encode-host-cell encode+
-    pci-mem-limit h# 80000000 - encode-pci-size64 encode+
+    0 pci-space-mem32 0 0 h# 80000000 u32 encode-pci-phys
+    h# 80000000 u32 " #address-cells" root-int? encode-host-cell encode+
+    pci-mem-limit h# 80000000 u32 - encode-pci-size64 encode+
   then
   append-prop
 
@@ -2767,7 +3438,7 @@ defer scan-pci-bus-vec
 
   0 pci-space-mem32 0 0 0 encode-pci-phys
   h# 1ff encode-int encode+ 0 encode-int encode+
-  h# f0000000 encode-pci-size64 encode+ append-prop
+  h# f0000000 u32 encode-pci-size64 encode+ append-prop
 
   prop-acc-addr prop-acc-len " ranges" property
 
@@ -2792,10 +3463,10 @@ defer scan-pci-bus-vec
   pci-io-limit encode-pci-size64 encode+
   append-prop
 
-  \ 32-bit MMIO window: child pci-mem-cursor -> parent pci-mem-cursor
-  0 pci-space-mem32 0 0 pci-mem-cursor encode-pci-phys
-  pci-mem-cursor " #address-cells" root-int? encode-host-cell encode+
-  pci-mem-limit pci-mem-cursor - encode-pci-size64 encode+
+  \ 32-bit MMIO window: child pci-mem-base -> parent pci-mem-base
+  0 pci-space-mem32 0 0 pci-mem-base encode-pci-phys
+  pci-mem-base " #address-cells" root-int? encode-host-cell encode+
+  pci-mem-limit pci-mem-base - encode-pci-size64 encode+
   append-prop
 
   prop-acc-addr prop-acc-len " ranges" property
@@ -2807,13 +3478,26 @@ defer scan-pci-bus-vec
   " pci-host-ecam-generic" encode-string " compatible" property
 ;
 
+: append-available ( flags space list -- )
+  dup @ 0 ?do
+    i over range@ 2dup u> 0= if        ( flags space list first last )
+      over - 1+ swap >r                ( flags space list size  R: first )
+      3 pick 3 pick 0 0 r> encode-pci-phys
+      2 pick encode-pci-size64 encode+ append-prop
+      drop
+    else
+      2drop
+    then
+  loop
+  3drop
+;
+
 : set-host-available ( -- )
   0 to prop-acc-len
-  0 pci-space-mem32 0 0 pci-mem-cursor encode-pci-phys
-  pci-mem-limit pci-mem-cursor - encode-pci-size64 encode+ append-prop
-  0 pci-space-io 0 0 pci-io-cursor encode-pci-phys
-  pci-io-limit pci-io-cursor - encode-pci-size64 encode+ append-prop
-  prop-acc-addr prop-acc-len " available" property
+  0 pci-space-mem32 mem-ranges append-available
+  0 pci-space-mem64 mem64-ranges append-available
+  0 pci-space-io io-ranges append-available
+  prop-acc-len if prop-acc-addr prop-acc-len " available" property then
 ;
 
 : set-iparent-if-found ( path-str path-len -- )
@@ -2924,40 +3608,107 @@ defer scan-pci-bus-vec
   plat-x86 to pci-plat
 ;
 
-: u32 ( n -- u32 )
-  u32-mask and
-;
-
-: mk64 ( lo32 hi32 -- u64 )
-  d# 16 lshift d# 16 lshift swap u32 or
-;
-
 " (memmap@)" (find-xt) value memmap@-xt
 
-\ Find room for memory BARs between 2 GiB and 0xf0000000. The memory map is
-\ sorted. Skip RAM, and reserved regions like the PCIe configuration space.
-: set-x86-mem-window ( -- )
-  h# 80000000 u32 to pci-mem-cursor
-  h# f0000000 u32 to pci-mem-limit
+\ x86 firmware can use what is not RAM or reserved, like the PCIe
+\ configuration space. Call an xt for every region of the memory map.
+0 value mm-xt
+1 constant memrange-ram                \ from libopenbios/memmap.h
+
+: each-memmap ( xt -- )
+  to mm-xt
   memmap@-xt 0= if exit then
-  0 begin dup memmap@-xt execute while  ( index base.lo base.hi size.lo size.hi type )
-    2drop swap if                      ( index base size )
-      2drop
+  0 begin dup memmap@-xt execute while ( index base.lo base.hi size.lo size.hi type )
+    3 pick 0<> cell64? 0= and if
+      3drop 2drop                      \ above our address space
     else
-      over + u32                       ( index base end )
-      over pci-mem-limit u< over pci-mem-cursor u> and if
-        over pci-mem-cursor h# 10000000 + u< if
-          to pci-mem-cursor drop
-        else
-          drop to pci-mem-limit
-        then
-      else
-        2drop
-      then
+      >r mk64 >r mk64 r> r>            ( index base size type )
+      over if mm-xt execute else 3drop then
     then
     1+
   repeat
   drop
+;
+
+: memmap-hole ( base size type -- )
+  drop over + 1-                       ( first last )
+  2dup mem-ranges remove-range mem64-ranges remove-range
+;
+
+: memmap-top ( base size type -- )
+  memrange-ram <> if 2drop exit then
+  + pci-mem64-base umax to pci-mem64-base
+;
+
+: memmap-ram-end ( base size type -- )
+  memrange-ram <> if 2drop exit then
+  + dup hi32 if drop else pci-mem-base umax to pci-mem-base then
+;
+
+\ The addresses that the firmware has given to PCI devices are behind the
+\ RAM below 4 GiB. We use only a part.
+: set-x86-mem-window ( -- )
+  0 to pci-mem-base
+  ['] memmap-ram-end each-memmap
+  u32-mask to pci-mem-limit
+  cell64? if
+    0 1 mk64 to pci-mem64-base
+    ['] memmap-top each-memmap
+    1 phys-bits-xt ?dup if execute else d# 36 then lshift to pci-mem64-limit
+    pci-mem64-base pci-mem64-limit 1- mem64-ranges add-range
+  then
+  h# 80000000 u32 h# efffffff u32 mem-ranges add-range
+  ['] memmap-hole each-memmap
+;
+
+: set-host-ranges-x86 ( -- )
+  0 to prop-acc-len
+  0 pci-space-io 0 0 0 encode-pci-phys
+  0 " #address-cells" root-int? encode-host-cell encode+
+  pci-io-limit encode-pci-size64 encode+
+  append-prop
+  0 pci-space-mem32 0 0 pci-mem-base encode-pci-phys
+  pci-mem-base " #address-cells" root-int? encode-host-cell encode+
+  pci-mem-limit pci-mem-base - 1+ encode-pci-size64 encode+
+  append-prop
+  pci-mem64-limit if
+    0 pci-space-mem64 0 0 pci-mem64-base encode-pci-phys
+    pci-mem64-base " #address-cells" root-int? encode-host-cell encode+
+    pci-mem64-limit pci-mem64-base - encode-pci-size64 encode+
+    append-prop
+  then
+  prop-acc-addr prop-acc-len " ranges" property
+;
+
+\ Where BARs can go, without the addresses that are in use
+: init-ranges ( -- )
+  pci-io-first pci-io-limit 1- io-ranges add-range
+  pci-plat plat-x86 <> if
+    pci-mem-base pci-mem-limit 1- mem-ranges add-range
+    pci-mem64-limit if
+      pci-mem64-base pci-mem64-limit 1- mem64-ranges add-range
+    then
+  then
+  \ The rest of the sun4u bus is behind the addresses of pciA
+  pci-plat plat-sabre = if
+    0 h# 007fffff io-ranges remove-range
+    0 h# 5fffffff mem-ranges remove-range
+  then
+;
+
+: remove-kept-ranges ( -- )
+  keep-allocation? 0= if exit then
+  res-count 0 ?do
+    i res dup res>bus @ 0= over res-assigned res-flag? and if
+      dup res>base @ over res>size @ over + 1- ( res first last )
+      2 pick res>type @ res-io = if
+        io-ranges remove-range
+      else
+        2dup mem-ranges remove-range mem64-ranges remove-range
+      then
+    then
+    drop
+  loop
 ;
 
 \ Read "reg" and "ranges" if the board code has set them. Memory BARs go to
@@ -2975,16 +3726,29 @@ defer scan-pci-bus-vec
   " ranges" cur-phandle get-package-property if exit then
   begin dup d# 28 >= while
     decode-int d# 24 rshift 3 and >r
-    decode-int drop decode-int >r
+    decode-int >r decode-int r> mk64 >r
     decode-u64 >r decode-u64           ( prop len size  R: space child parent )
     r> r> r> case                      ( prop len size parent child )
       pci-space-io of
         drop to pci-io-base to pci-io-limit
       endof
       pci-space-mem32 of
-        dup to pci-mem-cursor
+        dup to pci-mem-base
         - to pci-host-mem-off
-        pci-mem-cursor + to pci-mem-limit
+        pci-mem-base + to pci-mem-limit
+      endof
+      pci-space-mem64 of
+        \ A cell must hold the address, and the offset must be the same
+        cell64? if
+          dup to pci-mem64-base
+          - pci-host-mem-off = if
+            pci-mem64-base + to pci-mem64-limit
+          else
+            drop
+          then
+        else
+          3drop
+        then
       endof
       drop 2drop                       ( prop len size )
     endcase
@@ -3002,10 +3766,10 @@ defer scan-pci-bus-vec
       h# 80000000 u32 to pci-cfg-base
       h# 00100000     to pci-cfg-len
       h# c0000000 u32 to pci-host-mem-off
-      h# 00100000     to pci-mem-cursor
+      h# 00100000     to pci-mem-base
       h# 10000000     to pci-mem-limit
       h# 80000000 u32 to pci-io-base
-      h# 00000400     to pci-io-cursor
+      h# 00000400     to pci-io-first
       h# 00010000     to pci-io-limit
       d# 15 dup pci-irq-map ! dup pci-irq-map 1 cells + !
       dup pci-irq-map 2 cells + ! pci-irq-map 3 cells + !
@@ -3017,10 +3781,10 @@ defer scan-pci-bus-vec
       h# f2000000 u32 to pci-cfg-base
       h# 02000000     to pci-cfg-len
       0               to pci-host-mem-off
-      h# 80000000 u32 to pci-mem-cursor
+      h# 80000000 u32 to pci-mem-base
       h# 90000000 u32 to pci-mem-limit
       h# f2000000 u32 to pci-io-base
-      h# 00000400     to pci-io-cursor
+      h# 00000400     to pci-io-first
       h# 00800000     to pci-io-limit
       h# 1b pci-irq-map ! h# 1c pci-irq-map 1 cells + !
       h# 1d pci-irq-map 2 cells + ! h# 1e pci-irq-map 3 cells + !
@@ -3032,10 +3796,10 @@ defer scan-pci-bus-vec
       h# f0000000 u32 to pci-cfg-base
       h# 02000000     to pci-cfg-len
       0               to pci-host-mem-off
-      h# 80000000 u32 to pci-mem-cursor
+      h# 80000000 u32 to pci-mem-base
       h# 90000000 u32 to pci-mem-limit
       h# f2000000 u32 to pci-io-base
-      h# 00000400     to pci-io-cursor
+      h# 00000400     to pci-io-first
       h# 00800000     to pci-io-limit
       h# 1b pci-irq-map ! h# 1c pci-irq-map 1 cells + !
       h# 1d pci-irq-map 2 cells + ! h# 1e pci-irq-map 3 cells + !
@@ -3047,10 +3811,10 @@ defer scan-pci-bus-vec
       h# 80000000 u32 to pci-cfg-base
       h# 7f000000     to pci-cfg-len
       0               to pci-host-mem-off
-      h# 80000000 u32 to pci-mem-cursor
+      h# 80000000 u32 to pci-mem-base
       h# 90000000 u32 to pci-mem-limit
       h# fe000000 u32 to pci-io-base
-      h# 00000400     to pci-io-cursor
+      h# 00000400     to pci-io-first
       h# 00800000     to pci-io-limit
       d# 21 pci-irq-map ! d# 22 pci-irq-map 1 cells + !
       d# 23 pci-irq-map 2 cells + ! d# 24 pci-irq-map 3 cells + !
@@ -3062,10 +3826,10 @@ defer scan-pci-bus-vec
       0           h# 1fe mk64 to pci-cfg-base
       h# 01000000             to pci-cfg-len
       0           h# 1ff mk64 to pci-host-mem-off
-      h# 20000000             to pci-mem-cursor
+      h# 20000000             to pci-mem-base
       h# f0000000 u32         to pci-mem-limit
       h# 02000000 h# 1fe mk64 to pci-io-base
-      h# 00000400             to pci-io-cursor
+      h# 00000400             to pci-io-first
       h# 01000000             to pci-io-limit
       0 pci-irq-map ! 1 pci-irq-map 1 cells + !
       2 pci-irq-map 2 cells + ! 3 pci-irq-map 3 cells + !
@@ -3077,10 +3841,10 @@ defer scan-pci-bus-vec
       h# 30000000             to pci-cfg-base
       h# 10000000             to pci-cfg-len
       0                       to pci-host-mem-off
-      h# 40000000             to pci-mem-cursor
+      h# 40000000             to pci-mem-base
       h# 80000000 u32         to pci-mem-limit
       h# 03000000             to pci-io-base
-      h# 00001000             to pci-io-cursor
+      h# 00001000             to pci-io-first
       h# 00010000             to pci-io-limit
       h# 20 pci-irq-map ! h# 21 pci-irq-map 1 cells + !
       h# 22 pci-irq-map 2 cells + ! h# 23 pci-irq-map 3 cells + !
@@ -3095,7 +3859,7 @@ defer scan-pci-bus-vec
     0               to pci-host-mem-off
     set-x86-mem-window
     0               to pci-io-base
-    h# 00001000     to pci-io-cursor
+    h# 00001000     to pci-io-first
     h# 00010000     to pci-io-limit
     d# 11 pci-irq-map ! d# 10 pci-irq-map 1 cells + !
     d# 11 pci-irq-map 2 cells + ! d# 10 pci-irq-map 3 cells + !
@@ -3115,16 +3879,21 @@ defer scan-pci-bus-vec
   1 encode-int " #interrupt-cells" property
   0 encode-int " bus-range" property
 
+  init-ranges
   0 to pci-bus-cursor
+  pci-plat plat-sabre = if scan-sabre-bus else 0 scan-bus then
+  allocate-resources
+  remove-kept-ranges
+
   pci-plat plat-sabre = if
     set-host-ranges-sabre
     0 scan-sabre-pci-bus
   else
-    pci-plat plat-gpex = if
-      " ranges" has-prop? 0= if set-host-ranges-gpex then
-    else
+    pci-plat case
+      plat-gpex of " ranges" has-prop? 0= if set-host-ranges-gpex then endof
+      plat-x86  of set-host-ranges-x86 endof
       set-host-ranges-ppc
-    then
+    endcase
     0 scan-pci-bus-vec
   then
 

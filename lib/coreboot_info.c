@@ -342,6 +342,9 @@ void coreboot_dt_init(const struct sys_info *info)
 	if (!cb->present)
 		return;
 
+	/* coreboot has assigned all PCI resources */
+	feval("true to keep-pci-allocation?");
+
 	root = find_dev("/");
 	if (root) {
 		if (cb->vendor && cb->part_number) {

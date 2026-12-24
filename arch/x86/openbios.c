@@ -213,6 +213,9 @@ arch_init( void )
 #ifdef CONFIG_COREBOOT
 	coreboot_dt_init(&sys_info);
 #endif
+	/* A multiboot loader runs on top of a firmware that has set up PCI */
+	if (sys_info.boot_type == 0x2BADB002)
+		feval("true to keep-pci-allocation?");
 	x86_hwinfo_dt_init(&sys_info);
 #ifdef CONFIG_DRIVER_PCI
 	arch = &default_pci_host;

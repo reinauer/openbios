@@ -467,3 +467,7 @@ defer (dma-free)
 defer (dma-map-in)
 defer (dma-map-out)
 defer (dma-sync)
+
+\ Has the firmware that started us assigned the PCI buses and addresses, and
+\ shall we use them as they are? Otherwise the PCI driver assigns its own.
+false value keep-pci-allocation?
