@@ -22,7 +22,6 @@ ifeq ($(CONFIG_HOST_UNIX),)
 lib-y                       += elf_info.o heap.o memmap.o runtime.o
 lib-$(CONFIG_COREBOOT)      += coreboot_info.o
 lib-$(CONFIG_EFI)           += $(addprefix efi/,boottime.o bridge.o console.o disk.o file.o image.o memory.o)
-lib-$(CONFIG_EFI)           += efi/enter_$(ARCH).o
 endif
 
 LIBOPENBIOS_OBJS := $(addprefix $(ODIR)/target/lib/,$(lib-y))
