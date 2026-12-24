@@ -231,6 +231,8 @@ false value eio-ok?
 ;
 
 0 value pci-host-ph
+0 value eeprom-virt
+0 value power-virt
 
 : ebus-init ( -- )
   " ebus" device-name
@@ -255,12 +257,16 @@ false value eio-ok?
 
   ebus-build-ranges
 
+  \ $call-parent asks our own parent only as long as we have no new-device
+  h# 2000 h# 2000 ebus-map-io to eeprom-virt
+  h# 7240 4 ebus-map-io to power-virt
+
   \ eeprom (mk48t59)
   new-device
   " eeprom" device-name
   " mk48t59" model
   h# 14 encode-int h# 2000 encode-int encode+ h# 2000 encode-int encode+ " reg" property
-  h# 2000 h# 2000 ebus-map-io encode-int " address" property
+  eeprom-virt encode-int " address" property
   0 encode-int " mmio?" property
   h# 2000 encode-int " io-base" property
   " m48t59" run-fcode-module drop
@@ -276,7 +282,7 @@ false value eio-ok?
   h# 14 encode-int h# 7240 encode-int encode+ 4 encode-int encode+ " reg" property
   0 0 " button" property
   1 encode-int " interrupts" property
-  h# 7240 4 ebus-map-io encode-int " address" property
+  power-virt encode-int " address" property
   finish-device
 
   \ fdthree (floppy)
