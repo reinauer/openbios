@@ -64,10 +64,10 @@ s" 82000000" s" load-base" hex-config
     " /serial" " input-device" $setenv
     " /serial" " output-device" $setenv
   then
-  " /pci/QEMU,VGA" find-dev if
-    drop
+  0 " display" iterate-device-type ?dup if
+    get-package-path
     " /aliases" find-device
-    " /pci/QEMU,VGA" encode-string " screen" property
+    encode-string " screen" property
     device-end
     " screen" " output-device" $setenv
   then

@@ -2038,10 +2038,32 @@ defer size-window-vec
       encode-string " pciclass,01018f" encode-string encode+ " compatible" property
       exit
     then
-    cur-did h# 1000 = if
+    cur-did h# 1000 = cur-did h# 1041 = or if
       " virtio-net" device-name " network" device-type
       " pci1af4,1000" encode-string " pciclass,020000" encode-string encode+
       " compatible" property
+      exit
+    then
+    cur-did h# 1004 = cur-did h# 1048 = or if
+      " virtio-scsi" device-name " scsi" device-type
+      " pci1af4,1004" encode-string " pciclass,010000" encode-string encode+
+      " compatible" property
+      exit
+    then
+    cur-did h# 1005 = cur-did h# 1044 = or if
+      " virtio-rng" device-name " rng" device-type
+      " pci1af4,1005" encode-string " compatible" property
+      exit
+    then
+    cur-did h# 1050 = if
+      " virtio-gpu" device-name " display" device-type
+      " pci1af4,1050" encode-string " pciclass,038000" encode-string encode+
+      " compatible" property
+      exit
+    then
+    cur-did h# 1052 = if
+      " virtio-input" device-name
+      " pci1af4,1052" encode-string " compatible" property
       exit
     then
   then
@@ -2513,7 +2535,11 @@ create pci-compat-buf d# 64 allot
 0 value vt-virt
 0 value vt-found
 
-: configure-virtio-blk ( cfg-bdf -- )
+0 value vt-mod-a
+0 value vt-mod-l
+
+: configure-virtio-pci ( cfg-bdf mod-a mod-l -- )
+  to vt-mod-l to vt-mod-a
   dup pci-reg-status + cfg-w@ pci-sts-cap-list and 0= if drop exit then
   0 to vt-found
   dup pci-reg-cap-list + cfg-b@ to vt-cap-idx
@@ -2547,10 +2573,11 @@ create pci-compat-buf d# 64 allot
     dup vt-cap-idx + 1+ cfg-b@ to vt-cap-idx
   repeat
 
-  vt-found 7 = if
-    dup pci-reg-command + cfg-w@ pci-cmd-bus-master or
+  \ common-cfg (1) and notify-base (2) are required; device-cfg (4) is optional
+  vt-found 3 and 3 = if
+    dup pci-reg-command + cfg-w@ pci-cmd-mem or pci-cmd-bus-master or
     over pci-reg-command + cfg-w!
-    " virtio-blk" run-fcode-module drop
+    vt-mod-a vt-mod-l run-fcode-module drop
   then
   drop
 ;
@@ -2847,8 +2874,9 @@ create gem-mac 6 allot
     exit
   then
 
-  \ 2. VGA display controller (only if Option ROM did not claim)
-  cur-cls pci-cls-display = cur-sub 0 = and cur-if 0 = and if
+  \ 2. VGA display controller (only if Option ROM did not claim; skip VirtIO GPU/VGA)
+  cur-cls pci-cls-display = cur-sub 0 = and cur-if 0 = and
+  cur-vid h# 1af4 <> and if
     maybe-attach-vga-ndrv
     0= if
       dev-assigned @ dup 0<> swap hi32 0= and if
@@ -2864,9 +2892,20 @@ create gem-mac 6 allot
     configure-sungem exit
   then
 
-  \ 4. Virtio-blk (legacy 0x1001 & modern 0x1042)
-  cur-vid h# 1af4 = cur-did h# 1001 = cur-did h# 1042 = or and if
-    dp-bdf configure-virtio-blk exit
+  \ 4. VirtIO 1.0 PCI devices (blk, net, scsi, rng, gpu/vga, input)
+  cur-vid h# 1af4 = if
+    cur-did case
+      h# 1001 of dp-bdf " virtio-blk"   configure-virtio-pci exit endof
+      h# 1042 of dp-bdf " virtio-blk"   configure-virtio-pci exit endof
+      h# 1000 of dp-bdf " virtio-net"   configure-virtio-pci exit endof
+      h# 1041 of dp-bdf " virtio-net"   configure-virtio-pci exit endof
+      h# 1004 of dp-bdf " virtio-scsi"  configure-virtio-pci exit endof
+      h# 1048 of dp-bdf " virtio-scsi"  configure-virtio-pci exit endof
+      h# 1005 of dp-bdf " virtio-rng"   configure-virtio-pci exit endof
+      h# 1044 of dp-bdf " virtio-rng"   configure-virtio-pci exit endof
+      h# 1050 of dp-bdf " virtio-gpu"   configure-virtio-pci exit endof
+      h# 1052 of dp-bdf " virtio-input" configure-virtio-pci exit endof
+    endcase
   then
 
   \ 5. LSI 53C810 / 53C895A SCSI
