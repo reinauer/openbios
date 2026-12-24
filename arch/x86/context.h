@@ -1,6 +1,17 @@
-#ifndef i386_CONTEXT_H
-#define i386_CONTEXT_H
+#ifndef X86_CONTEXT_H
+#define X86_CONTEXT_H
 
+#ifdef CONFIG_AMD64
+/* Layout shared with __switch_context and cpu.fs */
+struct context {
+    uint64_t r15, r14, r13, r12, r11, r10, r9, r8;
+    uint64_t rdi, rsi, rbp, rbx, rdx, rcx, rax;
+    uint64_t rflags;
+    uint64_t rip;
+    /* The stack pointer of the context points here */
+    uint64_t return_addr;
+};
+#else
 struct context {
     /* Stack Segment, placed here because of the alignment issue... */
     uint16_t ss;
@@ -31,6 +42,7 @@ struct context {
     uint32_t return_addr;
     uint32_t param[0];
 };
+#endif
 
 /* Create a new context in the given stack */
 struct context *
@@ -38,12 +50,15 @@ init_context(uint8_t *stack, uint32_t stack_size, int num_param);
 
 /* Switch context */
 struct context *switch_to(struct context *);
+void __switch_context(void);
 void __exit_context(void);
 
+#ifndef CONFIG_AMD64
 /* Holds physical address of boot context */
 extern unsigned long __boot_ctx;
 
 /* This can always be safely used to refer to the boot context */
 #define boot_ctx ((struct context *) phys_to_virt(__boot_ctx))
+#endif
 
-#endif /* i386_CONTEXT_H */
+#endif /* X86_CONTEXT_H */

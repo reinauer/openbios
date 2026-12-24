@@ -67,6 +67,11 @@ static void start_main(void)
      * We have to keep it in physical address since we will relocate. */
     __boot_ctx = virt_to_phys(__context);
 
+    /* Pick up parameters given by bootloader to us */
+    sys_info.boot_type = boot_ctx->eax;
+    sys_info.boot_data = boot_ctx->ebx;
+    sys_info.boot_arg = boot_ctx->param[0];
+
     init_exceptions();
 
     /* Set up client context */

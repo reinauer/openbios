@@ -1,0 +1,67 @@
+OUTPUT_FORMAT(elf64-x86-64)
+OUTPUT_ARCH(i386:x86-64)
+
+ENTRY(entry)
+
+/* Initial load address
+ * To be loaded by GRUB, this must be >= 1MB. LINK_BASE in start64.c must
+ * have the same value.
+ */
+BASE_ADDR = 0x100000;
+
+STACK_SIZE = 65536;
+
+/* One segment, so that the image can be turned into an ELF32 file */
+PHDRS
+{
+    image PT_LOAD FLAGS(7);
+}
+
+SECTIONS
+{
+    . = BASE_ADDR;
+    _image_base = .;
+
+    /* Put Multiboot header near beginning of file, if any. */
+    .hdr : { *(.hdr) *(.hdr.*) } :image
+
+    . = ALIGN(16);
+    _start = .;
+
+    .note : { *(.note.ELFBoot) }
+
+    .text : { *(.text) *(.text.*) }
+    .rodata : { *(.rodata) *(.rodata.*) }
+
+    . = ALIGN(8);
+    _rela = .;
+    .rela.dyn : { *(.rela.*) }
+    _erela = .;
+    .dynamic : { *(.dynamic) }
+    .dynsym : { *(.dynsym) }
+    .dynstr : { *(.dynstr) }
+    .hash : { *(.hash) }
+    .gnu.hash : { *(.gnu.hash) }
+
+    .data : { *(.data) *(.data.*) *(.got) *(.got.plt) }
+
+    _bss = .;
+    .bss : {
+	*(.bss)
+	*(.bss.*)
+	*(COMMON)
+
+	. = ALIGN(16);
+	_stack = .;
+	. += STACK_SIZE;
+	_estack = .;
+    }
+    _ebss = .;
+
+    /* Not part of .bss, because they are in use while it is cleared */
+    .pgtables : { *(.pgtables) }
+
+    _end = .;
+
+    /DISCARD/ : { *(.comment) *(.note) *(.note.*) *(.eh_frame) *(.interp) }
+}

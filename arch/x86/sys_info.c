@@ -1,7 +1,7 @@
 #include "config.h"
 #include "kernel/kernel.h"
 #include "libopenbios/sys_info.h"
-#include "context.h"
+#include "openbios.h"
 
 #ifdef CONFIG_DEBUG_BOOT
 #define debug printk
@@ -10,7 +10,6 @@
 #endif
 
 void collect_multiboot_info(struct sys_info *);
-void collect_sys_info(struct sys_info *info);
 
 void collect_sys_info(struct sys_info *info)
 {
@@ -18,10 +17,6 @@ void collect_sys_info(struct sys_info *info)
     unsigned long long total = 0;
     struct memrange *mmap;
 
-    /* Pick up parameters given by bootloader to us */
-    info->boot_type = boot_ctx->eax;
-    info->boot_data = boot_ctx->ebx;
-    info->boot_arg = boot_ctx->param[0];
     debug("boot eax = %#lx\n", info->boot_type);
     debug("boot ebx = %#lx\n", info->boot_data);
     debug("boot arg = %#lx\n", info->boot_arg);

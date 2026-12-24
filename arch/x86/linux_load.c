@@ -501,6 +501,26 @@ static void hardware_setup(void)
     outb(0xFB, 0x21);
 }
 
+#ifdef CONFIG_AMD64
+/* The 64-bit entry point. Paging, GDT and segments are already set up the
+ * way the Linux boot protocol asks for. */
+static unsigned int start_linux(uint32_t kern_addr, struct linux_params *params)
+{
+    struct context *ctx;
+
+    ctx = init_context(phys_to_virt(STACK_LOC), 4096, 0);
+    ctx->rsi = virt_to_phys(params);
+    ctx->rip = kern_addr + 0x200UL;
+
+    debug("Jumping to 64-bit Linux at %#lx (boot_params=%#lx)...\n",
+          ctx->rip, ctx->rsi);
+
+    ctx = switch_to(ctx);
+
+    printf("Linux returned with rax=%#lx\n", ctx->rax);
+    return ctx->rax;
+}
+#else
 static unsigned int start_linux(uint32_t kern_addr, struct linux_params *params)
 {
     struct segment_desc *linux_gdt;
@@ -540,6 +560,7 @@ static unsigned int start_linux(uint32_t kern_addr, struct linux_params *params)
     printf("Linux returned with eax=%#x\n", ctx->eax);
     return ctx->eax;
 }
+#endif
 
 static void get_chosen_bootargs(char *buf, size_t bufsz)
 {
@@ -587,6 +608,13 @@ void x86_bzimage_init(void)
     if (hdr.boot_flag != 0xaa55 || memcmp(hdr.header, "HdrS", 4) != 0 ||
         hdr.version < 0x200)
         return;
+
+#ifdef CONFIG_AMD64
+    if (hdr.version < 0x20c || !(hdr.xloadflags & 1)) {
+        printf("This kernel has no 64-bit entry point\n");
+        return;
+    }
+#endif
 
     setup_sects = hdr.setup_sects ? hdr.setup_sects : 4;
     kern_offset = (setup_sects + 1) * 512U;

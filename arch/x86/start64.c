@@ -1,0 +1,218 @@
+/*
+ * Startup, relocation and context switching for 64-bit x86
+ *
+ * Copyright (C) 2026 Stefan Reinauer
+ *
+ * See the file "COPYING" for further information about
+ * the copyright and warranty status of this work.
+ *
+ * The image is linked position independent. It moves itself to the top of
+ * the RAM below 4 GiB before anything else runs, so that programs can be
+ * loaded at their usual addresses. Virtual addresses equal physical ones.
+ */
+
+#include "config.h"
+#include "kernel/kernel.h"
+#include "libopenbios/bindings.h"
+#include "libopenbios/initprogram.h"
+#include "libopenbios/sys_info.h"
+#include "boot.h"
+#include "context.h"
+#include "openbios.h"
+#include "relocate.h"
+#include "segment.h"
+
+/* Address the image is linked at. Must match BASE_ADDR in ldscript.amd64. */
+#define LINK_BASE		0x100000UL
+
+#define R_X86_64_RELATIVE	8
+#define IMAGE_STACK_SIZE	(64 * 1024)
+#define NUM_VECTORS		20
+
+struct rela {
+	uint64_t offset;
+	uint64_t info;
+	int64_t addend;
+};
+
+struct idt_gate {
+	uint16_t offset_0;
+	uint16_t selector;
+	uint8_t ist;
+	uint8_t type;
+	uint16_t offset_16;
+	uint32_t offset_32;
+	uint32_t reserved;
+};
+
+/* ldscript.amd64 */
+extern char _image_base, _bss, _ebss;
+extern const struct rela _rela[], _erela[];
+
+/* entry64.S */
+extern uint32_t boot_regs[3];
+extern uint64_t pgtables[6][512];
+extern const char exception_vectors[NUM_VECTORS][16];
+void amd64_restart(void *tables) __attribute__((noreturn));
+
+void amd64_start(int relocated);
+
+unsigned long virt_offset = 0;
+
+struct context * volatile __context;
+
+static struct idt_gate idt[NUM_VECTORS];
+static uint8_t image_stack[IMAGE_STACK_SIZE] __attribute__((aligned(16)));
+
+/* Fix up the pointers in the image at base */
+static void __attribute__((noinline)) apply_relocations(unsigned long base)
+{
+	const struct rela *r;
+
+	for (r = _rela; r < _erela; r++) {
+		if ((uint32_t)r->info == R_X86_64_RELATIVE)
+			*(uint64_t *)(base + r->offset - LINK_BASE) =
+				base + r->addend - LINK_BASE;
+	}
+	__asm__ __volatile__("" ::: "memory");
+}
+
+/* Returns only if there is no room */
+static void relocate(const struct sys_info *info)
+{
+	unsigned long start = (unsigned long)&_start;
+	unsigned long size = (unsigned long)&_end - start;
+	unsigned long delta;
+	uint64_t *tables;
+	void (*restart)(void *);
+	int i;
+
+	/* The offset has to keep the page tables aligned */
+	delta = relocate_target(info, start, size + 0x1000);
+	if (!delta)
+		return;
+	delta = (delta - start + 0xfff) & ~0xfffUL;
+
+	memcpy(&_start + delta, &_start, size);
+	memset(&_bss + delta, 0, &_ebss - &_bss);
+	apply_relocations((unsigned long)&_image_base + delta);
+
+	tables = (uint64_t *)((char *)pgtables + delta);
+	tables[0] += delta;
+	for (i = 0; i < 4; i++)
+		tables[512 + i] += delta;
+
+	restart = (void (*)(void *))((char *)amd64_restart + delta);
+	restart(tables);
+}
+
+static void get_boot_info(void)
+{
+	memset(&sys_info, 0, sizeof(sys_info));
+	sys_info.boot_type = boot_regs[0];
+	sys_info.boot_data = boot_regs[1];
+	sys_info.boot_arg = boot_regs[2];
+}
+
+void init_exceptions(void)
+{
+	struct {
+		uint16_t limit;
+		uint64_t base;
+	} __attribute__((packed)) idtr = {
+		sizeof(idt) - 1, (unsigned long)idt
+	};
+	int i;
+
+	for (i = 0; i < NUM_VECTORS; i++) {
+		unsigned long addr = (unsigned long)exception_vectors[i];
+
+		idt[i].offset_0 = addr;
+		idt[i].offset_16 = addr >> 16;
+		idt[i].offset_32 = addr >> 32;
+		idt[i].selector = FLAT_CS64;
+		idt[i].type = 0x8e;	/* present, interrupt gate */
+	}
+	__asm__ __volatile__("lidt %0" : : "m"(idtr));
+}
+
+/* Runs once where the boot loader put us, and again after relocation */
+void amd64_start(int relocated)
+{
+	apply_relocations((unsigned long)&_image_base);
+
+	if (!relocated) {
+		/* The console is not set up yet, so this is silent */
+		get_boot_info();
+		collect_sys_info(&sys_info);
+		relocate(&sys_info);
+	}
+	get_boot_info();
+	init_exceptions();
+	__context = init_context(image_stack, sizeof(image_stack), 0);
+	openbios();
+}
+
+/* Set up a context on the given stack */
+struct context *init_context(uint8_t *stack, uint32_t stack_size, int num_params)
+{
+	struct context *ctx;
+	unsigned long top = (unsigned long)stack + stack_size;
+
+	/* The ABI wants the stack aligned before the return address is pushed */
+	top = ((top - num_params * sizeof(uint64_t)) & ~15UL) - 8;
+	ctx = (struct context *)(top - __builtin_offsetof(struct context, return_addr));
+	memset(ctx, 0, sizeof(*ctx));
+	ctx->rflags = 2;
+	ctx->return_addr = (unsigned long)__exit_context;
+	return ctx;
+}
+
+/* init-program */
+int arch_init_program(void)
+{
+	struct context *ctx;
+	ucell param;
+
+	ctx = init_context(image_stack, sizeof(image_stack), 0);
+	__context = ctx;
+
+	feval("load-state >ls.param @");
+	param = POP();
+	ctx->rdi = param;
+
+	/* Only elf-boot type has a param */
+	feval("load-state >ls.file-type @");
+	if (POP() == 0) {
+		ctx->rax = 0xe1fb007;
+		ctx->rbx = param;
+	}
+
+	feval("load-state >ls.entry @");
+	ctx->rip = POP();
+	return 0;
+}
+
+struct context *switch_to(struct context *ctx)
+{
+	struct context *save, *ret;
+
+	save = __context;
+	__context = ctx;
+	__switch_context();
+	ret = __context;
+	__context = save;
+	return ret;
+}
+
+/* Start a loaded program */
+unsigned int start_elf(void)
+{
+	feval("load-state >ls.file-type @");
+	if (POP() == 14)	/* bzimage */
+		return x86_bzimage_go();
+
+	/* Keep the state the program left for .registers */
+	__context = switch_to(__context);
+	return __context->rax;
+}

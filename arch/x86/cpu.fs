@@ -14,21 +14,35 @@ include config.fs
   ;
 
 [IFDEF] CONFIG_AMD64
-: %edi    h# 10 (x86-ctx@) ;
-: %esi    h# 14 (x86-ctx@) ;
-: %ebp    h# 18 (x86-ctx@) ;
-: %esp    h# 1c (x86-ctx@) ;
-: %ebx    h# 20 (x86-ctx@) ;
-: %edx    h# 24 (x86-ctx@) ;
-: %ecx    h# 28 (x86-ctx@) ;
-: %eax    h# 2c (x86-ctx@) ;
-: %eflags h# 40 (x86-ctx@) ;
-: %rip    h# 44 (x86-ctx@) ;
-: %pc     %rip ;
+: (amd64-ctx@) ( offset -- val )
+  saved-context ?dup 0= if drop 0 exit then
+  + x@
+  ;
+
+\ Offsets in struct context, see context.h
+: %r15     h# 00 (amd64-ctx@) ;
+: %r14     h# 08 (amd64-ctx@) ;
+: %r13     h# 10 (amd64-ctx@) ;
+: %r12     h# 18 (amd64-ctx@) ;
+: %r11     h# 20 (amd64-ctx@) ;
+: %r10     h# 28 (amd64-ctx@) ;
+: %r9      h# 30 (amd64-ctx@) ;
+: %r8      h# 38 (amd64-ctx@) ;
+: %rdi     h# 40 (amd64-ctx@) ;
+: %rsi     h# 48 (amd64-ctx@) ;
+: %rbp     h# 50 (amd64-ctx@) ;
+: %rbx     h# 58 (amd64-ctx@) ;
+: %rdx     h# 60 (amd64-ctx@) ;
+: %rcx     h# 68 (amd64-ctx@) ;
+: %rax     h# 70 (amd64-ctx@) ;
+: %rflags  h# 78 (amd64-ctx@) ;
+: %rip     h# 80 (amd64-ctx@) ;
+: %rsp     saved-context dup if h# 88 + then ;
+: %pc      %rip ;
 
 : set-pc ( addr -- )
   saved-context ?dup 0= if drop exit then
-  h# 44 + l!
+  h# 80 + x!
   ;
 
 : (x86-.registers) ( -- )
@@ -37,9 +51,11 @@ include config.fs
   then
   base @ >r hex
   cr
-  s" %rip: " type %rip u. s" %eflags: " type %eflags u. cr
-  s" %rax: " type %eax u. s" %rbx: " type %ebx u. s" %rcx: " type %ecx u. s" %rdx: " type %edx u. cr
-  s" %rsi: " type %esi u. s" %rdi: " type %edi u. s" %rbp: " type %ebp u. s" %rsp: " type %esp u. cr
+  s" %rip: " type %rip u. s" %rflags: " type %rflags u. cr
+  s" %rax: " type %rax u. s" %rbx: " type %rbx u. s" %rcx: " type %rcx u. s" %rdx: " type %rdx u. cr
+  s" %rsi: " type %rsi u. s" %rdi: " type %rdi u. s" %rbp: " type %rbp u. s" %rsp: " type %rsp u. cr
+  s" %r8: " type %r8 u. s" %r9: " type %r9 u. s" %r10: " type %r10 u. s" %r11: " type %r11 u. cr
+  s" %r12: " type %r12 u. s" %r13: " type %r13 u. s" %r14: " type %r14 u. s" %r15: " type %r15 u. cr
   r> base !
   ;
 
@@ -48,7 +64,7 @@ include config.fs
   ;
 
 : (x86-ra@) ( -- addr )
-  %esp ?dup if
+  %rsp ?dup if
     xpeek if exit then
   then
   %pc
@@ -60,7 +76,7 @@ include config.fs
   then
   base @ >r hex
   ." RIP: " %pc .adr cr
-  %ebp d# 16 0 do
+  %rbp d# 16 0 do
     dup 0= if leave then
     dup 7 and 0<> if leave then
     dup 8 + xpeek 0= if leave then

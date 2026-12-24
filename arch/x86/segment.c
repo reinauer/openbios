@@ -41,41 +41,20 @@ struct segment_desc gdt[NUM_SEG] = {
 };
 
 
-void relocate(struct sys_info *info)
+void relocate_image(const struct sys_info *info)
 {
-    int i;
     unsigned long prog_addr;
     unsigned long prog_size;
-    unsigned long addr, new_base;
-    unsigned long long segsize;
+    unsigned long new_base;
     unsigned long new_offset;
     unsigned d0, d1, d2;
     struct gdtarg gdtarg;
-#define ALIGNMENT 16
 
     prog_addr = virt_to_phys(&_start);
     prog_size = virt_to_phys(&_end) - virt_to_phys(&_start);
     debug("Current location: %#lx-%#lx\n", prog_addr, prog_addr+prog_size-1);
 
-    new_base = 0;
-    for (i = 0; i < info->n_memranges; i++) {
-	if (info->memrange[i].type != MEMRANGE_RAM ||
-	    info->memrange[i].base >= 1ULL<<32)
-	    continue;
-	segsize = info->memrange[i].size;
-	if (info->memrange[i].base + segsize > 1ULL<<32)
-	    segsize = (1ULL<<32) - info->memrange[i].base;
-	if (segsize < prog_size+ALIGNMENT)
-	    continue;
-	addr = info->memrange[i].base + segsize - prog_size;
-	addr &= ~(ALIGNMENT-1);
-	if (addr >= prog_addr && addr < prog_addr + prog_size)
-	    continue;
-	if (prog_addr >= addr && prog_addr < addr + prog_size)
-	    continue;
-	if (addr > new_base)
-	    new_base = addr;
-    }
+    new_base = relocate_target(info, prog_addr, prog_size);
     if (new_base == 0) {
 	printf("Can't find address to relocate\n");
 	return;

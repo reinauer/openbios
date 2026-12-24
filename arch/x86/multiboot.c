@@ -60,9 +60,9 @@ void collect_multiboot_info(struct sys_info *info)
 	    return;
     }
 
-    mod = (module_t *) mbinfo->mods_addr;
-    info->dict_start=(unsigned long *)mod->mod_start;
-    info->dict_end=(unsigned long *)mod->mod_end;
+    mod = (module_t *)(unsigned long)mbinfo->mods_addr;
+    info->dict_start=(unsigned long *)(unsigned long)mod->mod_start;
+    info->dict_end=(unsigned long *)(unsigned long)mod->mod_end;
     debug("multiboot: dictionary at %p-%p\n",
 		    info->dict_start, info->dict_end);
 

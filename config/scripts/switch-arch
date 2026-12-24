@@ -261,6 +261,9 @@ for ARCH in $arch_list; do
         amd64)
         select_prefix x86_64
         CFLAGS="-fno-builtin -fno-stack-protector"
+        if [ "$unix" = "no" ]; then
+            CFLAGS="$CFLAGS -mno-red-zone -mgeneral-regs-only -fpie -fno-asynchronous-unwind-tables"
+        fi
         AS_FLAGS=
         ;;
 

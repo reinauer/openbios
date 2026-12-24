@@ -8,19 +8,32 @@ OPENBIOS_X86_DICT_SRCS := \
 
 $(eval $(call add-dict,openbios-$(ARCH),openbios,$(OPENBIOS_X86_DICT_SRCS)))
 
-ifneq ($(CONFIG_AMD64),y)
+# The hosted Unix program brings its own C code
+ifneq ($(CONFIG_AMD64)$(CONFIG_HOST_UNIX),yy)
 
 x86-y := \
 	openbios.o \
 	hwinfo.o \
 	exception.o \
 	console.o \
-	context.o \
 	linux_load.o \
 	power.o \
-	segment.o \
-	sys_info.o \
-	entry.o
+	relocate.o \
+	sys_info.o
+
+ifeq ($(CONFIG_AMD64),y)
+x86-y += start64.o entry64.o
+
+# Position independent, see start64.c. Boot loaders only take ELF32 files.
+X86_LDFLAGS := -pie --no-dynamic-linker -z noexecstack -z norelro \
+	--no-warn-rwx-segments -N -T $(SRCDIR)/arch/x86/ldscript.amd64
+X86_STRIP := $(TARGET)objcopy -S -O elf32-i386
+else
+x86-y += context.o segment.o entry.o
+
+X86_LDFLAGS := -N -T $(SRCDIR)/arch/x86/ldscript
+X86_STRIP := $(TARGET)objcopy -S
+endif
 
 X86_OBJS := $(addprefix $(ODIR)/target/arch/x86/,$(x86-y))
 
@@ -33,32 +46,32 @@ X86_LIBS := \
 
 ifeq ($(CONFIG_IMAGE_ELF_MULTIBOOT),y)
 $(ODIR)/openbios.multiboot: $(ODIR)/target/arch/x86/multiboot.o $(X86_LIBS) $(ODIR)/librt.a
-	$(call quiet-command,$(LD) --warn-common -N -T $(SRCDIR)/arch/x86/ldscript -o $@.nostrip $(ODIR)/target/arch/x86/multiboot.o --whole-archive $(X86_LIBS) --no-whole-archive $(ODIR)/librt.a,"  LINK  $(TARGET_DIR)$@")
+	$(call quiet-command,$(LD) --warn-common $(X86_LDFLAGS) -o $@.nostrip $(ODIR)/target/arch/x86/multiboot.o --whole-archive $(X86_LIBS) --no-whole-archive $(ODIR)/librt.a,"  LINK  $(TARGET_DIR)$@")
 	$(call quiet-command,$(NM) $@.nostrip | sort > $(ODIR)/openbios-multiboot.syms,"  GEN   $(TARGET_DIR)$@.syms")
-	$(call quiet-command,$(STRIP) $@.nostrip -o $@,"  STRIP $(TARGET_DIR)$@")
+	$(call quiet-command,$(X86_STRIP) $@.nostrip $@,"  STRIP $(TARGET_DIR)$@")
 
 TARGET_EXECUTABLES += $(ODIR)/openbios.multiboot
 endif
 
 ifeq ($(CONFIG_IMAGE_ELF),y)
 $(ODIR)/openbios-plain.elf: $(ODIR)/target/arch/x86/plainboot.o $(X86_LIBS) $(ODIR)/librt.a
-	$(call quiet-command,$(LD) --warn-common -N -T $(SRCDIR)/arch/x86/ldscript -o $@.nostrip $(ODIR)/target/arch/x86/plainboot.o --whole-archive $(X86_LIBS) --no-whole-archive $(ODIR)/librt.a,"  LINK  $(TARGET_DIR)$@")
+	$(call quiet-command,$(LD) --warn-common $(X86_LDFLAGS) -o $@.nostrip $(ODIR)/target/arch/x86/plainboot.o --whole-archive $(X86_LIBS) --no-whole-archive $(ODIR)/librt.a,"  LINK  $(TARGET_DIR)$@")
 	$(call quiet-command,$(NM) $@.nostrip | sort > $(ODIR)/openbios-plain.syms,"  GEN   $(TARGET_DIR)$@.syms")
-	$(call quiet-command,$(STRIP) $@.nostrip -o $@,"  STRIP $(TARGET_DIR)$@")
+	$(call quiet-command,$(X86_STRIP) $@.nostrip $@,"  STRIP $(TARGET_DIR)$@")
 
 TARGET_EXECUTABLES += $(ODIR)/openbios-plain.elf
 endif
 
 ifeq ($(CONFIG_IMAGE_ELF_EMBEDDED),y)
-$(ODIR)/target/include/static-dict.h: $(ODIR)/openbios-x86.dict $(GEN_FORTH_BUNDLE)
+$(ODIR)/target/include/static-dict.h: $(ODIR)/openbios-$(ARCH).dict $(GEN_FORTH_BUNDLE)
 	$(call quiet-command,$(GEN_FORTH_BUNDLE) --bin-to-c openbios_dict_data --compress -o $@ $<,"  GEN   $(TARGET_DIR)$@")
 
 $(ODIR)/target/lib/builtin_dict.o: $(ODIR)/target/include/static-dict.h
 
 $(ODIR)/openbios-builtin.elf: $(ODIR)/target/lib/builtin_dict.o $(X86_LIBS) $(ODIR)/librt.a
-	$(call quiet-command,$(LD) --warn-common -N -T $(SRCDIR)/arch/x86/ldscript -o $@.nostrip $(ODIR)/target/lib/builtin_dict.o --whole-archive $(X86_LIBS) --no-whole-archive $(ODIR)/librt.a,"  LINK  $(TARGET_DIR)$@")
+	$(call quiet-command,$(LD) --warn-common $(X86_LDFLAGS) -o $@.nostrip $(ODIR)/target/lib/builtin_dict.o --whole-archive $(X86_LIBS) --no-whole-archive $(ODIR)/librt.a,"  LINK  $(TARGET_DIR)$@")
 	$(call quiet-command,$(NM) $@.nostrip | sort > $(ODIR)/openbios-builtin.syms,"  GEN   $(TARGET_DIR)$@.syms")
-	$(call quiet-command,$(STRIP) $@.nostrip -o $@,"  STRIP $(TARGET_DIR)$@")
+	$(call quiet-command,$(X86_STRIP) $@.nostrip $@,"  STRIP $(TARGET_DIR)$@")
 
 TARGET_EXECUTABLES += $(ODIR)/openbios-builtin.elf
 endif

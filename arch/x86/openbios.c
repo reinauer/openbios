@@ -23,8 +23,6 @@
 #include "boot.h"
 #include "drivers/timer.h"
 
-void collect_sys_info(struct sys_info *info);
-
 #ifdef CONFIG_DRIVER_PCI
 const pci_arch_t *arch;
 static const pci_arch_t default_pci_host = {
@@ -181,7 +179,9 @@ int openbios(void)
 
         collect_sys_info(&sys_info);
 
-	relocate(&sys_info);
+#ifndef CONFIG_AMD64
+	relocate_image(&sys_info);
+#endif
 
 #ifdef CONFIG_DEBUG_BOOT
 	printk("initializing memory...");

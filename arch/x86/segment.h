@@ -1,3 +1,11 @@
+#ifndef X86_SEGMENT_H
+#define X86_SEGMENT_H
+
+/* Selectors of the 64-bit GDT in entry64.S */
+#define FLAT_CS64 0x10
+#define FLAT_DS64 0x18
+
+#ifndef __ASSEMBLER__
 
 /* Segment indexes. Must match the gdt definition in segment.c. */
 enum {
@@ -28,3 +36,6 @@ struct segment_desc {
 extern struct segment_desc gdt[NUM_SEG];
 
 #define GDT_LIMIT ((NUM_SEG << 3) - 1)
+
+#endif /* __ASSEMBLER__ */
+#endif /* X86_SEGMENT_H */
