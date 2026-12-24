@@ -236,6 +236,12 @@ void efi_graphics_init(void)
 		add_mode(display.width, display.height, display.stride);
 		update_mode(0);
 	}
+	/* Some devices display normal memory. It has to stay after the end of
+	 * the boot services. */
+	efi_set_memory_type(mode.framebuffer & ~(EFI_PAGE_SIZE - 1),
+			    EFI_PAGES((mode.framebuffer & (EFI_PAGE_SIZE - 1)) +
+				      mode.framebuffer_size),
+			    EFI_RESERVED_MEMORY);
 	path = display_path();
 	if (path)
 		efi_bs.install_multiple(&handle, &efi_guid_device_path, path,
