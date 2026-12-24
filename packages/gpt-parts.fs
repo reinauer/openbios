@@ -287,6 +287,11 @@ h# 8320 h# edb8 wljoin constant crc32-poly
   nip
 ;
 
+: select-whole-disk ( -- )
+  0 to offs-lo 0 to offs-hi
+  -1 to size-lo -1 1 rshift to size-hi
+;
+
 external
 
 \ ( block0 -- flag )
@@ -356,17 +361,21 @@ external
     nip exit
   then                                 ( parnum entry-buf )
 
-  over 0> if
-    swap 1- dup num-entries u>= if     ( entry-buf idx )
-      drop d# 128 free-mem false exit
-    then
-    over read-gpt-entry if             ( entry-buf )
-      dup select-gpt-entry
-    else
-      false
-    then
+  over 0= if
+    nip select-whole-disk true         ( entry-buf ok? )
   else
-    nip dup find-default-gpt           ( entry-buf ok? )
+    over 0> if
+      swap 1- dup num-entries u>= if   ( entry-buf idx )
+        drop d# 128 free-mem false exit
+      then
+      over read-gpt-entry if           ( entry-buf )
+        dup select-gpt-entry
+      else
+        false
+      then
+    else
+      nip dup find-default-gpt         ( entry-buf ok? )
+    then
   then
 
   swap d# 128 free-mem                 ( ok? )

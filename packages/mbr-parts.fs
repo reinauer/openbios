@@ -1,8 +1,8 @@
 \ tag: MBR (Master Boot Record) partition support package
 \
-\ Parses DOS/PC Master Boot Record primary partitions (0..3) and chained
-\ Extended Boot Record logical partitions (4+), including PReP boot
-\ partitions (type 0x41).
+\ Parses DOS/PC Master Boot Record primary partitions (1..4) and chained
+\ Extended Boot Record logical partitions (5+), including PReP boot
+\ partitions (type 0x41). Partition 0 is the whole disk.
 \
 \ Copyright (C) 2004-2026 Stefan Reinauer
 \
@@ -137,6 +137,12 @@ fcode-version3
   true
 ;
 
+: select-whole-disk ( -- )
+  0 to part-type
+  0 to offs-lo 0 to offs-hi
+  -1 to size-lo -1 1 rshift to size-hi
+;
+
 \ Choose default primary partition when parnum is omitted (CHRP: first active
 \ bootable non-extended partition, else first valid non-extended partition).
 : find-default-part ( -- idx | -1 )
@@ -158,7 +164,7 @@ fcode-version3
   loop
 ;
 
-\ Locate logical partition `parnum` (>= 4) by walking the EBR chain.
+\ Locate logical partition `parnum` (>= 5) by walking the EBR chain.
 : find-logical-part ( parnum -- ok? )
   \ Find the primary extended partition container in LBA 0
   -1 4 0 do
@@ -173,7 +179,7 @@ fcode-version3
   dup to ext-start
   to cur-table
 
-  4                                    ( target cur-part )
+  5                                    ( target cur-part )
   false -rot                           ( found? target cur-part )
   begin
     2dup >=                            ( found? target cur-part cur<=target )
@@ -255,12 +261,17 @@ external
     dup 0< if
       drop mbr-buf h# 200 free-mem false exit
     then
+    1+
   then
 
-  dup 4 < if
-    0 swap mbr-buf swap part-entry select-entry
+  ?dup if
+    dup 5 < if
+      0 swap 1- mbr-buf swap part-entry select-entry
+    else
+      find-logical-part
+    then
   else
-    find-logical-part
+    select-whole-disk true
   then
 
   mbr-buf h# 200 free-mem

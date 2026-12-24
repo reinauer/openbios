@@ -1301,7 +1301,7 @@ d# 240 buffer: part-path
 0 value cur-blk-ph
 0 value cur-try-ih
 0 value cur-raw-ih
-0 value cur-ptable    \ 0=none, 1=MBR (0-based), 2=GPT/APM (1-based)
+0 value cur-ptable    \ 0=none, 1=MBR, 2=GPT/APM
 d# 512 buffer: blk0-buf
 
 : probe-one-part ( part# -- found? )
@@ -1410,16 +1410,16 @@ d# 512 buffer: blk0-buf
 
   \ Fast scheme-aware partition probing
   cur-ptable 1 = if
-    \ MBR: 0-based primary slots 0..3 (only probe populated slots!)
+    \ MBR: primary partitions 1..4 (only probe populated slots!)
     d# 4 0 do
       num-entries MAX-ENTRIES >= if leave then
       blk0-buf d# 446 + i d# 16 * + d# 4 + c@ 0<> if
-        i probe-one-part if dev-found 1+ to dev-found then
+        i 1+ probe-one-part if dev-found 1+ to dev-found then
       then
     loop
   else
     cur-ptable 2 = if
-      \ GPT / Apple Partition Map: 1-based partitions 1..8
+      \ GPT / Apple Partition Map: partitions 1..8
       d# 9 1 do
         num-entries MAX-ENTRIES >= if leave then
         i probe-one-part if dev-found 1+ to dev-found then
