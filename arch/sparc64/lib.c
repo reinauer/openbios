@@ -318,6 +318,6 @@ void ob_mmu_init(const char *cpuname, uint64_t ram_size)
     bind_func("pgmap@", pgmap_fetch);
 
     /* Find address of va2ttedata defer word contents for MMU miss handlers */
-    va2ttedata = (ucell *)findword("va>tte-data");
-    va2ttedata++;
+    feval("['] va>tte-data >body");
+    va2ttedata = (ucell *)cell2pointer(POP());
 }
