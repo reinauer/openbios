@@ -12,6 +12,7 @@
  */
 
 #include "config.h"
+#include "asm/io.h"
 #include "kernel/kernel.h"
 #include "libopenbios/bindings.h"
 #include "libopenbios/efi.h"
@@ -29,6 +30,10 @@
 #define R_X86_64_RELATIVE	8
 #define IMAGE_STACK_SIZE	(64 * 1024)
 #define NUM_VECTORS		20
+
+/* Interrupt mask registers */
+#define PIC1_DATA		0x21
+#define PIC2_DATA		0xa1
 
 struct rela {
 	uint64_t offset;
@@ -135,6 +140,11 @@ void init_exceptions(void)
 		idt[i].type = 0x8e;	/* present, interrupt gate */
 	}
 	__asm__ __volatile__("lidt %0" : : "m"(idtr));
+
+	/* Devices are polled. UEFI programs may enable interrupts, and those of
+	 * the PIC would arrive at the vectors of the exceptions. */
+	outb(0xff, PIC1_DATA);
+	outb(0xff, PIC2_DATA);
 }
 
 /* Runs once where the boot loader put us, and again after relocation */
