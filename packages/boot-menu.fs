@@ -1865,6 +1865,13 @@ d# 240 buffer: boot-eval-buf
     boot-eval-buf boot-eval-len ['] evaluate catch if
       2drop
     then
+
+    \ The EFI boot image of a CD is not in its file system, so the scan does
+    \ not see it. Try it when nothing else on the disc has started.
+    cur-sel ent-flags FLAG-EJECT and 0<> efi-boot-xt 0<> and if
+      cur-sel ent-path strip-part-suffix
+      efi-boot-xt catch if 2drop then
+    then
   then
   cr ." Boot failed. Press any key to return to boot menu..." cr
   key drop
