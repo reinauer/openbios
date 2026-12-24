@@ -63,6 +63,7 @@ h# 18 constant cfg-bar2    \ QEMU MMIO ioport BAR
 -1 value fb-addr
 -1 value mmio-addr
 0  value open-count
+0  value fb-size
 
 \
 \ VGA registers
@@ -151,6 +152,7 @@ defer vbe-iow!
 
 : map-fb ( -- )
   cfg-bar0 pci-bar>pci-addr if   \ ( pci-addr.lo pci-addr.mid pci-addr.hi size )
+    dup to fb-size
     " pci-map-in" $call-parent
     to fb-addr
   then
@@ -225,6 +227,53 @@ external
 headerless
 
 \
+\ Mode setting
+\
+
+: set-value ( val str len -- )
+  $find 0= if 3drop exit then
+  " (to)" $find if execute else 2drop 2drop then
+;
+
+: mode-props ( -- )
+  openbios-video-width encode-int " width" property
+  openbios-video-height encode-int " height" property
+  depth-bits encode-int " depth" property
+  line-bytes encode-int " linebytes" property
+;
+
+: install-terminal ( -- )
+  fb-addr to frame-buffer-adr
+  default-font set-font
+  openbios-video-width openbios-video-height over char-width / over char-height /
+  fb8-install
+;
+
+external
+
+\ Does the display support this mode? The width has to be a multiple of 8.
+: mode-ok? ( width height depth -- flag )
+  7 + 8 / 2 pick * *                   ( width bytes )
+  fb-size > 0= swap 7 and 0= and
+  mmio-addr -1 <> and
+;
+
+\ Change the mode of an open display. This clears the screen.
+: set-mode ( width height depth -- ok? )
+  3dup mode-ok? 0= if 3drop false exit then
+  dup " depth-bits" set-value
+  7 + 8 / 2 pick * " line-bytes" set-value
+  " openbios-video-height" set-value
+  " openbios-video-width" set-value
+  mode-props
+  vbe-init
+  install-terminal
+  true
+;
+
+headerless
+
+\
 \ Installation
 \
 
@@ -245,10 +294,7 @@ headerless
       vbe-init
     then
     fb-addr -1 <> if
-      fb-addr to frame-buffer-adr
-      default-font set-font
-      openbios-video-width openbios-video-height over char-width / over char-height /
-      fb8-install
+      install-terminal
     then
   then
   open-count 1+ to open-count
@@ -262,10 +308,7 @@ headerless
 ;
 
 : qemu-vga-driver-init
-  openbios-video-width encode-int " width" property
-  openbios-video-height encode-int " height" property
-  depth-bits encode-int " depth" property
-  line-bytes encode-int " linebytes" property
+  mode-props
 
   \ Is the VGA NDRV driver enabled? (PPC only)
   " /options" find-package drop s" vga-ndrv?" rot get-package-property not if
