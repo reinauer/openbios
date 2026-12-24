@@ -22,7 +22,25 @@
 #define RT_PAGES	1UL
 #endif
 
+/* Registers of the Intel SPI controllers that runtime/flash.c uses */
+#define SPI_REGS_SIZE	0x200
+
 struct efi_rt_data *efi_rt;
+
+static void add_flash(struct efi_flash *flash)
+{
+	const uint64_t mask = RT_PAGES * EFI_PAGE_SIZE - 1;
+	uint64_t size;
+
+	efi_find_flash(flash);
+	size = flash->type == EFI_FLASH_CFI ? flash->size : SPI_REGS_SIZE;
+	/* It is of no use when the operating system does not map it */
+	if (flash->type &&
+	    efi_add_runtime_mmio(flash->regs & ~mask,
+				 ((flash->regs & mask) + size + mask) / (mask + 1) *
+				 RT_PAGES))
+		flash->type = EFI_FLASH_NONE;
+}
 
 int efi_runtime_init(void)
 {
@@ -60,5 +78,7 @@ int efi_runtime_init(void)
 	arch_efi_platform(&efi_rt->platform);
 	if (efi_rt->platform.rtc)
 		efi_add_runtime_mmio(efi_rt->platform.rtc, RT_PAGES);
+	add_flash(&efi_rt->platform.flash);
+	efi_rt->load_variables();
 	return 0;
 }

@@ -495,6 +495,24 @@ def test_flash(t):
            for s in slots], list(range(1, 41)) + [0] * 24, 'slots')
 
 
+@case('varlog', 'flash', 'efi')
+def test_varlog(t):
+    """UEFI variables survive a loss of power at any time."""
+    cc = shutil.which('cc')
+    if not cc:
+        raise Skip('no C compiler for the host')
+    os.mkdir(t.path('asm'))
+    with open(t.path('asm/types.h'), 'w') as f:
+        f.write('#include <stdint.h>\n')
+    subprocess.run([cc, '-O2', '-fno-builtin', '-Wall',
+                    '-Wno-unused-function', '-I', t.dir,
+                    '-I', os.path.join(ROOT, 'include'),
+                    '-o', t.path('varlog'), os.path.join(HERE, 'varlog.c')],
+                   check=True)
+    out = subprocess.run([t.path('varlog')], capture_output=True, text=True)
+    assert out.returncode == 0 and 'PASS' in out.stdout, out.stdout
+
+
 @case('available', 'mac')
 def test_available(t):
     """The hash table of the firmware is not free memory."""

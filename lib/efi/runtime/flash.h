@@ -1,0 +1,25 @@
+/*
+ * Flash memory for the UEFI variables
+ *
+ * Copyright (C) 2026 Stefan Reinauer
+ *
+ * See the file "COPYING" for further information about
+ * the copyright and warranty status of this work.
+ */
+
+#ifndef _H_EFI_RUNTIME_FLASH
+#define _H_EFI_RUNTIME_FLASH
+
+#include "runtime.h"
+
+#pragma GCC visibility push(hidden)
+
+/* All offsets are in the region for the variables, and offsets and sizes are
+ * multiples of 8. These return nonzero if they fail. */
+int flash_read(uint32_t offset, void *buf, uint32_t size);
+int flash_program(uint32_t offset, const void *buf, uint32_t size);
+int flash_erase(uint32_t offset);	/* one block */
+
+#pragma GCC visibility pop
+
+#endif /* _H_EFI_RUNTIME_FLASH */

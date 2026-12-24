@@ -8,13 +8,11 @@
  */
 
 #include "runtime.h"
+#include "varlog.h"
 
 #define VAR_STORE_SIZE	(128 * 1024)
-#define VAR_NV		0x01
-#define VAR_BOOT	0x02
-#define VAR_RUNTIME	0x04
-#define VAR_APPEND	0x40
-#define VAR_KNOWN	(VAR_NV | VAR_BOOT | VAR_RUNTIME | VAR_APPEND)
+#define VAR_NAME_MAX	1024		/* characters */
+#define VAR_RESERVED	(sizeof(struct variable) + 2 * (VAR_NAME_MAX + 1) + 6)
 
 static efi_runtime_services_t rt;
 
@@ -45,19 +43,24 @@ void *memset(void *dst, int c, unsigned long n)
 	return dst;
 }
 
-static void update_crc(efi_table_hdr_t *hdr)
+uint32_t crc32(const void *data, uint32_t size)
 {
-	const uint8_t *p = (const uint8_t *)hdr;
-	uint32_t crc = ~0U, n = hdr->header_size;
+	const uint8_t *p = data;
+	uint32_t crc = ~0U;
 	int i;
 
-	hdr->crc32 = 0;
-	while (n--) {
+	while (size--) {
 		crc ^= *p++;
 		for (i = 0; i < 8; i++)
 			crc = crc >> 1 ^ (crc & 1 ? 0xedb88320 : 0);
 	}
-	hdr->crc32 = ~crc;
+	return ~crc;
+}
+
+static void update_crc(efi_table_hdr_t *hdr)
+{
+	hdr->crc32 = 0;
+	hdr->crc32 = crc32(hdr, hdr->header_size);
 }
 
 /*
@@ -165,10 +168,13 @@ static efi_status_t EFIAPI set_virtual_address_map(efi_uintn_t map_size,
 		virtual_map = 0;
 		return EFI_NOT_FOUND;
 	}
-	/* The clock can have registers in memory */
+	/* The clock and the flash can have registers in memory */
 	if (rt_data.platform.rtc &&
 	    find_delta(rt_data.platform.rtc, &data_delta))
 		rt_data.platform.rtc += data_delta;
+	if (rt_data.platform.flash.type &&
+	    find_delta(rt_data.platform.flash.regs, &data_delta))
+		rt_data.platform.flash.regs += data_delta;
 	virtual_map = 0;
 	done = 1;
 
@@ -183,19 +189,10 @@ static efi_status_t EFIAPI set_virtual_address_map(efi_uintn_t map_size,
 }
 
 /*
- * Variables. They are kept in RAM and lost when the machine is reset. The
- * records are stored one after the other, new ones at the end.
+ * Variables. The services work with a copy in RAM, varlog.c keeps the ones
+ * that survive a reset. The records are stored one after the other, new ones
+ * at the end.
  */
-struct variable {
-	uint32_t size;			/* of the record, a multiple of 8 */
-	uint32_t attributes;
-	uint32_t name_size;		/* in bytes, with the final 0 */
-	uint32_t data_size;
-	efi_guid_t vendor;
-	efi_char16_t name[];
-	/* followed by the data */
-};
-
 static uint8_t store[VAR_STORE_SIZE] __attribute__((aligned(8)));
 static uint32_t store_used;
 
@@ -227,16 +224,24 @@ static int visible(const struct variable *v)
 	return !rt_data.at_runtime || (v->attributes & VAR_RUNTIME);
 }
 
-static struct variable *find_variable(const efi_char16_t *name,
-				      const efi_guid_t *vendor)
+/* Also one that the operating system may not see */
+static struct variable *find_any(const efi_char16_t *name,
+				 const efi_guid_t *vendor)
 {
 	struct variable *v;
 
 	for (v = FIRST_VAR; v < END_VAR; v = NEXT_VAR(v))
-		if (visible(v) && same_guid(&v->vendor, vendor) &&
-		    same_name(v->name, name))
+		if (same_guid(&v->vendor, vendor) && same_name(v->name, name))
 			return v;
 	return 0;
+}
+
+static struct variable *find_variable(const efi_char16_t *name,
+				      const efi_guid_t *vendor)
+{
+	struct variable *v = find_any(name, vendor);
+
+	return v && visible(v) ? v : 0;
 }
 
 static void remove_variable(struct variable *v)
@@ -248,6 +253,43 @@ static void remove_variable(struct variable *v)
 	for (p = (uint8_t *)v; p < end; p++)
 		*p = p[size];
 	store_used -= size;
+}
+
+struct variable *next_variable(struct variable *v)
+{
+	v = NEXT_VAR(v);
+	return v < END_VAR ? v : 0;
+}
+
+struct variable *first_variable(void)
+{
+	return store_used ? FIRST_VAR : 0;
+}
+
+struct variable *new_variable(uint32_t *size)
+{
+	*size = VAR_STORE_SIZE - store_used;
+	return END_VAR;
+}
+
+void add_variable(struct variable *v)
+{
+	struct variable *old = find_variable(v->name, &v->vendor);
+
+	if (v->data_size)
+		store_used += v->size;
+	if (old)
+		remove_variable(old);
+}
+
+static int same_data(const struct variable *v, const uint8_t *data)
+{
+	uint32_t i;
+
+	for (i = 0; i < v->data_size; i++)
+		if (VAR_DATA(v)[i] != data[i])
+			return 0;
+	return 1;
 }
 
 static efi_status_t EFIAPI get_variable(const efi_char16_t *name,
@@ -310,7 +352,8 @@ static efi_status_t EFIAPI set_variable(const efi_char16_t *name,
 {
 	struct variable *old, *v;
 	uint32_t append = attributes & VAR_APPEND;
-	uint32_t name_size, old_size, need;
+	uint32_t name_size, old_size, need, i;
+	efi_status_t status;
 
 	if (!name || !*name || !vendor || (size && !buf))
 		return EFI_INVALID_PARAMETER;
@@ -327,27 +370,37 @@ static efi_status_t EFIAPI set_variable(const efi_char16_t *name,
 	if (!attributes || (!size && !append)) {
 		if (!old)
 			return EFI_NOT_FOUND;
-		remove_variable(old);
-		return EFI_SUCCESS;
+		attributes = old->attributes;	/* a record without data */
+		size = 0;
+		append = 0;
+	} else {
+		if (rt_data.at_runtime &&
+		    (attributes & (VAR_NV | VAR_RUNTIME)) != (VAR_NV | VAR_RUNTIME))
+			return EFI_INVALID_PARAMETER;
+		if (old && old->attributes != attributes)
+			return EFI_INVALID_PARAMETER;
+		/* It would replace the hidden one after a reset */
+		if (!old && find_any(name, vendor))
+			return EFI_INVALID_PARAMETER;
+		if (!size)
+			return EFI_SUCCESS;
+		/* Do not wear out the flash */
+		if (old && !append && old->data_size == size && same_data(old, buf))
+			return EFI_SUCCESS;
 	}
-	if (rt_data.at_runtime &&
-	    (attributes & (VAR_NV | VAR_RUNTIME)) != (VAR_NV | VAR_RUNTIME))
-		return EFI_INVALID_PARAMETER;
-	if (old && old->attributes != attributes)
-		return EFI_INVALID_PARAMETER;
-	if (!size)
-		return EFI_SUCCESS;
 
 	for (name_size = 0; name[name_size]; name_size++)
-		if (name_size >= VAR_STORE_SIZE / 4)
+		if (name_size >= VAR_NAME_MAX)
 			return EFI_INVALID_PARAMETER;
 	name_size = (name_size + 1) * sizeof(*name);
 	old_size = append && old ? old->data_size : 0;
 	if (size > VAR_STORE_SIZE - store_used)
 		return EFI_OUT_OF_RESOURCES;
 	need = (sizeof(*v) + name_size + old_size + size + 7) & ~7;
-	/* The new record is complete before the old one goes away */
-	if (need > VAR_STORE_SIZE - store_used)
+	/* The new record is complete before the old one goes away. There is
+	 * always space to delete a variable. */
+	if (need > VAR_STORE_SIZE - store_used - (size ? VAR_RESERVED : 0) ||
+	    (size && VAR_STORE_SIZE - store_used < VAR_RESERVED))
 		return EFI_OUT_OF_RESOURCES;
 
 	v = END_VAR;
@@ -360,9 +413,15 @@ static efi_status_t EFIAPI set_variable(const efi_char16_t *name,
 	if (old_size)
 		memcpy(VAR_DATA(v), VAR_DATA(old), old_size);
 	memcpy(VAR_DATA(v) + old_size, buf, size);
-	store_used += need;
-	if (old)
-		remove_variable(old);
+	for (i = sizeof(*v) + name_size + old_size + size; i < need; i++)
+		((uint8_t *)v)[i] = 0;
+
+	if (attributes & VAR_NV) {
+		status = varlog_write(v, old);
+		if (status != EFI_SUCCESS)
+			return status;
+	}
+	add_variable(v);
 	return EFI_SUCCESS;
 }
 
@@ -373,8 +432,10 @@ static efi_status_t EFIAPI query_variable_info(uint32_t attributes, uint64_t *ma
 		return EFI_INVALID_PARAMETER;
 	if (attributes & ~VAR_KNOWN)
 		return EFI_UNSUPPORTED;
-	*max = VAR_STORE_SIZE;
-	*remaining = VAR_STORE_SIZE - store_used;
+	*max = VAR_STORE_SIZE - VAR_RESERVED;
+	if ((attributes & VAR_NV) && varlog_size() && varlog_size() < *max)
+		*max = varlog_size();
+	*remaining = *max > store_used ? *max - store_used : 0;
 	*max_size = *remaining > sizeof(struct variable) ?
 		    *remaining - sizeof(struct variable) : 0;
 	return EFI_SUCCESS;
@@ -453,6 +514,7 @@ void rt_init(void)
 	rt.query_capsule_capabilities = query_capsule_capabilities;
 	rt.query_variable_info = query_variable_info;
 
+	rt_data.load_variables = varlog_load;
 	rt_data.st.firmware_vendor = rt_data.vendor;
 	rt_data.st.runtime_services = &rt;
 	rt_data.st.configuration_table = rt_data.config_tables;

@@ -20,6 +20,25 @@ void efi_bind_forth(void);
 unsigned int efi_go(void);
 
 /* Provided by the architecture. Addresses are physical, 0 if there is none. */
+/* Flash for the variables, with a driver in lib/efi/runtime/flash.c */
+enum {
+	EFI_FLASH_NONE,
+	EFI_FLASH_SPI_HW,		/* Intel SPI, hardware sequencing */
+	EFI_FLASH_SPI_SW,		/* Intel SPI, software sequencing */
+	EFI_FLASH_CFI,			/* parallel, Intel command set */
+};
+
+struct efi_flash {
+	uint64_t regs;			/* CFI: address of the region */
+	uint32_t offset;		/* of the region in the chip */
+	uint32_t size;			/* of the region */
+	uint32_t block;			/* size that can be erased */
+	uint8_t type;
+	uint8_t erase_command;		/* software sequencing */
+	uint8_t bank_width;		/* CFI, in bytes */
+	uint8_t device_width;
+};
+
 struct efi_platform {
 	const void *acpi;		/* RSDP */
 	const void *smbios;
@@ -30,6 +49,7 @@ struct efi_platform {
 	uint8_t s5_typ_a, s5_typ_b;
 	uint8_t psci_smc;		/* instruction that calls PSCI */
 	uint32_t boot_hart;		/* RISC-V */
+	struct efi_flash flash;
 };
 
 /* Tables that QEMU provides. The flags are for the FADT, if it says that there

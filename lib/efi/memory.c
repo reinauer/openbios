@@ -92,7 +92,8 @@ static efi_status_t set_type(unsigned int i, uint64_t start, uint64_t end,
 }
 
 /* Registers that the runtime services need */
-static uint64_t runtime_mmio;
+static uint64_t runtime_mmio[2];
+static unsigned int n_runtime_mmio;
 
 static int find_region(uint64_t start, uint64_t end)
 {
@@ -285,7 +286,7 @@ efi_status_t EFIAPI efi_get_memory_map(efi_uintn_t *size, efi_memory_desc_t *map
 {
 	efi_uintn_t need = n_regions * sizeof(*map);
 	efi_uintn_t have;
-	unsigned int i;
+	unsigned int i, j;
 
 	if (!size)
 		return EFI_INVALID_PARAMETER;
@@ -313,8 +314,9 @@ efi_status_t EFIAPI efi_get_memory_map(efi_uintn_t *size, efi_memory_desc_t *map
 			break;
 		case EFI_MEMORY_MAPPED_IO:
 			map[i].attribute = EFI_MEMORY_UC;
-			if (runtime_mmio && regions[i].start == runtime_mmio)
-				map[i].attribute |= EFI_MEMORY_RUNTIME;
+			for (j = 0; j < n_runtime_mmio; j++)
+				if (regions[i].start == runtime_mmio[j])
+					map[i].attribute |= EFI_MEMORY_RUNTIME;
 			break;
 		case EFI_RUNTIME_SERVICES_CODE:
 		case EFI_RUNTIME_SERVICES_DATA:
@@ -341,7 +343,7 @@ void efi_set_memory_type(uint64_t memory, efi_uintn_t pages, uint32_t type)
 		set_type(i, start, start + pages, type);
 }
 
-void efi_add_runtime_mmio(uint64_t addr, efi_uintn_t pages)
+int efi_add_runtime_mmio(uint64_t addr, efi_uintn_t pages)
 {
 	uint64_t start = addr >> EFI_PAGE_SHIFT;
 	unsigned int i = 0;
@@ -349,11 +351,13 @@ void efi_add_runtime_mmio(uint64_t addr, efi_uintn_t pages)
 	while (i < n_regions && regions[i].end <= start)
 		i++;
 	if (n_regions == MAX_REGIONS ||
+	    n_runtime_mmio == sizeof(runtime_mmio) / sizeof(runtime_mmio[0]) ||
 	    (i < n_regions && regions[i].start < start + pages))
-		return;
+		return -1;
 	insert_region(i, start, start + pages, EFI_MEMORY_MAPPED_IO);
-	runtime_mmio = start;
+	runtime_mmio[n_runtime_mmio++] = start;
 	map_key++;
+	return 0;
 }
 
 /*

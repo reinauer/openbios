@@ -34,6 +34,8 @@ image.py            makes the disk images: FAT, MBR, GPT, Sun label, and a
 forth/ieee1275.fs   Forth tests for words the Hayes suite in
                     forth/bootstrap/hayes.fs does not know
 fcode/control.fth   an FCode program
+varlog.c            runs the code for UEFI variables in flash on the host, and
+                    switches the power off after each flash operation
 
 A test is a function in cases.py. It starts the machine with t.boot() and
 types Forth with c.command(), which returns what was printed:

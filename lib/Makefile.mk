@@ -38,7 +38,7 @@ OPENBIOS_DICT_SRCS += \
 # own. Undefined symbols are an error here. The architecture provides
 # efi_runtime.c with the functions for its clock and reset.
 
-EFI_RT_OBJS := $(ODIR)/target/lib/efi/runtime/runtime.o \
+EFI_RT_OBJS := $(addprefix $(ODIR)/target/lib/efi/runtime/,flash.o runtime.o varlog.o) \
 	$(ODIR)/target/arch/$(if $(CONFIG_X86),x86,$(ARCH))/efi_runtime.o
 # The linker for bare-metal RISC-V has no -pie. Relaxing could turn addresses
 # relative to the code into absolute ones.

@@ -515,6 +515,7 @@ struct efi_rt_data {
 	efi_config_table_t config_tables[EFI_MAX_CONFIG_TABLES];
 	struct efi_platform platform;
 	int at_runtime;			/* boot services are gone */
+	void (*load_variables)(void);	/* when platform is set */
 };
 
 /* runtime_load.c */
@@ -553,7 +554,8 @@ void efi_memory_init(void);
 efi_status_t efi_reserve(uint64_t base, uint64_t size, uint32_t type);
 efi_uintn_t efi_memory_map_key(void);
 void efi_set_memory_type(uint64_t memory, efi_uintn_t pages, uint32_t type);
-void efi_add_runtime_mmio(uint64_t addr, efi_uintn_t pages);
+int efi_add_runtime_mmio(uint64_t addr, efi_uintn_t pages);	/* 0: ok */
+void efi_find_flash(struct efi_flash *flash);	/* bridge.c */
 void *efi_alloc(efi_uintn_t size);	/* zeroed boot services data */
 void efi_free(void *p);
 efi_status_t EFIAPI efi_allocate_pages(uint32_t how, uint32_t type,

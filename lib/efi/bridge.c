@@ -50,6 +50,33 @@ void *efi_read_fw_cfg(const char *name, uint32_t *size)
 	return cell2pointer(POP());
 }
 
+/* See nor-efi-region in drivers/nor-flash.fs */
+void efi_find_flash(struct efi_flash *flash)
+{
+	uint32_t type;
+
+	feval("\" (efi-flash)\" $find");
+	if (!POP()) {
+		POP();
+		POP();
+		return;
+	}
+	POP();
+	if (eword("(efi-flash)", 0) || !POP())
+		return;
+	flash->block = POP();
+	flash->size = POP();
+	flash->offset = POP();
+	type = POP();
+	flash->regs = POP();
+	flash->type = type;
+	flash->erase_command = type >> 8;
+	flash->bank_width = type >> 8;
+	flash->device_width = type >> 16;
+	if (flash->type == EFI_FLASH_CFI)
+		flash->regs += flash->offset;
+}
+
 void efi_quiesce(void)
 {
 	eword("quiesce", 0);
