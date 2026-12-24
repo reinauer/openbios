@@ -21,7 +21,7 @@ endif
 ifeq ($(CONFIG_HOST_UNIX),)
 lib-y                       += elf_info.o heap.o memmap.o runtime.o
 lib-$(CONFIG_COREBOOT)      += coreboot_info.o
-lib-$(CONFIG_EFI)           += $(addprefix efi/,boottime.o bridge.o console.o disk.o file.o image.o memory.o)
+lib-$(CONFIG_EFI)           += $(addprefix efi/,boottime.o bridge.o console.o disk.o file.o image.o memory.o runtime_load.o)
 endif
 
 LIBOPENBIOS_OBJS := $(addprefix $(ODIR)/target/lib/,$(lib-y))
@@ -31,6 +31,24 @@ $(eval $(call add-target-lib,openbios,$(LIBOPENBIOS_OBJS)))
 OPENBIOS_DICT_SRCS += \
 	lib/clib.fs \
 	lib/helpers.fs
+
+# The UEFI runtime services outlive the firmware, so they are linked on their
+# own. Undefined symbols are an error here. The architecture provides
+# efi_runtime.c with the functions for its clock and reset.
+
+EFI_RT_OBJS := $(ODIR)/target/lib/efi/runtime/runtime.o \
+	$(ODIR)/target/arch/$(if $(CONFIG_X86),x86,$(ARCH))/efi_runtime.o
+EFI_RT_LDS  := $(SRCDIR)/lib/efi/runtime/runtime.lds
+EFI_RT_BIN  := $(ODIR)/efi-runtime.bin
+EFI_RT_HDR  := $(ODIR)/target/include/efi-runtime.h
+
+$(EFI_RT_BIN): $(EFI_RT_OBJS) $(EFI_RT_LDS)
+	$(call quiet-command,$(LD) -pie --no-dynamic-linker -z noexecstack -z norelro --no-warn-rwx-segments -T $(EFI_RT_LDS) -o $@.elf $(EFI_RT_OBJS) && $(TARGET)objcopy -O binary $@.elf $@,"  LINK  $(TARGET_DIR)$@")
+
+$(EFI_RT_HDR): $(EFI_RT_BIN) $(GEN_FORTH_BUNDLE)
+	$(call quiet-command,$(GEN_FORTH_BUNDLE) --bin-to-c efi_runtime_image -o $@ $<,"  GEN   $(TARGET_DIR)$@")
+
+$(ODIR)/target/lib/efi/runtime_load.o: $(EFI_RT_HDR)
 
 # Freestanding compiler runtime helpers (linked after --no-whole-archive)
 

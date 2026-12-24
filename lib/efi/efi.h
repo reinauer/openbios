@@ -13,6 +13,7 @@
 #define _H_EFI
 
 #include "asm/types.h"
+#include "libopenbios/efi.h"
 
 #ifdef __x86_64__
 #define EFIAPI		__attribute__((ms_abi))
@@ -72,6 +73,7 @@ typedef struct {
 
 #define EFI_SYSTEM_TABLE_SIGNATURE	0x5453595320494249ULL
 #define EFI_BOOT_SERVICES_SIGNATURE	0x56524553544f4f42ULL
+#define EFI_RUNTIME_SERVICES_SIGNATURE	0x56524553544e5552ULL
 #define EFI_REVISION			((2 << 16) | 100)
 
 /* Memory */
@@ -308,7 +310,7 @@ typedef struct {
 	efi_text_output_t *con_out;
 	efi_handle_t std_err_handle;
 	efi_text_output_t *std_err;
-	void *runtime_services;
+	void *runtime_services;		/* efi_runtime_services_t */
 	efi_boot_services_t *boot_services;
 	efi_uintn_t number_of_table_entries;
 	efi_config_table_t *configuration_table;
@@ -363,6 +365,8 @@ typedef struct {
 	uint8_t daylight, pad2;
 } efi_time_t;
 
+#define EFI_UNSPECIFIED_TIMEZONE	0x7ff
+
 typedef struct {
 	uint64_t size;
 	uint64_t file_size;
@@ -408,10 +412,59 @@ typedef struct efi_file_system {
 	efi_status_t (EFIAPI *open_volume)(struct efi_file_system *, efi_file_t **);
 } efi_file_system_t;
 
+/* Runtime services */
+typedef struct {
+	uint32_t resolution;
+	uint32_t accuracy;
+	efi_bool_t sets_to_zero;
+} efi_time_caps_t;
+
+enum efi_reset_type { EFI_RESET_COLD, EFI_RESET_WARM, EFI_RESET_SHUTDOWN };
+
+typedef struct {
+	efi_table_hdr_t hdr;
+	efi_status_t (EFIAPI *get_time)(efi_time_t *, efi_time_caps_t *);
+	efi_status_t (EFIAPI *set_time)(efi_time_t *);
+	efi_status_t (EFIAPI *get_wakeup_time)(efi_bool_t *, efi_bool_t *,
+					       efi_time_t *);
+	efi_status_t (EFIAPI *set_wakeup_time)(efi_bool_t, efi_time_t *);
+	efi_status_t (EFIAPI *set_virtual_address_map)(efi_uintn_t, efi_uintn_t,
+						       uint32_t, efi_memory_desc_t *);
+	efi_status_t (EFIAPI *convert_pointer)(efi_uintn_t, void **);
+	efi_status_t (EFIAPI *get_variable)(const efi_char16_t *, const efi_guid_t *,
+					    uint32_t *, efi_uintn_t *, void *);
+	efi_status_t (EFIAPI *get_next_variable_name)(efi_uintn_t *, efi_char16_t *,
+						      efi_guid_t *);
+	efi_status_t (EFIAPI *set_variable)(const efi_char16_t *, const efi_guid_t *,
+					    uint32_t, efi_uintn_t, const void *);
+	efi_status_t (EFIAPI *get_next_high_monotonic_count)(uint32_t *);
+	void (EFIAPI *reset_system)(uint32_t, efi_status_t, efi_uintn_t, void *);
+	efi_status_t (EFIAPI *update_capsule)(void **, efi_uintn_t, uint64_t);
+	efi_status_t (EFIAPI *query_capsule_capabilities)(void **, efi_uintn_t,
+							  uint64_t *, uint32_t *);
+	efi_status_t (EFIAPI *query_variable_info)(uint32_t, uint64_t *, uint64_t *,
+						   uint64_t *);
+} efi_runtime_services_t;
+
+#define EFI_MAX_CONFIG_TABLES	16
+
+/* The part of the runtime image that the boot services use as well */
+struct efi_rt_data {
+	efi_system_table_t st;
+	efi_char16_t vendor[16];
+	efi_config_table_t config_tables[EFI_MAX_CONFIG_TABLES];
+	struct efi_platform platform;
+	int at_runtime;			/* boot services are gone */
+};
+
+/* runtime_load.c */
+extern struct efi_rt_data *efi_rt;
+#define efi_st	(efi_rt->st)
+int efi_runtime_init(void);
+
 /* boottime.c */
 extern int efi_exited;			/* ExitBootServices() was successful */
 extern efi_boot_services_t efi_bs;
-extern efi_system_table_t efi_st;
 extern const efi_guid_t efi_guid_loaded_image;
 extern const efi_guid_t efi_guid_loaded_image_device_path;
 extern const efi_guid_t efi_guid_device_path;
@@ -435,6 +488,7 @@ efi_device_path_t *efi_append_node(const efi_device_path_t *dp, uint8_t type,
 void efi_memory_init(void);
 efi_status_t efi_reserve(uint64_t base, uint64_t size, uint32_t type);
 efi_uintn_t efi_memory_map_key(void);
+void efi_set_memory_type(uint64_t memory, efi_uintn_t pages, uint32_t type);
 void *efi_alloc(efi_uintn_t size);	/* zeroed boot services data */
 void efi_free(void *p);
 efi_status_t EFIAPI efi_allocate_pages(uint32_t how, uint32_t type,

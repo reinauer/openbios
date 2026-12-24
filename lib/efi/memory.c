@@ -281,6 +281,16 @@ efi_status_t EFIAPI efi_get_memory_map(efi_uintn_t *size, efi_memory_desc_t *map
 	return EFI_SUCCESS;
 }
 
+/* For pages that are allocated already */
+void efi_set_memory_type(uint64_t memory, efi_uintn_t pages, uint32_t type)
+{
+	uint64_t start = memory >> EFI_PAGE_SHIFT;
+	int i = find_region(start, start + pages);
+
+	if (i >= 0)
+		set_type(i, start, start + pages, type);
+}
+
 /*
  * Pool memory. Small requests are rounded up to a power of two and served
  * from one page at a time. Freed blocks go to a list for their size and

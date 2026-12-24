@@ -176,17 +176,22 @@ long efi_read_fat(unsigned long file, uint64_t pos, void *buf, efi_uintn_t size)
 }
 
 /* The services keep their state, so that drivers can stay in memory */
-static void init_once(void)
+static int init_once(void)
 {
 	static int done;
 
 	if (done)
-		return;
-	done = 1;
+		return 1;
 	efi_memory_init();
+	if (efi_runtime_init()) {
+		printk("No memory for the EFI runtime services\n");
+		return 0;
+	}
+	done = 1;
 	efi_boottime_init();
 	efi_console_init();
 	efi_disk_init();
+	return 1;
 }
 
 /* ( -- ) Called by the pe-loader package */
@@ -209,7 +214,8 @@ unsigned int efi_go(void)
 	feval("load-size");
 	size = POP();
 
-	init_once();
+	if (!init_once())
+		return 1;
 
 	/* Keep the allocator away from the file while it is in use */
 	status = efi_reserve(base, size, EFI_BOOT_SERVICES_DATA);
@@ -248,7 +254,8 @@ static void boot_device(void)
 			return;
 	}
 
-	init_once();
+	if (!init_once())
+		return;
 	while ((volume = efi_next_volume(volume, device))) {
 		dp = efi_append_node(efi_get_protocol(volume, &efi_guid_device_path),
 				     EFI_DP_MEDIA, EFI_DP_FILE, path, sizeof(path));

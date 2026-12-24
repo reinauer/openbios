@@ -23,7 +23,7 @@ x86-y := \
 
 ifeq ($(CONFIG_AMD64),y)
 x86-y += start64.o entry64.o
-x86-$(CONFIG_EFI) += efi_entry.o
+x86-$(CONFIG_EFI) += efi.o efi_entry.o
 
 # Position independent, see start64.c. Boot loaders only take ELF32 files.
 X86_LDFLAGS := -pie --no-dynamic-linker -z noexecstack -z norelro \

@@ -36,12 +36,17 @@ static const efi_guid_t guid_virtual_address_change =
 static const efi_guid_t guid_before_exit_boot_services =
 	{ 0x8be0e274, 0x3970, 0x4b44, { 0x80, 0xc5, 0x1a, 0xb9, 0x50, 0x2f, 0x3b, 0xfc } };
 
+/* Configuration tables */
+static const efi_guid_t guid_acpi10 =
+	{ 0xeb9d2d30, 0x2d88, 0x11d3, { 0x9a, 0x16, 0x00, 0x90, 0x27, 0x3f, 0xc1, 0x4d } };
+static const efi_guid_t guid_acpi20 =
+	{ 0x8868e871, 0xe4f1, 0x11d3, { 0xbc, 0x22, 0x00, 0x80, 0xc7, 0x3c, 0x88, 0x81 } };
+static const efi_guid_t guid_smbios =
+	{ 0xeb9d2d31, 0x2d88, 0x11d3, { 0x9a, 0x16, 0x00, 0x90, 0x27, 0x3f, 0xc1, 0x4d } };
+static const efi_guid_t guid_smbios3 =
+	{ 0xf2fd1544, 0x9794, 0x4a2c, { 0x99, 0x2e, 0xe5, 0xbb, 0xcf, 0x20, 0xe3, 0x94 } };
+
 int efi_exited;
-
-static const efi_char16_t vendor[] = u"OpenBIOS";
-
-#define MAX_CONFIG_TABLES 16
-static efi_config_table_t config_tables[MAX_CONFIG_TABLES];
 
 int efi_guid_equal(const efi_guid_t *a, const efi_guid_t *b)
 {
@@ -926,6 +931,7 @@ static efi_status_t EFIAPI efi_disconnect_controller(efi_handle_t controller,
 static efi_status_t EFIAPI efi_install_config_table(const efi_guid_t *guid,
 						    void *table)
 {
+	efi_config_table_t *config_tables = efi_rt->config_tables;
 	efi_uintn_t n = efi_st.number_of_table_entries;
 	efi_uintn_t i;
 
@@ -935,7 +941,7 @@ static efi_status_t EFIAPI efi_install_config_table(const efi_guid_t *guid,
 		if (efi_guid_equal(&config_tables[i].guid, guid))
 			break;
 	if (table) {
-		if (i == MAX_CONFIG_TABLES)
+		if (i == EFI_MAX_CONFIG_TABLES)
 			return EFI_OUT_OF_RESOURCES;
 		config_tables[i].guid = *guid;
 		config_tables[i].table = table;
@@ -975,6 +981,7 @@ static efi_status_t EFIAPI efi_exit_boot_services(efi_handle_t handle,
 
 	/* No calls into Forth from here on */
 	efi_exited = 1;
+	efi_rt->at_runtime = 1;
 	efi_st.con_in_handle = NULL;
 	efi_st.con_in = NULL;
 	efi_st.con_out_handle = NULL;
@@ -1064,20 +1071,25 @@ efi_boot_services_t efi_bs = {
 	.create_event_ex = efi_create_event_ex,
 };
 
-efi_system_table_t efi_st = {
-	.hdr = {
-		.signature = EFI_SYSTEM_TABLE_SIGNATURE,
-		.revision = EFI_REVISION,
-		.header_size = sizeof(efi_st),
-	},
-	.firmware_vendor = vendor,
-	.firmware_revision = 0x00010001,
-	.boot_services = &efi_bs,
-	.configuration_table = config_tables,
-};
+static void install_table(const efi_guid_t *guid, const void *table)
+{
+	if (table)
+		efi_install_config_table(guid, (void *)table);
+}
 
 void efi_boottime_init(void)
 {
+	const struct efi_platform *p = &efi_rt->platform;
+	const uint8_t *rsdp = p->acpi;
+	efi_runtime_services_t *rt = efi_st.runtime_services;
+
+	efi_st.boot_services = &efi_bs;
 	efi_update_crc(&efi_bs.hdr);
+	efi_update_crc(&rt->hdr);
 	efi_update_crc(&efi_st.hdr);
+
+	/* Byte 15 is the revision */
+	install_table(rsdp && rsdp[15] >= 2 ? &guid_acpi20 : &guid_acpi10, rsdp);
+	install_table(&guid_smbios, p->smbios);
+	install_table(&guid_smbios3, p->smbios3);
 }

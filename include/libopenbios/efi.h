@@ -10,11 +10,24 @@
 #ifndef _H_LIBOPENBIOS_EFI
 #define _H_LIBOPENBIOS_EFI
 
+#include "asm/types.h"
+
 #define LS_PE	4	/* pe in forth/debugging/client.fs */
 
 void efi_bind_forth(void);
 
 /* Run the PE file at load-base and return its status */
 unsigned int efi_go(void);
+
+/* Provided by the architecture. Addresses are physical, 0 if there is none. */
+struct efi_platform {
+	const void *acpi;		/* RSDP */
+	const void *smbios;
+	const void *smbios3;
+	uint16_t pm1a_cnt, pm1b_cnt;	/* ACPI registers to enter S5 */
+	uint8_t s5_typ_a, s5_typ_b;
+};
+
+void arch_efi_platform(struct efi_platform *p);
 
 #endif /* _H_LIBOPENBIOS_EFI */

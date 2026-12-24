@@ -1,0 +1,436 @@
+/*
+ * UEFI runtime services
+ *
+ * Copyright (C) 2026 Stefan Reinauer
+ *
+ * See the file "COPYING" for further information about
+ * the copyright and warranty status of this work.
+ */
+
+#include "runtime.h"
+
+#define VAR_STORE_SIZE	(128 * 1024)
+#define VAR_NV		0x01
+#define VAR_BOOT	0x02
+#define VAR_RUNTIME	0x04
+#define VAR_APPEND	0x40
+#define VAR_KNOWN	(VAR_NV | VAR_BOOT | VAR_RUNTIME | VAR_APPEND)
+
+static efi_runtime_services_t rt;
+
+/* The compiler may call these */
+void *memcpy(void *dst, const void *src, unsigned long n);
+void *memset(void *dst, int c, unsigned long n);
+
+void *memcpy(void *dst, const void *src, unsigned long n)
+{
+	char *d = dst;
+	const char *s = src;
+
+	while (n--) {
+		*d++ = *s++;
+		__asm__ __volatile__("");	/* not a call to memcpy */
+	}
+	return dst;
+}
+
+void *memset(void *dst, int c, unsigned long n)
+{
+	char *d = dst;
+
+	while (n--) {
+		*d++ = c;
+		__asm__ __volatile__("");
+	}
+	return dst;
+}
+
+static void update_crc(efi_table_hdr_t *hdr)
+{
+	const uint8_t *p = (const uint8_t *)hdr;
+	uint32_t crc = ~0U, n = hdr->header_size;
+	int i;
+
+	hdr->crc32 = 0;
+	while (n--) {
+		crc ^= *p++;
+		for (i = 0; i < 8; i++)
+			crc = crc >> 1 ^ (crc & 1 ? 0xedb88320 : 0);
+	}
+	hdr->crc32 = ~crc;
+}
+
+/*
+ * Time
+ */
+static efi_status_t EFIAPI get_time(efi_time_t *time, efi_time_caps_t *caps)
+{
+	if (!time)
+		return EFI_INVALID_PARAMETER;
+	if (caps) {
+		caps->resolution = 1;
+		caps->accuracy = 50000000;	/* 50 ppm */
+		caps->sets_to_zero = 0;
+	}
+	return rt_get_time(time);
+}
+
+static efi_status_t EFIAPI set_time(efi_time_t *time)
+{
+	return EFI_UNSUPPORTED;
+}
+
+static efi_status_t EFIAPI get_wakeup_time(efi_bool_t *enabled, efi_bool_t *pending,
+					   efi_time_t *time)
+{
+	return EFI_UNSUPPORTED;
+}
+
+static efi_status_t EFIAPI set_wakeup_time(efi_bool_t enable, efi_time_t *time)
+{
+	return EFI_UNSUPPORTED;
+}
+
+/*
+ * Virtual addresses
+ */
+static const efi_memory_desc_t *virtual_map;
+static efi_uintn_t virtual_map_size, virtual_desc_size;
+
+/* Distance from the physical to the virtual address */
+static int find_delta(uint64_t addr, uint64_t *delta)
+{
+	const uint8_t *p = (const uint8_t *)virtual_map;
+	efi_uintn_t i;
+
+	for (i = 0; i + virtual_desc_size <= virtual_map_size;
+	     i += virtual_desc_size) {
+		const efi_memory_desc_t *d = (const void *)(p + i);
+
+		if ((d->attribute & EFI_MEMORY_RUNTIME) &&
+		    addr >= d->physical_start &&
+		    addr - d->physical_start < d->number_of_pages * EFI_PAGE_SIZE) {
+			*delta = d->virtual_start - d->physical_start;
+			return 1;
+		}
+	}
+	return 0;
+}
+
+static efi_status_t EFIAPI convert_pointer(efi_uintn_t optional, void **address)
+{
+	uint64_t delta;
+
+	if (!address || (!*address && !(optional & 1)))
+		return EFI_INVALID_PARAMETER;
+	if (!virtual_map)
+		return EFI_UNSUPPORTED;
+	if (!*address)
+		return EFI_SUCCESS;
+	if (!find_delta((uint64_t)*address, &delta))
+		return EFI_NOT_FOUND;
+	*address = (void *)((uint64_t)*address + delta);
+	return EFI_SUCCESS;
+}
+
+static efi_status_t EFIAPI set_virtual_address_map(efi_uintn_t map_size,
+						   efi_uintn_t desc_size,
+						   uint32_t version,
+						   efi_memory_desc_t *map)
+{
+	static int done;
+	uint64_t base = (uint64_t)_image;
+	const struct efi_rela *r;
+	uint64_t delta, data_delta;
+
+	if (!rt_data.at_runtime || done)
+		return EFI_UNSUPPORTED;
+	if (version != 1 || desc_size < sizeof(*map) || !map)
+		return EFI_INVALID_PARAMETER;
+
+	virtual_map = map;
+	virtual_map_size = map_size;
+	virtual_desc_size = desc_size;
+	/* Code refers to data relative to its own address */
+	if (!find_delta(base, &delta) || !find_delta((uint64_t)_data, &data_delta) ||
+	    delta != data_delta) {
+		virtual_map = 0;
+		return EFI_NOT_FOUND;
+	}
+	virtual_map = 0;
+	done = 1;
+
+	/* This includes the pointers in the tables */
+	for (r = (const void *)_rela; r < (const struct efi_rela *)_erela; r++)
+		*(uint64_t *)(base + r->offset) += delta;
+	update_crc(&rt_data.st.hdr);
+	update_crc(&rt.hdr);
+	return EFI_SUCCESS;
+}
+
+/*
+ * Variables. They are kept in RAM and lost when the machine is reset. The
+ * records are stored one after the other, new ones at the end.
+ */
+struct variable {
+	uint32_t size;			/* of the record, a multiple of 8 */
+	uint32_t attributes;
+	uint32_t name_size;		/* in bytes, with the final 0 */
+	uint32_t data_size;
+	efi_guid_t vendor;
+	efi_char16_t name[];
+	/* followed by the data */
+};
+
+static uint8_t store[VAR_STORE_SIZE] __attribute__((aligned(8)));
+static uint32_t store_used;
+
+#define FIRST_VAR	((struct variable *)store)
+#define NEXT_VAR(v)	((struct variable *)((uint8_t *)(v) + (v)->size))
+#define END_VAR		((struct variable *)(store + store_used))
+#define VAR_DATA(v)	((uint8_t *)(v)->name + (v)->name_size)
+
+static int same_guid(const efi_guid_t *a, const efi_guid_t *b)
+{
+	const uint8_t *p = (const uint8_t *)a, *q = (const uint8_t *)b;
+	unsigned int i;
+
+	for (i = 0; i < sizeof(*a); i++)
+		if (p[i] != q[i])
+			return 0;
+	return 1;
+}
+
+static int same_name(const efi_char16_t *a, const efi_char16_t *b)
+{
+	while (*a && *a == *b)
+		a++, b++;
+	return *a == *b;
+}
+
+static int visible(const struct variable *v)
+{
+	return !rt_data.at_runtime || (v->attributes & VAR_RUNTIME);
+}
+
+static struct variable *find_variable(const efi_char16_t *name,
+				      const efi_guid_t *vendor)
+{
+	struct variable *v;
+
+	for (v = FIRST_VAR; v < END_VAR; v = NEXT_VAR(v))
+		if (visible(v) && same_guid(&v->vendor, vendor) &&
+		    same_name(v->name, name))
+			return v;
+	return 0;
+}
+
+static void remove_variable(struct variable *v)
+{
+	uint32_t size = v->size;
+	uint8_t *end = (uint8_t *)END_VAR - size;
+	uint8_t *p;
+
+	for (p = (uint8_t *)v; p < end; p++)
+		*p = p[size];
+	store_used -= size;
+}
+
+static efi_status_t EFIAPI get_variable(const efi_char16_t *name,
+					const efi_guid_t *vendor,
+					uint32_t *attributes, efi_uintn_t *size,
+					void *buf)
+{
+	struct variable *v;
+	efi_uintn_t have;
+
+	if (!name || !vendor || !size)
+		return EFI_INVALID_PARAMETER;
+	v = *name ? find_variable(name, vendor) : 0;
+	if (!v)
+		return EFI_NOT_FOUND;
+	if (attributes)
+		*attributes = v->attributes;
+	have = *size;
+	*size = v->data_size;
+	if (have < v->data_size)
+		return EFI_BUFFER_TOO_SMALL;
+	if (!buf)
+		return EFI_INVALID_PARAMETER;
+	memcpy(buf, VAR_DATA(v), v->data_size);
+	return EFI_SUCCESS;
+}
+
+static efi_status_t EFIAPI get_next_variable_name(efi_uintn_t *size,
+						  efi_char16_t *name,
+						  efi_guid_t *vendor)
+{
+	struct variable *v = FIRST_VAR;
+	efi_uintn_t have;
+
+	if (!size || !name || !vendor)
+		return EFI_INVALID_PARAMETER;
+	if (*name) {
+		v = find_variable(name, vendor);
+		if (!v)
+			return EFI_INVALID_PARAMETER;
+		v = NEXT_VAR(v);
+	}
+	while (v < END_VAR && !visible(v))
+		v = NEXT_VAR(v);
+	if (v >= END_VAR)
+		return EFI_NOT_FOUND;
+	have = *size;
+	*size = v->name_size;
+	if (have < v->name_size)
+		return EFI_BUFFER_TOO_SMALL;
+	memcpy(name, v->name, v->name_size);
+	*vendor = v->vendor;
+	return EFI_SUCCESS;
+}
+
+static efi_status_t EFIAPI set_variable(const efi_char16_t *name,
+					const efi_guid_t *vendor,
+					uint32_t attributes, efi_uintn_t size,
+					const void *buf)
+{
+	struct variable *old, *v;
+	uint32_t append = attributes & VAR_APPEND;
+	uint32_t name_size, old_size, need;
+
+	if (!name || !*name || !vendor || (size && !buf))
+		return EFI_INVALID_PARAMETER;
+	if (attributes & ~VAR_KNOWN)
+		return EFI_UNSUPPORTED;		/* authenticated variables */
+	attributes &= ~VAR_APPEND;
+	if ((attributes & VAR_RUNTIME) && !(attributes & VAR_BOOT))
+		return EFI_INVALID_PARAMETER;
+
+	old = find_variable(name, vendor);
+	if (rt_data.at_runtime && old && !(old->attributes & VAR_NV))
+		return EFI_WRITE_PROTECTED;
+
+	if (!attributes || (!size && !append)) {
+		if (!old)
+			return EFI_NOT_FOUND;
+		remove_variable(old);
+		return EFI_SUCCESS;
+	}
+	if (rt_data.at_runtime &&
+	    (attributes & (VAR_NV | VAR_RUNTIME)) != (VAR_NV | VAR_RUNTIME))
+		return EFI_INVALID_PARAMETER;
+	if (old && old->attributes != attributes)
+		return EFI_INVALID_PARAMETER;
+	if (!size)
+		return EFI_SUCCESS;
+
+	for (name_size = 0; name[name_size]; name_size++)
+		if (name_size >= VAR_STORE_SIZE / 4)
+			return EFI_INVALID_PARAMETER;
+	name_size = (name_size + 1) * sizeof(*name);
+	old_size = append && old ? old->data_size : 0;
+	if (size > VAR_STORE_SIZE - store_used)
+		return EFI_OUT_OF_RESOURCES;
+	need = (sizeof(*v) + name_size + old_size + size + 7) & ~7;
+	/* The new record is complete before the old one goes away */
+	if (need > VAR_STORE_SIZE - store_used)
+		return EFI_OUT_OF_RESOURCES;
+
+	v = END_VAR;
+	v->size = need;
+	v->attributes = attributes;
+	v->name_size = name_size;
+	v->data_size = old_size + size;
+	v->vendor = *vendor;
+	memcpy(v->name, name, name_size);
+	if (old_size)
+		memcpy(VAR_DATA(v), VAR_DATA(old), old_size);
+	memcpy(VAR_DATA(v) + old_size, buf, size);
+	store_used += need;
+	if (old)
+		remove_variable(old);
+	return EFI_SUCCESS;
+}
+
+static efi_status_t EFIAPI query_variable_info(uint32_t attributes, uint64_t *max,
+					       uint64_t *remaining, uint64_t *max_size)
+{
+	if (!max || !remaining || !max_size || !attributes)
+		return EFI_INVALID_PARAMETER;
+	if (attributes & ~VAR_KNOWN)
+		return EFI_UNSUPPORTED;
+	*max = VAR_STORE_SIZE;
+	*remaining = VAR_STORE_SIZE - store_used;
+	*max_size = *remaining > sizeof(struct variable) ?
+		    *remaining - sizeof(struct variable) : 0;
+	return EFI_SUCCESS;
+}
+
+/*
+ * Everything else
+ */
+static efi_status_t EFIAPI get_next_high_monotonic_count(uint32_t *count)
+{
+	static uint32_t high;
+
+	if (!count)
+		return EFI_INVALID_PARAMETER;
+	*count = ++high;
+	return EFI_SUCCESS;
+}
+
+static void EFIAPI reset_system(uint32_t type, efi_status_t status,
+				efi_uintn_t size, void *reason)
+{
+	rt_reset(type);
+}
+
+static efi_status_t EFIAPI update_capsule(void **capsules, efi_uintn_t count,
+					  uint64_t list)
+{
+	return EFI_UNSUPPORTED;
+}
+
+static efi_status_t EFIAPI query_capsule_capabilities(void **capsules,
+						      efi_uintn_t count,
+						      uint64_t *max, uint32_t *type)
+{
+	return EFI_UNSUPPORTED;
+}
+
+static efi_runtime_services_t rt = {
+	.hdr = {
+		.signature = EFI_RUNTIME_SERVICES_SIGNATURE,
+		.revision = EFI_REVISION,
+		.header_size = sizeof(rt),
+	},
+	.get_time = get_time,
+	.set_time = set_time,
+	.get_wakeup_time = get_wakeup_time,
+	.set_wakeup_time = set_wakeup_time,
+	.set_virtual_address_map = set_virtual_address_map,
+	.convert_pointer = convert_pointer,
+	.get_variable = get_variable,
+	.get_next_variable_name = get_next_variable_name,
+	.set_variable = set_variable,
+	.get_next_high_monotonic_count = get_next_high_monotonic_count,
+	.reset_system = reset_system,
+	.update_capsule = update_capsule,
+	.query_capsule_capabilities = query_capsule_capabilities,
+	.query_variable_info = query_variable_info,
+};
+
+struct efi_rt_data rt_data = {
+	.st = {
+		.hdr = {
+			.signature = EFI_SYSTEM_TABLE_SIGNATURE,
+			.revision = EFI_REVISION,
+			.header_size = sizeof(rt_data.st),
+		},
+		.firmware_vendor = rt_data.vendor,
+		.firmware_revision = 0x00010001,
+		.runtime_services = &rt,
+		.configuration_table = rt_data.config_tables,
+	},
+	.vendor = u"OpenBIOS",
+};
