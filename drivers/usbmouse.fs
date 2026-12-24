@@ -5,13 +5,14 @@
 \ the parent, and polls the reports via its interrupt queue methods
 \ create-intr-queue / poll-intr-queue / destroy-intr-queue.
 \
-\ IEEE 1275 has no binding for mice. This driver has the method
+\ The node follows the "mouse" device of the Device Support Extensions
+\ recommended practice. Its method is
 \
-\   get-event ( ms -- false | dx dy buttons true )
+\   get-event ( ms -- dx dy buttons true | false )
 \
-\ It waits up to ms milliseconds for a report. dx counts to the right and dy
-\ down. Bit 0 of buttons is the left, bit 1 the right and bit 2 the middle
-\ button.
+\ It waits up to ms milliseconds for a report, or without a limit if ms is 0.
+\ dx counts to the right and dy down. Bit 0 of buttons is the left, bit 1 the
+\ right and bit 2 the middle button.
 \
 \ Copyright (C) 2026 Stefan Reinauer
 \
@@ -159,7 +160,10 @@ external
   then
 ;
 
-: get-event ( ms -- false | dx dy buttons true )
+: get-event ( ms -- dx dy buttons true | false )
+  ?dup 0= if
+    begin poll-report until parse-report true exit
+  then
   get-msecs +                          ( end )
   begin
     poll-report if nip parse-report true exit then
@@ -186,6 +190,7 @@ headerless
 ;
 
 active-pkg-xt ?dup if execute to node-phandle then
+" #buttons" has-prop? 0= if 3 encode-int " #buttons" property then
 set-mouse-alias
 
 end0

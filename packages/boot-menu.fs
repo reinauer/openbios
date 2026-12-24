@@ -1808,7 +1808,7 @@ false value ptr-shown?
     pm-y + 0 max screen-height 1- min to pm-y
     pm-x + 0 max screen-width 1- min to pm-x
     r> if ptr-move ptr-click exit then
-    0
+    1                                  \ 0 would wait for an event
   repeat
   ptr-move 0
 ;
