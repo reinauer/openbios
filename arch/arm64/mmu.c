@@ -23,12 +23,14 @@
 #include "arch.h"
 
 #define ENTRIES		512
+#define SIZE_4K		(1UL << 12)
 #define SIZE_2M		(1UL << 21)
 #define SIZE_1G		(1UL << 30)
 
 /* Descriptors, Arm Architecture Reference Manual, section D8.3 */
 #define DESC_BLOCK	0x001UL
 #define DESC_TABLE	0x003UL
+#define DESC_PAGE	0x003UL		/* in the last level */
 #define DESC_ATTR(n)	((unsigned long)(n) << 2)
 #define DESC_AP_EL1	(1UL << 6)	/* set in the EL2 tables */
 #define DESC_INNER	(3UL << 8)	/* shareable between the CPUs */
@@ -49,12 +51,16 @@
 #define TCR_EL2_RES1	(1UL << 31 | 1UL << 23)
 #define TCR_EL2_PS(n)	((n) << 16)
 
-/* The first 512 GiB */
+/* The first 1 TiB. QEMU has a window for PCI in the upper half of that. */
+#define LEVEL1_TABLES	(ARM64_MAPPED_END / (ENTRIES * SIZE_1G))
 static uint64_t level0[ENTRIES] __attribute__((aligned(4096)));
-static uint64_t level1[ENTRIES] __attribute__((aligned(4096)));
+static uint64_t level1[LEVEL1_TABLES * ENTRIES] __attribute__((aligned(4096)));
 /* For blocks of 1 GiB that are not RAM from start to end */
 #define NUM_LEVEL2	8
 static uint64_t level2[NUM_LEVEL2][ENTRIES] __attribute__((aligned(4096)));
+/* And the same for blocks of 2 MiB. Previous firmware keeps tables in there. */
+#define NUM_LEVEL3	8
+static uint64_t level3[NUM_LEVEL3][ENTRIES] __attribute__((aligned(4096)));
 
 /* mmu_switch.S */
 void arm64_mmu_on(void *tables, unsigned long mair, unsigned long tcr,
@@ -89,11 +95,45 @@ static int has_memory(const struct sys_info *info, uint64_t start, uint64_t end)
 	return 0;
 }
 
+/* Fill a table for the blocks of the given size from addr on */
+static void fill_table(const struct sys_info *info, uint64_t *table,
+		       uint64_t addr, uint64_t size, uint64_t memory,
+		       uint64_t device)
+{
+	static unsigned int n2, n3;
+	uint64_t *next, end;
+	int i;
+
+	for (i = 0; i < ENTRIES; i++, addr = end) {
+		end = addr + size;
+		next = NULL;
+		if (is_memory(info, addr, end)) {
+			table[i] = addr | memory;
+			continue;
+		}
+		table[i] = addr | device;
+		if (size == SIZE_4K || !has_memory(info, addr, end))
+			continue;
+		if (size == SIZE_1G && n2 < NUM_LEVEL2)
+			next = level2[n2++];
+		else if (size == SIZE_2M && n3 < NUM_LEVEL3)
+			next = level3[n3++];
+		if (!next)
+			continue;
+		size /= ENTRIES;
+		fill_table(info, next, addr, size,
+			   size == SIZE_4K ? memory | DESC_PAGE : memory,
+			   size == SIZE_4K ? device | DESC_PAGE : device);
+		size *= ENTRIES;
+		table[i] = (uintptr_t)next | DESC_TABLE;
+	}
+}
+
 void arch_memory_init(struct sys_info *info, void *used_end)
 {
 	unsigned long el = arm64_current_el(), pa_size, tcr;
-	uint64_t memory, device, addr;
-	int i, j, n = 0;
+	uint64_t memory, device;
+	unsigned int i;
 
 	memory = DESC_BLOCK | DESC_AF | DESC_INNER | DESC_ATTR(ATTR_NORMAL);
 	device = DESC_BLOCK | DESC_AF | DESC_ATTR(ATTR_DEVICE) | DESC_XN;
@@ -104,20 +144,10 @@ void arch_memory_init(struct sys_info *info, void *used_end)
 		device |= DESC_PXN;
 	}
 
-	level0[0] = (uintptr_t)level1 | DESC_TABLE;
-	for (i = 0; i < ENTRIES; i++) {
-		addr = i * SIZE_1G;
-		level1[i] = addr | device;
-		if (is_memory(info, addr, addr + SIZE_1G)) {
-			level1[i] = addr | memory;
-		} else if (has_memory(info, addr, addr + SIZE_1G) &&
-			   n < NUM_LEVEL2) {
-			for (j = 0; j < ENTRIES; j++, addr += SIZE_2M)
-				level2[n][j] = addr |
-					(is_memory(info, addr, addr + SIZE_2M) ?
-					 memory : device);
-			level1[i] = (uintptr_t)level2[n++] | DESC_TABLE;
-		}
+	for (i = 0; i < LEVEL1_TABLES; i++) {
+		level0[i] = (uintptr_t)&level1[i * ENTRIES] | DESC_TABLE;
+		fill_table(info, &level1[i * ENTRIES], i * ENTRIES * SIZE_1G,
+			   SIZE_1G, memory, device);
 	}
 
 	/* The encoding of the size is the same as in TCR. More than 48 bits

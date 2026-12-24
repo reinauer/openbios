@@ -13,8 +13,6 @@
 #include "libopenbios/sys_info.h"
 #include "arch.h"
 
-#define MAPPED_END	(512ULL << 30)		/* mmu.c */
-
 void arch_efi_platform(struct efi_platform *p)
 {
 	const void *dtb = (const void *)(uintptr_t)sys_info.boot_arg;
@@ -37,5 +35,5 @@ void arch_efi_platform(struct efi_platform *p)
 uint64_t arch_efi_map_memory(uint64_t end, void *(*alloc_page)(void))
 {
 	/* arch_memory_init() has mapped it */
-	return end < MAPPED_END ? end : MAPPED_END;
+	return end < ARM64_MAPPED_END ? end : ARM64_MAPPED_END;
 }

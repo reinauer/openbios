@@ -24,6 +24,7 @@ static inline unsigned long arm64_current_el(void)
 int arm64_psci_smc(void);
 
 /* mmu.c */
+#define ARM64_MAPPED_END	(1UL << 40)
 void arm64_flush_dcache(const struct sys_info *info);
 void arm64_sync_icache(char *start, char *stop);
 
