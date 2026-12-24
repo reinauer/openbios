@@ -290,7 +290,7 @@ false value v-iommu?
       vq-used-idx vq-num mod 8 * vq-used 4 + + 4 + buf-le-l@
       min                              ( got )
       vq-used-idx 1+ h# ffff and to vq-used-idx
-      v-buf v-buf-iova over do-dma-sync
+      v-buf v-buf-iova 2 pick do-dma-sync
       exit
     then
     get-msecs over - 0>=

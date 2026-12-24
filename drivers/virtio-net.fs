@@ -437,7 +437,7 @@ overload
   over tx-buf vnet-hdr-len + 2 pick move
   nip                                  ( len )
 
-  tx-buf tx-buf-iova over vnet-hdr-len + do-dma-sync
+  tx-buf tx-buf-iova 2 pick vnet-hdr-len + do-dma-sync
 
   \ Descriptor 0: [12B zeroed virtio_net_hdr_v1 | Ethernet frame]
   tx-buf-iova cell-split tx-desc buf-le-x!
