@@ -135,16 +135,12 @@ void mdelay(unsigned int msecs)
 }
 #endif
 
-/* The PIT driver provides get-msecs */
-const struct arch_hooks arch_hooks = {
-	.msecs = 0,
-};
-
 static void
 arch_init( void )
 {
 	openbios_init();
 	modules_init();
+	arch_bind_hooks();
 #ifdef CONFIG_COREBOOT
 	coreboot_dt_init(&sys_info);
 #endif

@@ -17,6 +17,7 @@ x86-y := \
 	console.o \
 	context.o \
 	linux_load.o \
+	power.o \
 	segment.o \
 	sys_info.o \
 	entry.o
