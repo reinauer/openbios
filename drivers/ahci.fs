@@ -23,6 +23,7 @@ h# 0c constant hba-pi
 h# 24 constant hba-cap2
 h# 28 constant hba-bohc
 
+h# 80000000 constant cap-s64a          \ 64-bit addresses
 h# 80000000 constant ghc-ae            \ AHCI enable
 h# 00000002 constant ghc-ie            \ interrupt enable
 h# 00000001 constant cap2-boh          \ BIOS/OS handoff supported
@@ -430,10 +431,18 @@ port-iova max-ports cells 0 fill
   then
 ;
 
-\ Data has to start at an even address, use a bounce buffer otherwise
+\ Data has to start at an even address, and some controllers cannot reach
+\ memory above 4 GiB
+: bounce? ( -- flag )
+  xc-len 0= if false exit then
+  xc-addr 1 and if true exit then
+  xc-addr xc-len + 1- d# 16 rshift d# 16 rshift 0<>
+  hba-cap hba@ cap-s64a and 0= and
+;
+
 : run-command ( atapi? -- error? )
   xc-addr to xc-buf
-  xc-addr 1 and xc-len 0<> and 0= if issue exit then
+  bounce? 0= if issue exit then
   xc-len do-dma-alloc dup 0= if 2drop true exit then
   to xc-buf
   xc-write? if xc-addr xc-buf xc-len move then
