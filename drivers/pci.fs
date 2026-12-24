@@ -1842,6 +1842,18 @@ create pci-compat-buf d# 64 allot
   drop
 ;
 
+\ Serial ATA controller with the AHCI register interface in BAR 5
+: configure-ahci ( cfg-bdf -- )
+  dup pci-reg-command + cfg-w@ pci-cmd-mem or pci-cmd-bus-master or
+  swap pci-reg-command + cfg-w!
+  h# 24 pci-bar>pci-addr if
+    pci-phys>virt ?dup if
+      encode-int " address" property
+      " ahci" run-fcode-module drop
+    then
+  then
+;
+
 0 value lsi-mmio
 0 value lsi-ram
 
@@ -2152,6 +2164,10 @@ create gem-mac 6 allot
   \ 6. PCI IDE
   cur-cls pci-cls-storage = cur-sub 1 = and if
     dp-bdf configure-pci-ide exit
+  then
+
+  cur-cls pci-cls-storage = cur-sub 6 = and cur-if 1 = and if
+    dp-bdf configure-ahci exit
   then
 
   \ 7. USB host controllers (UHCI / OHCI / EHCI)
