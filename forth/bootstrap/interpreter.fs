@@ -108,6 +108,7 @@ defer status
 
 : print-prompt ( -- )
   0 to (#lines-out)
+  0 #line !
   status
   depth . 3e emit space ;
 

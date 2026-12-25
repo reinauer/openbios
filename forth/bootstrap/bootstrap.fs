@@ -291,8 +291,13 @@ variable #out
 : debug-cr ( -- ) linefeed ob-emit ;
 : (cr ( -- ) carret emit ;
 
+\ Keep track of the position
+: (emit-count) ( c -- )
+  dup 0a = if drop 1 #line +! 0 #out ! exit then
+  0d = if 0 #out ! else 1 #out +! then ;
+
 \ Low-level console hooks used by builtin.fs / iocontrol.fs
-: (emit) ( c -- ) ob-emit ;
+: (emit) ( c -- ) dup (emit-count) ob-emit ;
 : (key)  ( -- c ) ob-key ;
 : (key?) ( -- flag ) ob-key? ;
 

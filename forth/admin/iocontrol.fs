@@ -115,6 +115,7 @@ variable io-out-char
 ;
 
 : io-emit ( char -- )
+  dup (emit-count)
   stdout @ if
     io-out-char c!
     io-out-char 1 " write" stdout @ $call-method
