@@ -63,6 +63,7 @@ OPENBIOS_DICT_SRCS += \
 	forth/admin/userboot.fs \
 	forth/admin/wifi.fs \
 	forth/admin/audio.fs \
+	forth/admin/brightness.fs \
 	forth/util/util.fs \
 	forth/util/pci.fs \
 	forth/packages/packages.fs \
