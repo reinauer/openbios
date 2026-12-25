@@ -1115,6 +1115,37 @@ def test_sound(t, kind):
         assert .5 < seconds < 6, 'stopped after %.1f s' % seconds
 
 
+@case('hot-keys', 'sound')
+def test_hot_keys(t):
+    """The keys of a laptop for the brightness and the volume."""
+    path = os.path.join(t.dir, 'mon')
+    with t.boot(['-monitor', 'unix:%s,server=on,wait=off' % path]) as c, \
+            socket.socket(socket.AF_UNIX) as monitor:
+        monitor.connect(path)
+        for name in ('backlight', 'keyboard-light'):
+            c.command('" /" find-device new-device " %s" device-name' % name)
+            c.command('0 value now : open true ; : close ;')
+            c.command(': get-brightness now true ; : set-brightness to now ;')
+            c.command('finish-device device-end')
+            c.command('devalias %s /%s' % (name, name))
+        c.command('hex d# 50 screen-light d# 95 keyboard-light')
+        c.command('14 hot-key 18 hot-key')
+        equal(number(c, '" backlight" (light@) drop'), 40, 'screen')
+        equal(number(c, '" keyboard-light" (light@) drop'), 100, 'keyboard')
+        # The keys of QEMU, through the driver of the keyboard
+        c.command('" keyboard" open-dev value kd')
+        for key, volume in (('volumeup', 60), ('volumeup', 70),
+                            ('volumedown', 60)):
+            monitor.sendall(b'sendkey %s\n' % key.encode())
+            time.sleep(0.3)
+            c.command('pad 1 " read" kd $call-method drop')
+            equal(number(c, 'snd-volume'), volume, 'after ' + key)
+        # There is no switch for a lid
+        equal(number(c, 'lid-open? 1 and'), 1, 'lid')
+        equal(number(c, 'tablet-mode? 1 and'), 0, 'tablet mode')
+        equal(c.command('depth .').split()[0], '0', 'stack depth')
+
+
 @case('interrupt-map', 'mac', 'newworld')
 def test_interrupt_map(t):
     """Entries for other functions than 0 match under the mask."""

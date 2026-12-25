@@ -48,6 +48,7 @@ headerless
 " ioc@" (find-xt) value ioc@-xt
 " ioc!" (find-xt) value ioc!-xt
 " active-package" (find-xt) value active-pkg-xt
+" hot-key" (find-xt) value hot-key-xt
 " find-dev"         (find-xt) value find-dev-xt
 " get-package-path" (find-xt) value get-pkg-path-xt
 " (property)"       (find-xt) value (property)-xt
@@ -78,6 +79,7 @@ false instance value key-break?
 false instance value key-lshift?
 false instance value key-rshift?
 false instance value key-ctrl?
+false instance value key-alt?
 false instance value key-caps?
 d# 16 instance buffer: kbd-fifo
 0 instance value kbd-fifo-head
@@ -338,6 +340,7 @@ aux-ring ring-reset
 
 : kbd-handle-ext ( set1 -- )
   false to key-ext?
+  dup h# 7f and h# 38 = if h# 80 and 0= to key-alt? exit then
   dup h# 80 and if drop exit then
   h# 7f and
   case
@@ -352,6 +355,10 @@ aux-ring ring-reset
     h# 53 of kbd-fifo-push-del endof         \ Delete: ESC [ 3 ~
     \ Chromebooks have a key for the overview of the windows in place of F4
     h# 12 of kbd-fifo-push-f4 endof
+    \ Brightness, volume and the like. With Alt, the keys for the light of the
+    \ screen are for that of the keyboard.
+    dup dup h# fe and h# 14 = key-alt? and if 3 + then
+    hot-key-xt ?dup if execute else drop then
   endcase
 ;
 
@@ -371,6 +378,8 @@ aux-ring ring-reset
     h# b6 of false to key-rshift? exit endof
     h# 1d of true  to key-ctrl?   exit endof
     h# 9d of false to key-ctrl?   exit endof
+    h# 38 of true  to key-alt?    exit endof
+    h# b8 of false to key-alt?    exit endof
     h# 3e of kbd-fifo-push-f4     exit endof     \ F4: ESC [ 1 4 ~
     h# 3a of
       key-caps? if
@@ -503,6 +512,7 @@ external
   false to key-lshift?
   false to key-rshift?
   false to key-ctrl?
+  false to key-alt?
   false to key-caps?
   kbd-fifo-reset
   true
