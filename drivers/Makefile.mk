@@ -37,6 +37,7 @@ drv-fcode-$(or $(CONFIG_DRIVER_NVME),$(CONFIG_DRIVER_SDMMC)) += block-disk.fs:bl
 drv-fcode-$(CONFIG_DRIVER_ICH_SPI)    += ich-spi.fs:pciclass,0601:$(subst $(space),:,$(addprefix pci8086$(comma),$(ICH_SPI_IDS)))
 drv-fcode-$(CONFIG_DRIVER_I2C_HID)    += i2c-designware.fs:$(subst $(space),:,$(addprefix pci8086$(comma),$(LPSS_I2C_IDS)))
 drv-fcode-$(CONFIG_DRIVER_I2C_HID)    += i2c-hid.fs:i2c-hid
+drv-fcode-$(CONFIG_DRIVER_CHROMEEC)   += chromeec.fs:chromeec
 drv-fcode-$(CONFIG_DRIVER_CFI_FLASH)  += cfi-flash.fs:cfi-flash
 drv-fcode-$(CONFIG_DRIVER_LSI_53C810) += lsi.fs:pci1000,1:pci1000,3:pci1000,f
 drv-fcode-$(CONFIG_DRIVER_SBUS)       += tcx.fs:QEMU,tcx

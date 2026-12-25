@@ -153,6 +153,16 @@ false value screen-console?            \ no serial port, but a framebuffer
   then
 [THEN]
 
+[IFDEF] CONFIG_DRIVER_CHROMEEC
+  \ Its window in I/O space starts with an ID
+  h# 920 ioc@ h# 45 = h# 921 ioc@ h# 43 = and if
+    " /" find-device
+    new-device
+      " chromeec" eval-fcode-module
+    finish-device
+  then
+[THEN]
+
 [IFDEF] CONFIG_DRIVER_IDE
   " /pci/isa" find-dev if
     active-package!
