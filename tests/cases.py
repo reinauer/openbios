@@ -247,7 +247,10 @@ def test_fcode(t):
                            ('t-else', 0x5678), ('t-nested', 0x9abc),
                            ('t-do', 10), ('t-until', 7), ('t-while', 9),
                            ('t-case', 0x33), ('t-nest', 116),
-                           ('t-inner', 13), ('t-while-if', 3)):
+                           ('t-inner', 13), ('t-while-if', 3),
+                           ('t-whiles-1', 0x303), ('t-whiles-2', 0x105),
+                           ('t-whiles-3', 0x109), ('t-if-while', 3),
+                           ('t-whiles-now', 6)):
             got = prop(c, node, name)
             equal(got and cells(got), [want], name)
 
