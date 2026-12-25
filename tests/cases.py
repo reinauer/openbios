@@ -300,6 +300,40 @@ def test_disk(t, kind):
         c.command('dk close-dev')
 
 
+@case('usb-list', 'usb', params=lambda m: ('xhci', 'ehci', 'ohci', 'uhci'))
+def test_usb_list(t, kind):
+    """All USB devices have a node, also without a driver, and lsusb lists
+    them."""
+    name = {'xhci': 'qemu-xhci', 'ehci': 'usb-ehci', 'ohci': 'pci-ohci',
+            'uhci': 'piix3-usb-uhci'}[kind]
+    if kind == 'ehci':                  # needs devices with high speed
+        args = ['-device', 'usb-mtp,bus=x.0,port=1,rootdir=' + t.dir]
+        wanted = [(1, 'image', '46f4:0004')]
+    else:
+        # SeaBIOS turns off ports of OHCI, and QEMU does not find the device
+        # again when they are turned on
+        net = '1.3' if kind == 'ohci' else '2'
+        args = ['-device', 'usb-hub,bus=x.0,port=1',
+                '-device', 'usb-kbd,bus=x.0,port=1.1',
+                '-device', 'usb-tablet,bus=x.0,port=1.2',
+                '-device', 'usb-net,bus=x.0,port=%s' % net]
+        # The ports for USB 2 come after the ones for USB 3
+        port = 5 if kind == 'xhci' else 1
+        wanted = [(port, 'hub', '0409:55aa'), (1, 'keyboard', '0627:0001'),
+                  (2, 'input', '0627:0001'),
+                  (3 if kind == 'ohci' else port + 1, 'communications',
+                   '0525:a4a2')]
+    with t.boot(['-device', name + ',id=x'] + args) as c:
+        out = c.command('lsusb', 60)
+        for port, node, ids in wanted:
+            assert re.search(r'(?m)^ +%d +\S+ +%s +%s\b' % (port, ids, node),
+                             out), out
+        if kind != 'ehci':
+            assert re.search(r'tablet|Tablet', out), out
+            assert '(no driver)' in out, out
+        equal(c.command('depth .').split()[0], '0', 'stack depth')
+
+
 @case('lspci', 'pci')
 def test_lspci(t):
     """lspci lists the devices that have a node."""

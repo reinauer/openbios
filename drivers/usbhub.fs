@@ -93,6 +93,8 @@ headerless
 " $eval-fcode-module" (find-xt) value eval-mod-xt
 " active-package!"    (find-xt) value active-pkg!-xt
 " remove-unit"        (find-xt) value remove-unit-xt
+" usb-properties"     (find-xt) value usb-properties-xt
+" usb-node-name"      (find-xt) value usb-node-name-xt
 " parent"             (find-xt) value parent-xt
 
 : buf-le-w@ ( addr -- u16 )
@@ -394,6 +396,7 @@ d# 64 value en-bulkout-mps
 ;
 
 : set-common-child-props ( -- )
+  usb-properties-xt if en-adr en-spd en-mps usb-properties-xt execute then
   en-port     encode-int " reg"              property
   en-adr      encode-int " assigned-address" property
   en-adr      encode-int " usb-addr"         property
@@ -462,7 +465,15 @@ d# 64 value en-bulkout-mps
     en-proto usb-hid-proto-mouse = if " usbmouse" else " usbhid" then
     run-fcode-module drop
     finish-device
+    exit
   then
+
+  \ A node without a driver, so that somebody can see the device
+  new-device
+  en-class usb-node-name-xt ?dup if execute else drop " device" then
+  device-name
+  set-common-child-props
+  finish-device
 ;
 
 \ Poll until PORT_RESET clears (up to 200 ms)
