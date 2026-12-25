@@ -108,7 +108,7 @@ dvma_map_in(unsigned char *va)
     return iova;
 }
 
-#define DVMA_SIZE 0x4000
+#define DVMA_SIZE 0x10000
 
 /*
  * Initialize IOMMU
@@ -170,7 +170,7 @@ iommu_init(struct iommu *t, uint64_t base)
             impl, vers, t->page_table, tmp, ptsize);
 
     mem_init(&cdvmem, (char*)t->plow, (char *)(t->plow + DVMA_SIZE));
-    ret = ofmem_posix_memalign((void *)&pva, DVMA_SIZE, PAGE_SIZE);
+    ret = ofmem_posix_memalign((void *)&pva, PAGE_SIZE, DVMA_SIZE);
     if (ret != 0) {
         DPRINTF("Cannot allocate IOMMU phys size [0x%x]\n", DVMA_SIZE);
         for (;;) { }

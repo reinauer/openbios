@@ -256,7 +256,7 @@ arch_init( void )
         feval("0 to my-self");
 
         bind_func("(sparc32-dma-alloc)", dma_alloc);
-        feval("['] (sparc32-dma-alloc) to (dma-alloc)");
+        feval("['] (sparc32-dma-alloc) to sparc32-dma-new");
         bind_func("(sparc32-dma-sync)", dma_sync);
         feval("['] (sparc32-dma-sync) to (dma-sync)");
         bind_func("(sparc32-dma-map-in)", dma_map_in);

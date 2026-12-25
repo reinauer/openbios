@@ -28,6 +28,7 @@ fcode-version3
 0 instance value max-xfer
 0 instance value max-blks
 0 instance value blk-buf
+0 instance value dma-buf?       \ blk-buf comes from the dma-alloc of the parent
 
 \ Scratch instance state for an active read/write transfer
 0 instance value cur-addr
@@ -196,7 +197,10 @@ external
 
   max-xfer blksize / 1 max to max-blks
 
-  blksize alloc-mem dup 0= if
+  \ Parents that use DMA provide the memory for it
+  " dma-alloc" parent-method dup 0<> to dma-buf?
+  blksize swap ?dup if my-parent call-package else alloc-mem then
+  dup 0= if
     drop false exit
   then
   to blk-buf
@@ -210,7 +214,8 @@ external
 \ Frees all resources that were allocated by open.
 : close ( -- )
   blk-buf ?dup if
-    blksize free-mem
+    blksize " dma-free" parent-method
+    dma-buf? over and if my-parent call-package else drop free-mem then
     0 to blk-buf
   then
 ;
