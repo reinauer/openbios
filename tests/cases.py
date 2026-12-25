@@ -627,13 +627,17 @@ def pointers(machine):
     return ['mouse', 'touchpad', 'touchscreen']
 
 
-@case('menu-pointer', 'efi', params=pointers)
+@case('menu-pointer', 'efi', params=lambda m: pointers(m) + ['folded'])
 def test_menu_pointer(t, kind):
     """Two clicks on "OpenBIOS" in the boot menu go to the prompt. The
     pointing device and the battery are not real: the device plays back a
-    list of events."""
+    list of events. The touchpad of a laptop that is folded to a tablet does
+    nothing."""
     if 'virt' in t.machine.name:
         raise Skip('no screen')
+    folded = kind == 'folded'
+    if folded:
+        kind = 'touchpad'
     esp = image.fat16({'EFI/BOOT/BOOTX64.EFI': b'x'}, label='FIRST')
     # The screen has 800 x 600 pixels. There are two tiles, at half of its
     # height, and the second one is 62 pixels to the right of the middle. The
@@ -658,13 +662,26 @@ def test_menu_pointer(t, kind):
                      'new-device " battery" device-name',
                      ': open true ; : close ;',
                      ': get-charge charges 1+ to charges d# 57 4 true ;',
+                     'finish-device',
+                     'new-device " sensor" device-name',
+                     ': open true ; : close ; : switches %d ;' %
+                     (3 if folded else 1),
                      'finish-device device-end',
                      '" /aliases" find-device',
+                     '" /sensor" encode-string " keyboard-light" property',
                      '" /pointer" encode-string " %s" property' % kind,
                      '" /battery" encode-string " battery" property',
                      'device-end'):
             out = c.command(line)
             assert not BAD.search(out), out
+        if folded:
+            start = len(c.log)
+            c.send('" screen" output boot-menu " ttya" output')
+            time.sleep(4)
+            c.proc.stdin.write(b'\x1b')
+            c.wait(PROMPT, 10, start)
+            assert number(c, 'step') > 7, 'the events were not read'
+            return
         c.command('" screen" output boot-menu " ttya" output')
         equal(number(c, 'step'), 5, 'events until the second click')
         assert number(c, 'charges') > 0, 'the battery was not asked'
