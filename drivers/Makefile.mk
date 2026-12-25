@@ -30,6 +30,7 @@ drv-fcode-$(CONFIG_DRIVER_E1000)      += e1000.fs:pci8086,100c:pci8086,100e:pci8
 drv-fcode-$(CONFIG_DRIVER_RTL8139)    += rtl8139.fs:pci10ec,8139
 drv-fcode-$(CONFIG_DRIVER_RTL8168)    += rtl8168.fs:pci10ec,8161:pci10ec,8168
 drv-fcode-$(CONFIG_DRIVER_IWM)        += iwm.fs:pci8086,95a:pci8086,95b
+drv-fcode-$(CONFIG_DRIVER_HDA)        += hda.fs:pciclass,0403
 drv-fcode-$(CONFIG_DRIVER_AHCI)       += ahci.fs:pciclass,010601
 drv-fcode-$(CONFIG_DRIVER_AHCI)       += sata-disk.fs:sata-disk
 drv-fcode-$(CONFIG_DRIVER_NVME)       += nvme.fs:pciclass,010802
@@ -81,5 +82,8 @@ $(filter $(addprefix $(ODIR)/fcode/,ich-spi.fc cfi-flash.fc),$(FCODE_FILES)): \
 	$(SRCDIR)/drivers/nor-flash.fs
 $(filter $(addprefix $(ODIR)/fcode/,sungem.fc e1000.fc rtl8139.fc rtl8168.fc iwm.fc),$(FCODE_FILES)): \
 	$(SRCDIR)/drivers/pci-nic.fs $(SRCDIR)/drivers/pci-nic-methods.fs
+$(filter $(ODIR)/fcode/hda%.fc,$(FCODE_FILES)): \
+	$(SRCDIR)/drivers/pci-nic.fs $(SRCDIR)/drivers/hda-stream.fs \
+	$(SRCDIR)/drivers/hda-methods.fs
 $(filter $(ODIR)/fcode/iwm.fc,$(FCODE_FILES)): \
 	$(SRCDIR)/drivers/wifi.fs $(SRCDIR)/drivers/wifi-methods.fs
