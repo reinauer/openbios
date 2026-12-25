@@ -7,42 +7,88 @@
 
 [IFDEF] CONFIG_WIFI
 
-\ The key is made from the password and the name of the network, and is all
-\ that is needed to connect. The password itself is not stored.
+\ What is stored is made from the password and the name of the network, and
+\ is all that is needed to connect: the key of WPA2 as 64 digits, zeros if
+\ the network does not use it, and for WPA3 another 128 digits. Only for the
+\ first access points with WPA3 that is not enough, and the password itself
+\ follows after a colon.
 s" "         s" wifi-network"         str-config
 s" "         s" wifi-key"             str-config
 
-20 constant /wifi-key
+\ The same as the driver wants it (wl-key in drivers/wifi.fs)
+d# 168 constant /wifi-key
 create wifi-key-buf /wifi-key allot
+: wifi-psk ( -- addr ) wifi-key-buf 8 + ;
+: wifi-element ( -- addr ) wifi-key-buf 28 + ;
+: wifi-password ( -- addr ) wifi-key-buf 68 + ;
 create wifi-pass-buf 40 allot
+
+: (wifi-has) ( bit -- ) wifi-key-buf c@ or wifi-key-buf c! ;
 
 : (hex-digit) ( n -- char ) dup 9 > if 57 else 30 then + ;
 
-create wifi-hex-buf 40 allot
-: (wifi-key>hex) ( -- str len )
-  /wifi-key 0 do
-    wifi-key-buf i + c@
-    dup 4 rshift (hex-digit) wifi-hex-buf i 2* + c!
-    f and (hex-digit) wifi-hex-buf i 2* + 1+ c!
+d# 260 constant /wifi-hex
+create wifi-hex-buf /wifi-hex allot
+0 value wifi-hex-len
+: (hex,) ( addr len -- )
+  bounds ?do
+    i c@ dup 4 rshift (hex-digit) swap f and (hex-digit)
+    wifi-hex-buf wifi-hex-len + tuck 1+ c! c!
+    wifi-hex-len 2+ to wifi-hex-len
   loop
-  wifi-hex-buf 40
 ;
 
-: (hex>wifi-key) ( str len -- ok? )
-  40 <> if drop false exit then
-  40 0 do
-    dup i + c@ 10 digit 0= if 2drop false unloop exit then
-    wifi-key-buf i 2/ +
-    i 1 and if dup c@ rot or swap else swap 4 lshift swap then c!
-  loop
-  drop true
+: (wifi-key>str) ( -- str len )
+  0 to wifi-hex-len
+  wifi-key-buf c@ 0= if s" " exit then
+  wifi-psk 20 (hex,)
+  wifi-key-buf c@ 2 and if wifi-element 40 (hex,) then
+  wifi-key-buf c@ 4 and if
+    [char] : wifi-hex-buf wifi-hex-len + c!
+    wifi-password wifi-hex-buf wifi-hex-len + 1+ wifi-key-buf 1+ c@ move
+    wifi-hex-len 1+ wifi-key-buf 1+ c@ + to wifi-hex-len
+  then
+  wifi-hex-buf wifi-hex-len
 ;
 
-\ The network to use without asking. The key is not valid for an open one.
+\ Convert 2 * len digits
+: (hex>) ( str addr len -- ok? )
+  0 ?do                                ( str addr )
+    over i 2* + dup c@ 10 digit 0= if 2drop 2drop false unloop exit then
+    swap 1+ c@ 10 digit 0= if 2drop 2drop false unloop exit then
+    swap 4 lshift or over i + c!
+  loop
+  2drop true
+;
+
+: (wifi-keep-password) ( str len -- )
+  40 min dup wifi-key-buf 1+ c! wifi-password swap move 4 (wifi-has)
+;
+
+: (str>wifi-key) ( str len -- ok? )
+  wifi-key-buf /wifi-key erase
+  dup 0= if 2drop true exit then
+  dup 40 < if 2drop false exit then
+  over wifi-psk 20 (hex>) 0= if 2drop false exit then
+  0 wifi-psk 20 bounds do i c@ or loop if 1 (wifi-has) then
+  40 /string
+  dup 80 >= if
+    over c@ [char] : <> if
+      over wifi-element 40 (hex>) 0= if 2drop false exit then
+      2 (wifi-has) 80 /string
+    then
+  then
+  dup if
+    over c@ [char] : <> if 2drop false exit then
+    1 /string (wifi-keep-password)
+  else 2drop then
+  true
+;
+
+\ The network to use without asking
 : (wifi-stored) ( -- name len key true | false )
   wifi-network dup 0= if 2drop false exit then
-  wifi-key-buf /wifi-key erase
-  wifi-key dup if (hex>wifi-key) 0= if 2drop false exit then else 2drop then
+  wifi-key (str>wifi-key) 0= if 2drop false exit then
   wifi-key-buf true
 ;
 
@@ -118,7 +164,7 @@ create wifi-list #wifi-list allot
 \ What the network uses (see drivers/wifi.fs)
 : (wifi-usable?) ( security -- flag )
   dup 0= if drop true exit then
-  dup 10 and 0<> swap 2 and 0<> and
+  dup 10 and 0<> swap e and 0<> and
 ;
 
 : .wifi-security ( security -- )
@@ -155,33 +201,47 @@ create wifi-line 8 allot
   true
 ;
 
-: (wifi-store) ( name len locked? -- )
-  if (wifi-key>hex) else s" " then
-  s" wifi-key" ($setenv)
+: (wifi-store) ( name len -- )
+  (wifi-key>str) s" wifi-key" ($setenv)
   s" wifi-network" $setenv
-  wifi-hex-buf 40 erase
+  wifi-hex-buf /wifi-hex erase
 ;
 
-\ 64 digits are the key itself
+\ 64 digits are the key of WPA2 itself
+0 value wifi-security
 : (wifi-make-key) ( name len password len -- error )
-  dup 40 = if (hex>wifi-key) nip nip if 0 else 3 then exit then
+  wifi-key-buf /wifi-key erase
+  dup 40 = if
+    drop wifi-psk 20 (hex>) nip nip if 1 (wifi-has) 0 else 3 then exit
+  then
   dup 8 < if 2drop 2drop 6 exit then
-  2swap wifi-key-buf
-  s" (wifi-psk)" $find if execute 0 else 3drop 3drop drop 5 then
+  2swap                                ( password len name len )
+  wifi-security 6 and if
+    2over 2over wifi-psk s" (wifi-psk)" $find if execute 1 (wifi-has) else
+      2drop 3drop 2drop
+    then
+  then
+  wifi-security 8 and if
+    2over 2over wifi-element s" (sae-element)" $find if execute 2 (wifi-has) else
+      2drop 3drop 2drop
+    then
+    \ Without hash to element the password is needed every time
+    wifi-security 40 and 0= if 2over (wifi-keep-password) then
+  then
+  2drop 2drop 0
 ;
 
 \ Connect to a network of the list, and store it if that works
 : (wifi-join) ( i password len -- error )
-  2>r (wifi-row) nip nip               ( name len security )
+  2>r (wifi-row) nip nip dup to wifi-security      ( name len security )
   dup (wifi-usable?) 0= if 3drop 2r> 2drop 5 exit then
   wifi-key-buf /wifi-key erase
-  0<> -rot 2r>                         ( locked? name len password len )
-  4 pick if
-    2over 2swap (wifi-make-key) ?dup if >r 3drop r> exit then
-  else 2drop then
+  if
+    2dup 2r> (wifi-make-key) ?dup if >r 2drop r> exit then
+  else 2r> 2drop then                  ( name len )
   2dup wifi-key-buf " connect" wifi-ih $call-method
-  ?dup if >r 3drop r> exit then
-  rot (wifi-store) 0
+  ?dup if >r 2drop r> exit then
+  (wifi-store) 0
 ;
 
 : (wifi-try) ( i -- ok? )

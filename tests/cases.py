@@ -756,7 +756,8 @@ def test_wifi_crypto(t):
 def boot_wifi(t, ap):
     """A machine with a wireless card for the access point AP."""
     bus = ',bus=' + t.machine.pci_bus if t.machine.pci_bus else ''
-    c = t.boot(['-netdev', ap.netdev('air'), '-device',
+    # The processor has to have random numbers for WPA3
+    c = t.boot(['-cpu', 'max', '-netdev', ap.netdev('air'), '-device',
                 t.machine.nics[0] + ',netdev=air' + bus])
     node = re.search(r'net +(/\S+)', c.command('devalias')).group(1)
     c.command('devalias air ' + node)
@@ -883,6 +884,78 @@ def test_wifi_open(t):
         equal(ap.errors, [], 'errors of the access point')
 
 
+def reached(net, state):
+    """The access point may still have to look at the last frame."""
+    end = time.monotonic() + 3
+    while net.state != state and time.monotonic() < end:
+        time.sleep(0.02)
+    equal(net.state, state, 'state')
+
+
+def wpa3_variants(machine):
+    return ['direct', 'loop', 'tokens', 'loop-tokens', 'mixed']
+
+
+@case('wifi-wpa3', 'wifi', params=wpa3_variants)
+def test_wifi_wpa3(t, variant):
+    """WPA3, with both ways to use the password, an access point that is
+    busy, and one that has WPA2 as well."""
+    net = wifiap.Network(SSID, b'\2\0\0\0\1\1', password=PASSWORD,
+                         akms=(2, 8) if variant == 'mixed' else (8,),
+                         direct='loop' not in variant,
+                         tokens='tokens' in variant)
+    with wifiap.AccessPoint([net]) as ap, boot_wifi(t, ap) as c:
+        out = choose_wifi(c, SSID, 'wrong horse')
+        assert 'does not accept the password' in out, out
+        assert ap.errors, 'the wrong password was accepted'
+        ap.errors.clear()
+        out = choose_wifi(c, SSID, PASSWORD)
+        assert 'Connected' in out, out
+        equal(net.connections, [8], 'methods')
+        assert 'is alive' in c.command(PING), c.text()
+        equal(ap.errors, [], 'errors of the access point')
+        reached(net, 'none')
+
+        # Only the first kind of WPA3 needs the password itself
+        c.command('hex : has? ( str len -- ) wifi-key nip over - 1+ 0 ?do '
+                  'over wifi-key drop i + 2 pick comp 0= if ." found" leave '
+                  'then loop 2drop ;')
+        out = c.command('" %s" has?' % PASSWORD)
+        equal('found' in out, 'loop' in variant, 'password in the settings')
+
+        c.command('0 value w " wifi" open-dev to w create in 600 allot '
+                  ': settle d# 300 0 do in 600 " read" w $call-method drop '
+                  '1 ms loop ;')
+        reached(net, 'connected')
+        # Is the station still there?
+        with ap.lock:
+            ap.protect_unicast(net, 0xd0, b'\x08\0\x34\x12')
+        c.command('settle')
+        equal(net.answers, [b'\x08\1\x34\x12'], 'answer')
+        # Goodbyes from somebody else
+        with ap.lock:
+            ap.manage(net, 0xc0, b'\7\0')
+            ap.manage(net, 0xc0, b'\7\0', wifiap.BROADCAST)
+            key, net.igtk = net.igtk, bytes(16)
+            ap.protect_broadcast(net, 0xc0, b'\7\0')
+            net.igtk = key
+        c.command('settle')
+        assert 'is alive' in c.command(PING), c.text()
+        ap.errors.clear()
+        c.command('" wifi" open-dev to w settle')
+        reached(net, 'connected')
+        mark = net.sae
+        # ... and from the access point: we connect again
+        with ap.lock:
+            ap.protect_broadcast(net, 0xc0, b'\7\0')
+            net.reset()
+        c.command('d# 4000 0 do in 600 " read" w $call-method drop 1 ms '
+                  'loop', 30)
+        reached(net, 'connected')
+        assert net.sae is not mark, 'not a new connection'
+        equal(ap.errors, [], 'errors of the access point')
+
+
 @case('wifi-picker', 'wifi')
 def test_wifi_picker(t):
     """Choose a network in the graphical boot menu."""
@@ -906,7 +979,7 @@ def test_wifi_picker(t):
         key('\r\x1b[B\rwrong horse\r', lambda: 'wrong MIC' in ap.errors,
             'no connection with a wrong password')
         time.sleep(1)
-        key(PASSWORD + '\r', lambda: net.state == 'connected',
+        key(PASSWORD + '\r', lambda: net.connections,
             'no connection with the password')
         time.sleep(1)
         c.send('\x1b')

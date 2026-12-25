@@ -757,7 +757,7 @@ create ap-bssid 6 allot
   <cmd 0 l> 1 l> 0 l> -1 l> -1 l> 0 l> h# 2b cmd1> 0= if false exit then
   reply desc-l@ if false exit then
   false station 0= if false exit then
-  d# 900 hold-channel
+  d# 3000 hold-channel                 \ WPA3 can take a while
 ;
 
 create full-on-times

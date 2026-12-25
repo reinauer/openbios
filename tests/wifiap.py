@@ -159,26 +159,142 @@ def kdf(key, label, data, size):
     return out[:size]
 
 
+# --- SAE of WPA3, on the curve P-256 -------------------------------------
+
+P = 2 ** 256 - 2 ** 224 + 2 ** 192 + 2 ** 96 - 1
+Q = 0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551
+CURVE_B = 0x5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604b
+
+
+def _hash(key, data):
+    return hmac.new(key, data, hashlib.sha256).digest()
+
+
+def _bytes(*numbers):
+    return b''.join(n.to_bytes(32, 'big') for n in numbers)
+
+
+def _root(x):
+    """Some y for x on the curve, or None."""
+    square = (x ** 3 - 3 * x + CURVE_B) % P
+    y = pow(square, (P + 1) // 4, P)
+    return y if y * y % P == square else None
+
+
+def point_add(a, b):
+    if a is None or b is None:
+        return a or b
+    if a[0] == b[0]:
+        if (a[1] + b[1]) % P == 0:
+            return None
+        slope = (3 * a[0] ** 2 - 3) * pow(2 * a[1], -1, P)
+    else:
+        slope = (b[1] - a[1]) * pow(b[0] - a[0], -1, P)
+    x = (slope ** 2 - a[0] - b[0]) % P
+    return x, (slope * (a[0] - x) - a[1]) % P
+
+
+def point_mul(n, a):
+    out = None
+    while n:
+        if n & 1:
+            out = point_add(out, a)
+        a = point_add(a, a)
+        n >>= 1
+    return out
+
+
+def sae_loop(password, macs):
+    """The password element of the first version: try numbers."""
+    for count in range(1, 256):
+        seed = _hash(max(macs) + min(macs), password + bytes([count]))
+        x = int.from_bytes(kdf(seed, b'SAE Hunting and Pecking', _bytes(P),
+                               32), 'big')
+        if x < P and _root(x) is not None:
+            y = _root(x)
+            return x, y if (y ^ seed[-1]) & 1 == 0 else P - y
+
+
+def _map_to_curve(u):
+    z = P - 10
+    m = (z * z * u ** 4 + z * u * u) % P
+    if m:
+        x = CURVE_B * pow(3, -1, P) * (1 + pow(m, -1, P)) % P
+    else:
+        x = CURVE_B * pow(-3 * z, -1, P) % P
+    if _root(x) is None:
+        x = z * u * u * x % P
+    y = _root(x)
+    return x, y if (y ^ u) & 1 == 0 else P - y
+
+
+def sae_element(password, ssid):
+    """What can be stored in place of the password: hash to element."""
+    seed = _hash(ssid, password)
+    points = []
+    for info in (b'SAE Hash to Element u1 P1', b'SAE Hash to Element u2 P2'):
+        first = _hash(seed, info + b'\1')
+        value = first + _hash(seed, first + info + b'\2')
+        points.append(_map_to_curve(int.from_bytes(value[:48], 'big') % P))
+    return point_add(*points)
+
+
+def sae_direct(element, macs):
+    value = int.from_bytes(_hash(bytes(32), max(macs) + min(macs)), 'big')
+    return point_mul(value % (Q - 1) + 1, element)
+
+
+class SAE:
+    def __init__(self, pwe, rand=None, mask=None):
+        self.pwe = pwe
+        self.rand = rand or int.from_bytes(os.urandom(32), 'big') % (Q - 9) + 4
+        mask = mask or int.from_bytes(os.urandom(32), 'big') % (Q - 9) + 4
+        x, y = point_mul(mask, pwe)
+        self.scalar = (self.rand + mask) % Q
+        self.commit = _bytes(self.scalar, x, P - y)
+
+    def shared(self, peer):
+        scalar, x, y = (int.from_bytes(peer[i:i + 32], 'big')
+                        for i in (0, 32, 64))
+        self.peer = peer
+        k = point_mul(self.rand, point_add(point_mul(scalar, self.pwe),
+                                           (x, y)))
+        keys = kdf(_hash(bytes(32), _bytes(k[0])), b'SAE KCK and PMK',
+                   _bytes((scalar + self.scalar) % Q), 64)
+        self.kck, self.pmk = keys[:32], keys[32:]
+
+    def confirm(self):
+        return b'\1\0' + _hash(self.kck, b'\1\0' + self.commit + self.peer)
+
+    def check(self, message):
+        return message[2:34] == _hash(self.kck, message[:2] + self.peer +
+                                      self.commit)
+
+
 # --- The access point ----------------------------------------------------
 
 def element(number, data):
     return bytes([number, len(data)]) + data
 
 
-def rsn(akms, pairwise=4, group=4, capabilities=0):
+def rsn(akms, pairwise=4, group=4, capabilities=0, management=False):
     out = struct.pack('<H', 1) + RSN_OUI + bytes([group])
     out += struct.pack('<H', 1) + RSN_OUI + bytes([pairwise])
     out += struct.pack('<H', len(akms))
     for akm in akms:
         out += RSN_OUI + bytes([akm])
-    return element(48, out + struct.pack('<H', capabilities))
+    out += struct.pack('<H', capabilities)
+    if management:
+        out += b'\0\0' + RSN_OUI + b'\6'
+    return element(48, out)
 
 
 class Network:
     """One access point: what it sends, and how far a station has come."""
 
     def __init__(self, ssid, bssid, channel=6, signal=50, password=None,
-                 akms=(2,), pairwise=4, group=4, hidden=False):
+                 akms=(2,), pairwise=4, group=4, hidden=False, direct=True,
+                 tokens=False):
         self.ssid = ssid.encode()
         self.bssid = bssid
         self.channel = channel
@@ -187,11 +303,19 @@ class Network:
         self.rsn = b''
         if password:
             self.rsn = rsn(akms, pairwise, group,
-                           0xc0 if akms == (8,) else 0x80 if 8 in akms else 0)
+                           0xc0 if akms == (8,) else 0x80 if 8 in akms else 0,
+                           8 in akms)
+            if 8 in akms and direct:
+                self.rsn += element(244, b'\x20')
             self.pmk = hashlib.pbkdf2_hmac('sha1', self.password, self.ssid,
                                            4096, 32)
         self.offer = self.rsn            # in message 3
         self.hidden = hidden
+        self.direct = direct             # SAE with hash to element
+        self.tokens = tokens             # as a busy access point
+        self.igtk = os.urandom(16)
+        self.igtk_pn = 0
+        self.connections = []            # their methods, 0 if open
         self.gtk = os.urandom(16)
         self.gtk_id = 1
         self.group_pn = 0
@@ -204,6 +328,10 @@ class Network:
         self.pn = 0
         self.replay = 0
         self.failures = 0
+        self.sae = None
+        self.key = getattr(self, 'pmk', None)
+        self.management_pn = -1
+        self.answers = []
         self.last_pn = -1
         self.akm = 0
 
@@ -285,13 +413,17 @@ class AccessPoint(threading.Thread):
             return
         kind = frame[0] & 0xfc
         if kind == 0xb0:
-            net.reset()
-            net.station = frame[10:16]
+            step, = struct.unpack('<H', frame[26:28])
+            if step == 1:
+                net.reset()
+                net.station = frame[10:16]
             self.authenticate(net, frame[24:])
         elif frame[10:16] != net.station:
             return
         elif kind == 0x00 and net.state == 'authenticated':
             self.associate(net, frame[28:])
+        elif kind in (0xc0, 0xd0) and net.state == 'connected':
+            self.management(net, kind, frame)
         elif kind == 0x08 and net.state in ('associated', 'connected'):
             self.data(net, frame)
 
@@ -300,6 +432,83 @@ class AccessPoint(threading.Thread):
         if algorithm == 0 and step == 1:
             net.state = 'authenticated'
             self.manage(net, 0xb0, struct.pack('<HHH', 0, 2, 0))
+        elif algorithm == 3 and step == 1:
+            self.sae_commit(net, status, body[6:])
+        elif algorithm == 3 and step == 2 and net.sae:
+            if net.sae.check(body[6:]):
+                net.state = 'authenticated'
+                self.manage(net, 0xb0, struct.pack('<HHH', 3, 2, 0) +
+                            net.sae.confirm())
+            else:
+                self.errors.append('wrong SAE proof')
+                net.reset()
+
+    def sae_commit(self, net, status, body):
+        direct = status == 126
+        if direct != net.direct:
+            self.errors.append('SAE variant %d' % status)
+            return
+        token = b'a token to repeat'
+        if net.tokens:
+            if direct:
+                there = body[98:] == element(255, b'\x5d' + token)
+            else:
+                there = body[2:-96] == token
+                body = body[:2] + body[-96:]
+            if not there:
+                self.manage(net, 0xb0, struct.pack('<HHHH', 3, 1, 76, 19) +
+                            (element(255, b'\x5d' + token) if direct else
+                             token))
+                return
+        macs = [net.bssid, net.station]
+        if direct:
+            pwe = sae_direct(sae_element(net.password, net.ssid), macs)
+        else:
+            pwe = sae_loop(net.password, macs)
+        net.sae = SAE(pwe)
+        net.sae.shared(body[2:98])
+        net.key = net.sae.pmk
+        self.manage(net, 0xb0, struct.pack('<HHHH', 3, 1, status, 19) +
+                    net.sae.commit)
+
+    # Management frames under protection
+
+    def protect_unicast(self, net, kind, body):
+        net.pn += 1
+        header = (struct.pack('<HH', kind, 0) + net.station + net.bssid +
+                  net.bssid + b'\0\0')
+        self.air(net, self.protect(header, net.ptk[32:48], net.pn, 0, body))
+
+    def protect_broadcast(self, net, kind, body):
+        net.igtk_pn += 1
+        header = struct.pack('<HH', kind, 0) + BROADCAST + net.bssid * 2
+        mmie = b'\x4c\x10\4\0' + net.igtk_pn.to_bytes(6, 'little')
+        mic = cmac(net.igtk, header[:2] + header[4:] + body + mmie +
+                   bytes(8))[:8]
+        net.last_frame = header + b'\0\0' + body + mmie + mic
+        self.air(net, net.last_frame)
+
+    def management(self, net, kind, frame):
+        if net.akm == 8:
+            if not frame[1] & 0x40:
+                self.errors.append('management frame not protected')
+                return
+            body = self.unprotect(net, frame, 0x10)
+            if body is None:
+                self.errors.append('cannot decrypt management frame')
+                return
+        else:
+            body = frame[24:]
+        if kind == 0xc0:
+            net.reset()
+        else:
+            net.answers.append(body)
+
+    def unprotect(self, net, frame, priority):
+        body = frame[24:]
+        pn = bytes([body[7], body[6], body[5], body[4], body[1], body[0]])
+        return ccm(net.ptk[32:48], bytes([priority]) + frame[10:16] + pn,
+                   frame[:2] + frame[4:22] + b'\0\0', body[8:], True)
 
     def associate(self, net, body):
         items = {}
@@ -312,7 +521,11 @@ class AccessPoint(threading.Thread):
             good = good and chosen and chosen[6:12] == b'\1\0' + RSN_OUI + b'\4'
             if good:
                 net.akm = chosen[17]
-                good = bytes([net.akm]) in net.rsn[16:]
+                good = (net.akm == 8) == bool(net.sae)
+                if net.akm == 8:
+                    good = good and chosen[18] & 0x80 and (
+                        chosen[20:] == b'\0\0' + RSN_OUI + b'\6')
+                good = good and bytes([net.akm]) in net.rsn[16:]
         self.manage(net, 0x10, struct.pack('<HHH', 0x431, 0 if good else 12,
                                            0xc001) +
                     element(1, b'\x82\x84\x8b\x96\x0c\x12\x18\x24'))
@@ -320,7 +533,11 @@ class AccessPoint(threading.Thread):
             self.errors.append('association: %r' % items)
             return
         net.state = 'associated' if net.rsn else 'connected'
-        net.my_rsn = chosen
+        if not net.rsn:
+            net.connections.append(0)
+        net.my_rsn = chosen and element(48, chosen)
+        if 244 in items:
+            net.my_rsn += element(244, items[244])
         if net.rsn:
             net.anonce = os.urandom(32)
             self.send_key(net, 0x88, net.anonce, b'')
@@ -347,6 +564,9 @@ class AccessPoint(threading.Thread):
     def group_kde(self, net):
         data = net.offer + b'\xdd\x16' + RSN_OUI + b'\1' + bytes(
             [net.gtk_id, 0]) + net.gtk
+        if net.akm == 8:
+            data += (b'\xdd\x1c' + RSN_OUI + b'\x09\4\0' +
+                     net.igtk_pn.to_bytes(6, 'little') + net.igtk)
         if len(data) % 8:
             data += b'\xdd'
             data += bytes(-len(data) % 8)
@@ -368,7 +588,7 @@ class AccessPoint(threading.Thread):
             pair = sorted([net.bssid, net.station])
             nonces = sorted([net.anonce, data[17:49]])
             derive = prf if net.akm == 2 else kdf
-            net.ptk = derive(net.pmk, b'Pairwise key expansion',
+            net.ptk = derive(net.key, b'Pairwise key expansion',
                              b''.join(pair + nonces), 48)
         if self.mic(net, data[:81] + bytes(16) + data[97:]) != data[81:97]:
             net.ptk = None
@@ -381,11 +601,12 @@ class AccessPoint(threading.Thread):
                 net.reset()
             return
         if not info & 0x200:
-            if data[99:] != element(48, net.my_rsn):
+            if data[99:] != net.my_rsn:
                 self.errors.append('RSN differs from the association')
             self.send_key(net, 0x13c8, net.anonce, self.group_kde(net))
         elif info & 8:                                      # message 4
             net.state = 'connected'
+            net.connections.append(net.akm)
         else:
             net.rekeyed = True
 
@@ -396,7 +617,8 @@ class AccessPoint(threading.Thread):
         number = pn.to_bytes(6, 'big')
         ccmp = bytes([number[5], number[4], 0, 0x20 | key_id << 6,
                       number[3], number[2], number[1], number[0]])
-        return header + ccmp + ccm(key, b'\0' + header[10:16] + number,
+        priority = b'\0' if header[0] & 0xc else b'\x10'
+        return header + ccmp + ccm(key, priority + header[10:16] + number,
                                    header[:2] + header[4:22] + b'\0\0', data)
 
     def send_data(self, net, to, source, kind, data):
@@ -425,8 +647,7 @@ class AccessPoint(threading.Thread):
             if number <= net.last_pn:
                 self.errors.append('packet number used again')
             net.last_pn = number
-            body = ccm(net.ptk[32:48], b'\0' + frame[10:16] + pn,
-                       frame[:2] + frame[4:22] + b'\0\0', body[8:], True)
+            body = self.unprotect(net, frame, 0)
             if body is None:
                 self.errors.append('cannot decrypt')
                 return

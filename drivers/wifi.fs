@@ -28,6 +28,12 @@
 " (ccm-decrypt)"  (find-xt) value ccm-decrypt-xt
 " (same-secret?)" (find-xt) value same-secret-xt
 " (cpu-random)"   (find-xt) value cpu-random-xt
+" (sae-start-element)"  (find-xt) value sae-element-xt
+" (sae-start-password)" (find-xt) value sae-password-xt
+" (sae-commit)"   (find-xt) value sae-commit-xt
+" (sae-shared)"   (find-xt) value sae-shared-xt
+" (sae-confirm)"  (find-xt) value sae-confirm-xt
+" (sae-check)"    (find-xt) value sae-check-xt
 " (wifi-stored)"  (find-xt) value stored-xt
 " (wifi-ask)"     (find-xt) value ask-xt
 " .wifi-error"    (find-xt) value error-xt
@@ -69,6 +75,7 @@ h# 04 constant sec-psk256
 h# 08 constant sec-sae
 h# 10 constant sec-ccmp                \ and nothing older for groups
 h# 20 constant sec-mfp                 \ must protect management frames
+h# 40 constant sec-h2e                 \ SAE with hash to element
 
 \ Records: address, channel, signal below 0 dBm, security, name
 d# 42 constant /net
@@ -136,12 +143,15 @@ d# 64 constant #nets
 
 : usable? ( security -- flag )
   dup 0= if drop true exit then
-  dup sec-ccmp and 0<> swap sec-psk sec-sae or and 0<> and
+  dup sec-ccmp and 0<> swap sec-psk sec-psk256 or sec-sae or and 0<> and
 ;
 
 : beacon-security ( frame len -- flags )
   over d# 34 + c@ h# 10 and 0= if 2drop 0 exit then
-  d# 36 skip h# 30 find-ie if parse-rsn else sec-locked then
+  d# 36 skip 2dup h# 30 find-ie if parse-rsn else sec-locked then
+  -rot h# f4 find-ie if
+    if c@ h# 20 and if sec-h2e or then else drop then
+  then
 ;
 
 : net-for ( bssid -- net | 0 )         \ its record, or a new one
@@ -179,28 +189,53 @@ create wl-name d# 32 allot
 create pmk d# 32 allot                 \ from the password, or from WPA3
 0 value wl-akm                         \ 0 for none; 2, 6 or 8
 create my-rsn d# 40 allot              \ what we chose, as we told them
+0 value my-rsn-len
+0 value ap-rsnx                        \ its extension, 0 if there is none
+false value wl-mfp?                    \ management frames are protected
+false value wl-h2e?
+
+\ What we know, prepared by forth/admin/wifi.fs: flags (1 = key of WPA2,
+\ 2 = element of WPA3, 4 = password), length of the password, and these
+d# 168 constant /wl-key
+create wl-key /wl-key allot
+: wl-key? ( bit -- flag ) wl-key c@ and 0<> ;
+: key-psk ( -- addr ) wl-key 8 + ;
+: key-element ( -- addr ) wl-key d# 40 + ;
+: key-password ( -- addr len ) wl-key d# 104 + wl-key 1+ c@ ;
 create ap-rsn h# 102 allot             \ what the access point offers
 
+create sae-own d# 96 allot
+create sae-proof d# 34 allot
 create anonce d# 32 allot
 create snonce d# 32 allot
 create ptk d# 48 allot                 \ KCK, KEK, TK
 create tk d# 16 allot
 create gtk d# 64 allot                 \ by number
 create mic d# 32 allot
+create igtk d# 16 allot                \ checks broadcasts of management
+0 value igtk-id
+0 value igtk-hi                        \ highest number received
+0 value igtk-lo
 create tx-pn 6 allot
 create replay-counter 8 allot
 false value keyed?                     \ there is a key for us
 false value tk-used?                   \ and the access point uses it
 
-\ Highest numbers received, for our key and the four for groups
-create last-pn 5 2* cells allot
+\ Highest numbers received, for our key, the four for groups, and our key
+\ with management frames
+create last-pn 6 2* cells allot
+5 constant key-management
 : >last ( key -- addr ) 2* cells last-pn + ;
 
 create aad d# 32 allot
 create nonce d# 16 allot
 
+: random? ( addr len -- ok? )
+  cpu-random-xt if cpu-random-xt execute else 2drop false then
+;
+
 : make-nonce ( -- )                    \ a random number that is used once
-  cpu-random-xt if snonce d# 32 cpu-random-xt execute if exit then then
+  snonce d# 32 random? if exit then
   \ Not random, but never the same again: the clock and our own secrets
   get-msecs snonce !
   pmk d# 32 snonce d# 32 snonce true hmac-xt execute
@@ -290,7 +325,9 @@ create nonce d# 16 allot
 0 value in-hi
 0 value in-lo
 
-: in-secret ( -- key ) in-key if in-key 1- d# 16 * gtk + else tk then ;
+: in-secret ( -- key )
+  in-key dup 0= swap key-management = or if tk else in-key 1- d# 16 * gtk + then
+;
 
 \ A number that we have seen before: somebody plays back old frames
 : in-new? ( -- flag )
@@ -303,7 +340,8 @@ create nonce d# 16 allot
   over header-size to in-head          ( frame len )
   in-head d# 16 + - dup 0< if 2drop false exit then
   swap in-head +                       ( n header )
-  in-frame 4 + c@ 1 and if dup 3 + c@ 6 rshift 1+ else 0 then to in-key
+  in-frame 4 + c@ 1 and if dup 3 + c@ 6 rshift 1+ else 0 then
+  in-frame c@ h# c and 0= if drop key-management then to in-key
   dup desc-w@ to in-lo  4 + desc-l@ to in-hi     ( n )
   in-new? 0= if drop false exit then
   in-secret nonce in-frame ccmp-prepare          ( n key nonce aad len )
@@ -414,6 +452,7 @@ d# 99 constant /key-frame
 : key-version ( -- n ) key-info 7 and ;
 
 create their-mic d# 16 allot
+0 value bip-buf
 : mic-ok? ( -- flag )
   key-adr d# 81 + their-mic d# 16 move
   key-adr d# 81 + d# 16 0 fill
@@ -463,6 +502,16 @@ create their-mic d# 16 allot
   true
 ;
 
+: install-igtk ( -- )
+  wl-mfp? 0= if exit then
+  9 find-kde 0= if exit then           ( data len )
+  d# 24 <> if drop exit then
+  dup 8 + igtk d# 16 same? if drop exit then
+  dup 8 + igtk d# 16 move
+  dup desc-w@ to igtk-id
+  dup 2+ desc-w@ to igtk-lo 4 + desc-l@ to igtk-hi
+;
+
 : install-tk ( -- )
   \ The same key again must not start the numbers again
   keyed? if ptk d# 32 + tk d# 16 same? if exit then then
@@ -476,6 +525,8 @@ create their-mic d# 16 allot
 : same-offer? ( -- flag )
   key-data key-data-len h# 30 find-ie 0= if false exit then
   dup ap-rsn 1+ c@ = if ap-rsn 2+ swap same? else 2drop false then
+  key-data key-data-len h# f4 find-ie if if c@ else drop 0 then else 0 then
+  ap-rsnx = and
 ;
 
 : key-message1 ( -- )
@@ -483,7 +534,7 @@ create their-mic d# 16 allot
   note-counter
   derive-keys
   h# 108 wl-akm case 2 of 2 endof 6 of 3 endof 0 swap endcase or
-  my-rsn dup 1+ c@ 2+ send-key
+  my-rsn my-rsn-len send-key
 ;
 
 : reply-info ( -- info ) h# 300 key-version or ;
@@ -496,6 +547,7 @@ false value key-done?
   key-unwrap 0= if exit then
   same-offer? 0= if ." Wi-Fi: the access point contradicts itself" cr exit then
   install-gtk 0= if exit then
+  install-igtk
   note-counter
   reply-info 8 or 0 0 send-key
   install-tk
@@ -508,6 +560,7 @@ false value key-done?
   newer? 0= if exit then
   key-unwrap 0= if exit then
   install-gtk 0= if exit then
+  install-igtk
   note-counter
   reply-info 0 0 send-key
 ;
@@ -543,11 +596,20 @@ h# 300 constant /key-slot
 ;
 ' keep-eapol to got-eapol
 
+-1 value query-id
+: send-query-answer ( -- )
+  h# d0 ap-bssid f-header f-ccmp
+  8 f-b, 1 f-b, query-id f-w,
+  -1 to query-id
+  f-encrypt f-send drop
+;
+
 : key-work ( -- )
   begin key-in key-out <> while
     key-out >key-slot key-out 1+ to key-out
     dup cell+ swap @ eapol-key
   repeat
+  query-id 0>= if send-query-answer then
 ;
 
 \ =========================================================================
@@ -555,10 +617,13 @@ h# 300 constant /key-slot
 \ =========================================================================
 
 false value ap-heard?                  \ a beacon from the one we want
-false value auth-seen?
 false value assoc-seen?
+\ The two messages of an authentication
+h# 200 constant /auth
 0 value auth-body
-0 value auth-len
+create auth-lens 2 cells allot
+: auth-len ( n -- addr ) 1- cells auth-lens + ;
+: auth-msg ( n -- addr len ) dup 1- /auth * auth-body + swap auth-len @ ;
 0 value assoc-status
 false value wl-lost?
 0 value lost-reason
@@ -573,6 +638,7 @@ false value wl-lost?
   then
   ap-heard? 0= if
     ap-rsn 2 0 fill
+    2dup h# f4 find-ie if if c@ else drop 0 then else 0 then to ap-rsnx
     2dup h# 30 find-ie if
       dup ap-rsn 1+ c! ap-rsn 2+ swap move
     then
@@ -593,6 +659,62 @@ false value wl-lost?
   swap nic-mac same-mac? or and
 ;
 
+: got-auth ( frame len -- )
+  d# 24 skip /auth min                 ( body len )
+  dup 6 < if 2drop exit then
+  over 2+ desc-w@ dup 1 2 between 0= if 3drop exit then
+  2dup auth-len !                      ( body len n )
+  1- /auth * auth-body + swap move
+;
+
+\ Broadcasts of management frames end with a number and a checksum, which
+\ only the access point can make
+0 value bip-len
+0 value bip-hi
+0 value bip-lo
+: bip-ok? ( frame len -- flag )
+  dup d# 44 < over h# 180 > or if 2drop false exit then
+  2dup + d# 18 -                       ( frame len mmie )
+  dup desc-w@ h# 104c <> if 3drop false exit then
+  dup 2+ desc-w@ igtk-id <> if 3drop false exit then
+  dup 6 + desc-l@ to bip-hi 4 + desc-w@ to bip-lo          ( frame len )
+  bip-hi igtk-hi = if bip-lo igtk-lo u> else bip-hi igtk-hi u> then 0= if
+    2drop false exit
+  then
+  d# 24 - to bip-len
+  dup c@ bip-buf c!  dup 1+ c@ h# c7 and bip-buf 1+ c!
+  dup 4 + bip-buf 2+ d# 18 move
+  d# 24 + bip-buf d# 20 + bip-len move
+  bip-buf d# 20 + bip-len + 8 - dup their-mic 8 move 8 0 fill
+  igtk bip-buf bip-len d# 20 + mic cmac-xt execute
+  mic their-mic 8 same-secret-xt execute dup if
+    bip-lo to igtk-lo bip-hi to igtk-hi
+  then
+;
+
+\ With protection, a goodbye that is not from the access point is ignored
+: got-leave ( frame len -- )
+  wl-mfp? keyed? and if
+    over 4 + c@ 1 and if
+      2dup bip-ok? 0= if 2drop exit then
+      d# 24 skip
+    else
+      over 1+ c@ h# 40 and 0= if 2drop exit then
+      decrypt 0= if exit then
+    then
+  else d# 24 skip then
+  2 < if drop exit then
+  desc-w@ to lost-reason true to wl-lost?
+;
+
+\ The access point asks whether we are still there; answer it later
+: got-action ( frame len -- )
+  over 1+ c@ h# 40 and 0<> keyed? and 0= if 2drop exit then
+  decrypt 0= if exit then
+  4 < if drop exit then
+  dup c@ 8 = over 1+ c@ 0= and if 2+ desc-w@ to query-id else drop then
+;
+
 : got-frame ( frame len -- )
   dup d# 24 < if 2drop exit then
   over c@ h# fc and case               ( frame len )
@@ -600,8 +722,7 @@ false value wl-lost?
     h# 50 of got-beacon endof
     h# b0 of
       over from-peer? if
-        d# 24 skip h# 200 min dup to auth-len auth-body swap move
-        true to auth-seen?
+        got-auth
       else 2drop then
     endof
     h# 10 of
@@ -612,13 +733,14 @@ false value wl-lost?
       else 2drop then
     endof
     dup h# c0 = over h# a0 = or if     ( frame len type )
-      drop over from-peer? if
-        drop d# 24 + desc-w@ to lost-reason true to wl-lost?
-      else 2drop then
+      drop over from-peer? if got-leave else 2drop then
+      0
+    else dup h# d0 = if
+      drop over from-peer? if got-action else 2drop then
       0
     else
       h# c and 8 = if got-data else 2drop then 0
-    then
+    then then
   endcase
 ;
 ' got-frame to wifi-input
@@ -634,7 +756,8 @@ false value wl-lost?
 5 constant err-security
 
 : heard? ( -- flag ) ap-heard? ;
-: authenticated? ( -- flag ) auth-seen? ;
+: authenticated? ( -- flag ) 2 auth-len @ 0<> ;
+: committed? ( -- flag ) 1 auth-len @ 0<> ;
 : associated? ( -- flag ) assoc-seen? wl-lost? or ;
 : have-keys? ( -- flag ) key-work key-done? wl-lost? or ;
 
@@ -655,18 +778,98 @@ false value wl-lost?
 
 : auth-open ( -- error )
   3 0 do
-    false to auth-seen?
+    0 2 auth-len !
     h# b0 ap-bssid f-header 0 f-w, 1 f-w, 0 f-w,
     f-send if
       ['] authenticated? d# 300 wait-for if
-        auth-len 6 >= if
-          auth-body 4 + desc-w@ if err-refused else 0 then
-          unloop exit
+        2 auth-msg drop 4 + desc-w@ if err-refused else 0 then
+        unloop exit
+      then
+    then
+  loop
+  err-refused
+;
+
+\ WPA3: both sides show that they know the password, without giving somebody
+\ who listens something to try passwords on
+create sae-random d# 64 allot
+create sae-token h# 100 allot
+0 value sae-token-len
+
+: sae-begin ( -- ok? )
+  wl-h2e? if
+    key-element nic-mac ap-bssid sae-element-xt execute
+  else
+    key-password nic-mac ap-bssid sae-password-xt execute
+  then
+  0= if false exit then
+  d# 16 0 do
+    sae-random d# 64 random? 0= if leave then
+    sae-random sae-own sae-commit-xt execute if
+      sae-random d# 64 0 fill true unloop exit
+    then
+  loop
+  false
+;
+
+: f-auth ( status n -- )               \ start of a message for SAE
+  h# b0 ap-bssid f-header 3 f-w, f-w, f-w,
+;
+
+: send-commit ( -- ok? )
+  0 1 auth-len ! 0 2 auth-len !
+  wl-h2e? if d# 126 else 0 then 1 f-auth
+  d# 19 f-w,
+  wl-h2e? 0= if sae-token sae-token-len f-bytes, then
+  sae-own d# 96 f-bytes,
+  wl-h2e? sae-token-len 0<> and if
+    h# ff f-b, sae-token-len 1+ f-b, d# 93 f-b, sae-token sae-token-len f-bytes,
+  then
+  f-send
+;
+
+\ A busy access point first wants to see that we receive its answers
+: note-token ( addr len -- )
+  d# 8 skip
+  wl-h2e? if d# 3 skip then
+  0 max h# 100 min dup to sae-token-len sae-token swap move
+;
+
+: sae-exchange ( -- error )
+  0 to sae-token-len
+  5 0 do
+    send-commit if
+      ['] committed? d# 400 wait-for if
+        1 auth-msg over 4 + desc-w@    ( msg len status )
+        dup d# 76 = if drop note-token else
+          wl-h2e? if d# 126 else 0 then <> if 2drop err-refused unloop exit then
+          d# 104 < if drop err-refused unloop exit then
+          dup 6 + desc-w@ d# 19 <> if drop err-refused unloop exit then
+          8 + pmk sae-shared-xt execute 0= if err-password unloop exit then
+          0 unloop exit
         then
       then
     then
   loop
   err-refused
+;
+
+: auth-sae ( -- error )
+  sae-begin 0= if err-security exit then
+  sae-exchange ?dup if exit then
+  3 0 do
+    0 2 f-auth
+    i 1+ sae-proof sae-confirm-xt execute sae-proof d# 34 f-bytes,
+    f-send if
+      ['] authenticated? d# 400 wait-for if
+        2 auth-msg over 4 + desc-w@ 0= swap d# 40 >= and if
+          6 + sae-check-xt execute if 0 else err-password then
+        else drop err-password then
+        unloop exit
+      then
+    then
+  loop
+  err-password
 ;
 
 : my-rates ( -- addr len )
@@ -680,26 +883,32 @@ false value wl-lost?
   " "(00 0f ac 04)" f-bytes,
   1 f-w, " "(00 0f ac 04)" f-bytes,
   1 f-w, " "(00 0f ac)" f-bytes, wl-akm f-b,
-  0 f-w,
-  txf my-rsn txf-len move
+  wl-mfp? if
+    h# 80 f-w, 0 f-w, " "(00 0f ac 06)" f-bytes,
+  else 0 f-w, then
+  txf-len 2- txf 1+ c!
+  wl-h2e? if h# f4 f-b, 1 f-b, h# 20 f-b, then
+  txf my-rsn txf-len move  txf-len to my-rsn-len
 ;
 
 : associate ( -- error )
   wl-akm if make-rsn then
-  3 0 do
+  8 0 do
     false to assoc-seen?
     0 ap-bssid f-header
     wl-akm if h# 431 else h# 421 then f-w, d# 10 f-w,
     0 f-b, wl-name-len f-b, wl-name wl-name-len f-bytes,
     1 f-b, my-rates dup f-b, f-bytes,
     band-2? if h# 32 f-b, 4 f-b, " "(30 48 60 6c)" f-bytes, then
-    wl-akm if my-rsn dup 1+ c@ 2+ f-bytes, then
+    wl-akm if my-rsn my-rsn-len f-bytes, then
     f-send if
       ['] associated? d# 300 wait-for if
-        wl-lost? if err-refused else
-          assoc-status if err-refused else 0 then
+        wl-lost? if err-refused unloop exit then
+        \ Status 30: it first asks whether an earlier connection is alive
+        assoc-status d# 30 <> if
+          assoc-status if err-refused else 0 then unloop exit
         then
-        unloop exit
+        d# 200 ms
       then
     then
   loop
@@ -709,20 +918,47 @@ false value wl-lost?
 : forget-keys ( -- )
   false to keyed? false to tk-used? false to key-done? false to wl-up?
   false to wl-lost? false to ap-heard?
-  gtk d# 64 0 fill last-pn 5 2* cells 0 fill
+  gtk d# 64 0 fill igtk d# 16 0 fill last-pn 6 2* cells 0 fill
+  -1 to query-id
   replay-counter 8 h# 00 fill
   0 to packet-in 0 to packet-out 0 to key-in 0 to key-out
 ;
 
 : choose-akm ( security -- ok? )
   dup usable? 0= if drop false exit then
-  dup 0= if drop 0 else
-    sec-psk and if 2 else drop false exit then
+  false to wl-mfp? false to wl-h2e?
+  dup 0= if to wl-akm true exit then
+  \ WPA3 if we can: it needs the element, or the password for older ones
+  dup sec-sae and if
+    dup sec-h2e and 0<> 2 wl-key? and to wl-h2e?
+    wl-h2e? 4 wl-key? or sae-commit-xt 0<> and if
+      drop 8 to wl-akm true to wl-mfp? true exit
+    then
+    false to wl-h2e?
   then
-  to wl-akm true
+  1 wl-key? 0= if drop false exit then
+  key-psk pmk d# 32 move
+  dup sec-mfp and 0<> to wl-mfp?
+  dup sec-psk and if 2 else dup sec-psk256 and if 6 else 0 then then
+  nip dup to wl-akm 0<>
 ;
 
-\ Connect to wl-name with the key in pmk
+\ Say goodbye, so that the access point does not keep the old connection
+: wl-leave ( -- )
+  wl-up? wl-lost? 0= and fw-dead? 0= and if
+    h# c0 ap-bssid f-header
+    wl-mfp? if f-ccmp then
+    3 f-w,
+    wl-mfp? if f-encrypt then
+    f-send drop
+  then
+  false to wl-up?
+;
+
+overload
+: nic-reset ( -- ) wl-leave nic-reset ;
+
+\ Connect to wl-name with what we know
 : wl-connect ( -- error )
   forget-keys
   joined? if nic-reset radio-start 0= if err-card exit then then
@@ -735,7 +971,7 @@ false value wl-lost?
   make-nonce
   radio-join 0= if err-card exit then
   ['] heard? d# 600 wait-for 0= if err-not-found exit then
-  auth-open ?dup if exit then
+  wl-akm 8 = if auth-sae else auth-open then ?dup if exit then
   associate ?dup if exit then
   radio-associated 0= if err-card exit then
   wl-akm if
@@ -752,7 +988,7 @@ false value wl-lost?
 0 value last-try
 : wl-again ( -- )
   get-msecs last-try - d# 3000 u< if exit then
-  nic-reset false to wl-up?
+  nic-reset
   radio-start if wl-connect drop then
   get-msecs to last-try
   wl-up? 0= to wl-lost?
@@ -766,7 +1002,8 @@ false value wl-lost?
   #packets /packet * alloc-mem to packets
   h# 200 alloc-mem to key-data
   #key-frames /key-slot * alloc-mem to key-frames
-  h# 200 alloc-mem to auth-body
+  /auth 2* alloc-mem to auth-body
+  h# 200 alloc-mem to bip-buf
 ;
 
 : radio-open ( -- ok? ) wl-buffers radio-start ;
@@ -777,9 +1014,8 @@ false value wl-lost?
   radio-scan drop nets#
 ;
 
-\ The key has 32 bytes
 : wl-join ( name len key -- error )
-  pmk d# 32 move
+  wl-key /wl-key move
   d# 32 min dup to wl-name-len wl-name swap move
   wl-connect
 ;
