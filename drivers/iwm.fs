@@ -517,7 +517,7 @@ create err-regs 0 c, 4 c, 8 c, d# 12 c, d# 16 c, d# 20 c, d# 24 c, d# 28 c,
   reply 6 + desc-w@ if false exit then
   reply-len d# 56 < if false exit then
   6 0 do reply 8 + h# 2a + i 1 xor + c@ nic-mac i + c! loop
-  true
+  publish-address true
 ;
 
 \ Give the results of the calibration to the second image. Those that come
@@ -631,6 +631,18 @@ create err-regs 0 c, 4 c, 8 c, d# 12 c, d# 16 c, d# 20 c, d# 24 c, d# 28 c,
   nic-reset
   d# 19 fw-start 0= if nic-reset false exit then
   radio-config dup 0= if nic-reset then
+;
+
+\ The first image is enough to read the address
+: radio-address ( -- )
+  cbfs-file-xt 0= if exit then
+  " iwlwifi-7265D" cbfs-file-xt execute 0= if exit then 2drop
+  fw-find 0= if exit then
+  /dma h# 1000 + nic-alloc 0= if exit then
+  dma-align
+  ['] fw-setting fw-parts
+  d# 20 fw-start if bt-config if read-mac drop then then
+  nic-reset nic-free
 ;
 
 \ =========================================================================

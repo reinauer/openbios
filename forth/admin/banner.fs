@@ -199,6 +199,37 @@ create (builtin-banner-buf) d# 128 allot
   2drop false
 ;
 
+\ The name of a processor may end with its speed, as in "CPU @ 1.20GHz"
+: (bn-has-speed?) ( str len -- flag )
+  dup 3 < if 2drop false exit then
+  2 - bounds ?do
+    i 3 " GHz" strcmp 0= if true unloop exit then
+  loop
+  false
+;
+
+: (net-property) ( phandle -- addr true | false )
+  >r
+  " local-mac-address" r@ get-package-property if
+    " mac-address" r@ get-package-property if r> drop false exit then
+  then
+  r> drop
+  6 = if true else drop false then
+;
+
+create (net-path) d# 128 allot
+
+\ Some cards have to run before they can tell their address
+: (net-address) ( phandle -- addr true | false )
+  dup (net-property) if nip true exit then
+  dup " address-from-card" rot get-package-property if drop false exit then
+  2drop
+  dup get-package-path d# 100 min (net-path) (bn-append)
+  s" :address" rot (bn-append)
+  (net-path) tuck - open-dev ?dup if close-dev then
+  (net-property)
+;
+
 : (banner-net-and-id) ( indent -- )
   (bn-idprom) if
     (bn-cr) swap spaces
@@ -212,21 +243,9 @@ create (builtin-banner-buf) d# 128 allot
   then
 
   0 begin " network" iterate-device-type ?dup while
-    dup " local-mac-address" rot get-package-property 0= if
-      dup d# 6 = if
-        drop
-        (bn-cr) 2 pick spaces ." Ethernet address " (.bn-mac) ." ."
-        2drop exit
-      then
-      2drop
-    then
-    dup " mac-address" rot get-package-property 0= if
-      dup d# 6 = if
-        drop
-        (bn-cr) 2 pick spaces ." Ethernet address " (.bn-mac) ." ."
-        2drop exit
-      then
-      2drop
+    dup (net-address) if
+      (bn-cr) 2 pick spaces ." Ethernet address " (.bn-mac) ." ."
+      2drop exit
     then
   repeat
   drop
@@ -238,18 +257,7 @@ create (builtin-banner-buf) d# 128 allot
 
 : .enet-addr ( -- )
   0 begin " network" iterate-device-type ?dup while
-    dup " local-mac-address" rot get-package-property 0= if
-      dup d# 6 = if
-        drop (.bn-mac) cr drop exit
-      then
-      2drop
-    then
-    dup " mac-address" rot get-package-property 0= if
-      dup d# 6 = if
-        drop (.bn-mac) cr drop exit
-      then
-      2drop
-    then
+    dup (net-address) if (.bn-mac) cr drop exit then
   repeat
   (bn-idprom) if
     d# 2 + (.bn-mac) cr exit
@@ -321,7 +329,8 @@ create (builtin-banner-buf) d# 128 allot
       (bn-cpu-name) (bn-cpu-nlen) type
       true to (bn-cpu-shown?)
     then
-    (bn-cpu-mhz) 0> if
+    (bn-cpu-mhz) 0>
+    (bn-cpu-name) (bn-cpu-nlen) (bn-has-speed?) 0= and if
       (bn-cpu-shown?) if space then
       (bn-cpu-mhz) (.bn-dec) ."  MHz"
     then

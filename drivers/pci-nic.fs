@@ -131,6 +131,12 @@ host-bigendian? constant cpu-be?
   r>
 ;
 
+\ For cards that do not tell their address before they run
+: publish-address ( -- )
+  nic-mac 6 encode-bytes " local-mac-address"
+  my-self ihandle>phandle (property)-xt execute
+;
+
 \ Call this when nic-mac is known
 : nic-setup ( -- )
   " ethernet" device-name

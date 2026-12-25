@@ -18,9 +18,14 @@ external
 : connect ( name len key -- error ) wl-join ;
 : connect-stored ( -- error ) join-stored ;
 
-\ With the argument "scan" the card only looks for networks
+\ With the argument "scan" the card only looks for networks. With "address"
+\ it only makes the property local-mac-address, and does not stay open.
 overload
 : open ( -- flag )
+  my-args " address" rot over = if comp 0= else 3drop false then if
+    nic-open? 0= nic-regs 0<> and if nic-bus-master radio-address then
+    false exit
+  then
   my-args " scan" rot over = if comp 0= else 3drop false then
   0= if
     \ Somebody else may have opened it to look for networks
@@ -40,5 +45,6 @@ headerless
   " wireless" device-name
   " network" device-type
   " wifi" nic-alias
+  0 0 " address-from-card" property
   quiesce-add-xt ?dup if cur-phandle swap execute then
 ;
