@@ -102,38 +102,6 @@ static void init_memory(void)
 extern void x86_arch_peek(void);
 extern void x86_arch_poke(void);
 
-#ifdef CONFIG_DRIVER_IDE
-void setup_timers(void)
-{
-	outb((inb(PPC_PORTB) & ~PPCB_SPKR) | PPCB_T2GATE, PPC_PORTB);
-	outb(TIMER2_SEL | WORD_ACCESS | MODE0 | BINARY_COUNT,
-	     TIMER_MODE_PORT);
-	outb(0, TIMER2_PORT);
-	outb(0, TIMER2_PORT);
-}
-
-void udelay(unsigned int usecs)
-{
-	unsigned int ticks = (usecs * TICKS_PER_MS) / 1000;
-	outb((inb(PPC_PORTB) & ~PPCB_SPKR) | PPCB_T2GATE, PPC_PORTB);
-	outb(TIMER2_SEL | WORD_ACCESS | MODE0 | BINARY_COUNT,
-	     TIMER_MODE_PORT);
-	outb(ticks & 0xFF, TIMER2_PORT);
-	outb(ticks >> 8, TIMER2_PORT);
-	while ((inb(PPC_PORTB) & PPCB_T2OUT) == 0);
-}
-
-void ndelay(unsigned int nsecs)
-{
-	udelay((nsecs + 999) / 1000);
-}
-
-void mdelay(unsigned int msecs)
-{
-	udelay(msecs * 1000);
-}
-#endif
-
 /* ( phys -- addr ) Programs use flat addresses, 32-bit firmware does not */
 static void x86_elf_map(void)
 {

@@ -335,6 +335,9 @@ cpu_generic_init(const struct cpudef *cpu)
     fword("property");
 
     timer_freq = fw_cfg_read_i32(FW_CFG_PPC_TBFREQ);
+    /* QEMU reports 1 GHz for the 40p, but runs its timebase at 100 MHz */
+    if (machine_id == ARCH_PREP && timer_freq == 1000000000)
+        timer_freq = 100000000;
     PUSH(timer_freq);
     fword("encode-int");
     push_str("timebase-frequency");

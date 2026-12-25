@@ -75,6 +75,7 @@ d# 1193       value pit-ticks-per-ms
 
 0 value pit-ticks-lo
 0 value pit-ticks-hi
+0 value pit-last                       \ Counter value already accounted for
 
 \ -------------------------------------------------------------------------
 \ Property inspection helpers
@@ -158,7 +159,23 @@ d# 1193       value pit-ticks-per-ms
   portb@ ppcb-spkr invert and ppcb-t2gate or portb!
 ;
 
+: latch-timer2 ( -- ticks )
+  timer2-sel latch-count or pit-mode!
+  timer2@ timer2@ bwjoin
+;
+
+\ Add the time since the last call. The counter is never stopped for this:
+\ it counts down and wraps, so calls may be up to 54 ms apart.
+: pit-account ( -- )
+  latch-timer2 pit-last over - h# ffff and
+  swap to pit-last
+  0 pit-ticks-lo pit-ticks-hi d+
+  to pit-ticks-hi to pit-ticks-lo
+;
+
 : load-timer2 ( ticks -- )
+  pit-account
+  dup to pit-last
   pit-enable-gate
   timer2-sel word-access or pit-mode0 or binary-count or pit-mode!
   dup h# ff and timer2!
@@ -237,6 +254,7 @@ external
   timer2-sel word-access or pit-mode0 or binary-count or pit-mode!
   0 timer2!
   0 timer2!
+  0 to pit-last
 ;
 
 : udelay ( usecs -- )
@@ -260,24 +278,8 @@ external
   d# 999 + d# 1000 / udelay
 ;
 
-\ Latch timer 2, accumulate elapsed ticks since last call, and restart
 : pit-get-msecs ( -- msecs )
-  timer2-sel latch-count or pit-mode!
-  timer2@ timer2@ bwjoin               ( ticks )
-  timer2-sel word-access or pit-mode0 or binary-count or pit-mode!
-  0 timer2!
-  0 timer2!
-
-  portb@ dup ppcb-t2gate and if
-    drop
-    h# 10000 swap -
-    0 pit-ticks-lo pit-ticks-hi d+
-    to pit-ticks-hi to pit-ticks-lo
-  else
-    ppcb-spkr invert and ppcb-t2gate or portb!
-    drop
-  then
-
+  pit-account
   pit-ticks-lo pit-ticks-hi pit-ticks-per-ms um/mod nip
 ;
 
