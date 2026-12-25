@@ -11,6 +11,7 @@
 #include "asm/types.h"
 #include "libopenbios/arch.h"
 #include "libopenbios/startup.h"
+#include "../../kernel/vtf_image.h"
 
 static unsigned long long arm_msecs(void)
 {
@@ -29,6 +30,28 @@ static void arm_sync_icache(char *start, char *stop)
 	(void)stop;
 	__asm__ __volatile__("dsb\n\tmcr p15, 0, %0, c7, c5, 0\n\tdsb\n\tisb"
 			     :: "r"(0) : "memory");
+}
+
+void arm_exception(int vector, unsigned long pc);
+void arm_exception(int vector, unsigned long pc)
+{
+	unsigned long far, fsr;
+
+	if (vector == 3) {
+		__asm__("mrc p15, 0, %0, c6, c0, 2" : "=r"(far));
+		__asm__("mrc p15, 0, %0, c5, c0, 1" : "=r"(fsr));
+	} else {
+		__asm__("mrc p15, 0, %0, c6, c0, 0" : "=r"(far));
+		__asm__("mrc p15, 0, %0, c5, c0, 0" : "=r"(fsr));
+	}
+	printk("\nUnexpected %s @ %08lx - Halting\n",
+	       vector == 1 ? "undefined instruction" :
+	       vector == 3 ? "prefetch abort" : "data abort", pc);
+	if (vector == 1)
+		far = 0;
+	else
+		printk("far: %08lx fsr: %08lx\n", far, fsr);
+	vtf_dump_state(far, pc, 0);
 }
 
 void arch_memory_init(struct sys_info *info, void *used_end)

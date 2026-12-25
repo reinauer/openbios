@@ -89,11 +89,45 @@ static void fdt_prop(void)
 	PUSH(val ? (ucell)-1 : 0);
 }
 
+/* ( addr size -- false | val true ) */
+static void arch_peek(void)
+{
+	int size = POP();
+	uintptr_t addr = POP();
+	ucell val;
+
+	if (arch_probe_read(addr, size, &val)) {
+		PUSH(0);
+		return;
+	}
+	PUSH(val);
+	PUSH(-1);
+}
+
+/* ( val addr size -- okay? ) */
+static void arch_poke(void)
+{
+	int size = POP();
+	uintptr_t addr = POP();
+	ucell val = POP();
+
+	PUSH(arch_probe_write(addr, size, val) ? 0 : -1);
+}
+
+static void bind_probe(void)
+{
+	bind_func("(probe-read)", arch_peek);
+	bind_func("(probe-write)", arch_poke);
+	feval("['] (probe-read) to (arch-peek) ['] (probe-write) to (arch-poke)");
+	feval("['] (arch-peek-dispatch) to (peek) ['] (arch-poke-dispatch) to (poke)");
+}
+
 static void arch_init(void)
 {
 	openbios_init();
 	modules_init();
 	arch_bind_hooks();
+	bind_probe();
 	bind_func("platform-boot", platform_boot);
 	bind_func("fdt-prop", fdt_prop);
 #ifdef CONFIG_EFI

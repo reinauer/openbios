@@ -35,4 +35,12 @@ void board_init(struct sys_info *info);
 void board_power_off(void);
 void board_reset_all(void);
 
+/*
+ * Access 1, 2, 4 or 8 bytes. Returns -1 if this causes an exception: the
+ * handler continues at arch_probe_fail when it finds the program counter
+ * between arch_probe_start and arch_probe_end.
+ */
+int arch_probe_read(uintptr_t addr, int size, ucell *val);
+int arch_probe_write(uintptr_t addr, int size, ucell val);
+
 #endif /* _H_LIBOPENBIOS_STARTUP */

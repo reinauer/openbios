@@ -66,6 +66,22 @@ _start:
 
 	.align 4
 riscv64_trap_entry:
+	/* A probe has failed. It is a function, so t0 to t2 are free then. */
+	lw	t0, riscv64_smode
+	csrr	t1, sepc
+	bnez	t0, 1f
+	csrr	t1, mepc
+1:	la	t2, arch_probe_start
+	bltu	t1, t2, 3f
+	la	t2, arch_probe_end
+	bgeu	t1, t2, 3f
+	la	t2, arch_probe_fail
+	bnez	t0, 2f
+	csrw	mepc, t2
+	mret
+2:	csrw	sepc, t2
+	sret
+3:
 	mv	a3, ra
 	lw	a0, riscv64_smode
 	bnez	a0, 1f
@@ -79,6 +95,49 @@ riscv64_trap_entry:
 2:
 	call	riscv64_trap_handler
 	j	.Lpark
+
+	.globl arch_probe_read
+	.globl arch_probe_write
+arch_probe_start:
+arch_probe_read:
+	li	t0, 2
+	bltu	a1, t0, 1f
+	beq	a1, t0, 2f
+	li	t0, 4
+	beq	a1, t0, 4f
+	ld	t1, 0(a0)
+	j	9f
+1:	lbu	t1, 0(a0)
+	j	9f
+2:	lhu	t1, 0(a0)
+	j	9f
+4:	lwu	t1, 0(a0)
+9:	fence
+	sd	t1, 0(a2)
+	li	a0, 0
+	ret
+
+arch_probe_write:
+	li	t0, 2
+	bltu	a1, t0, 1f
+	beq	a1, t0, 2f
+	li	t0, 4
+	beq	a1, t0, 4f
+	sd	a2, 0(a0)
+	j	9f
+1:	sb	a2, 0(a0)
+	j	9f
+2:	sh	a2, 0(a0)
+	j	9f
+4:	sw	a2, 0(a0)
+9:	fence
+	li	a0, 0
+	ret
+arch_probe_end:
+
+arch_probe_fail:
+	li	a0, -1
+	ret
 
 	.section .bss
 	.align 4
