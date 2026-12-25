@@ -38,7 +38,7 @@ struct ( device node )
   /n field >dn.methods
   /n field >dn.priv-methods
   /n field >dn.#acells
-  /n field >dn.probe-addr
+  4 /l* field >dn.probe-addr            \ 32-bit cells, phys.hi first
   inst-node.size field >dn.itemplate
 constant dev-node.size
 

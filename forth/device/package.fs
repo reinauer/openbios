@@ -227,13 +227,13 @@ defer find-dev
   
 : my-space ( -- phys.hi )
   ?my-self >in.device-node @
-  >dn.probe-addr @
+  >dn.probe-addr l@
   ;
   
 : my-unit ( -- phys.lo ... phys.hi )
-  ?my-self >in.my-unit
+  ?my-self >in.my-unit                  \ like in a "reg" property
   my-#acells tuck /l* + swap 0 ?do
-    /l - dup l@ swap
+    /l - dup l@-be swap
   loop
   drop
   ;

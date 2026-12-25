@@ -454,7 +454,7 @@ defer (suspend-fcode)
   
   my-self ihandle>phandle >dn.probe-addr \ offset
   begin depth r@ > while
-    dup na1+ >r ! r>
+    dup la1+ >r l! r>
   repeat
   r> 2drop
 
