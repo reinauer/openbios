@@ -44,6 +44,12 @@ overload
 \ Bytes that have not been played yet
 : queued ( -- n ) ring-update ring-count ;
 
+\ Forget what has been written last, and leave about "keep" bytes to play
+: rewind ( keep -- #forgotten )
+  nic-open? 0= if drop 0 exit then
+  3 invert and queued swap - 0 max 3 invert and ring-forget
+;
+
 headerless
 
 : sound-setup ( -- )

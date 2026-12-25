@@ -114,6 +114,12 @@ false value playing?
 
 : ring-room ( -- n ) ring-update /ring ring-count - h# 1000 - 0 max ;
 
+\ Take back the last n bytes, which must not be more than ring-count
+: ring-forget ( n -- n )
+  ring-count over - to ring-count
+  ring-in over - dup 0< if /ring + then to ring-in
+;
+
 : ring-write ( addr len -- actual )
   ring-room min 3 invert and dup >r
   begin dup while                      ( addr len )
