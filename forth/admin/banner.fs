@@ -299,6 +299,7 @@ create (net-path) d# 128 allot
   >r
   (color-logo-info) 0= if r> drop false exit then
   2drop 2swap 2drop
+  (logo-scale) * swap (logo-scale) * swap
   screen-width 0> if
     over screen-width > over screen-height > or if
       r> drop 2drop false exit

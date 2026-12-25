@@ -1601,9 +1601,10 @@ def test_two_consoles(t):
         equal(c.command('depth .').split()[0], '0', 'stack depth')
 
 
-@case('display')
-def test_display(t):
-    """What is written to the display can be seen there."""
+@case('display', params=lambda m: ('normal', 'large'))
+def test_display(t, size):
+    """What is written to the display can be seen there. With many pixels, the
+    text and the logo are twice as large."""
     # The name of a socket has a limited length
     path = os.path.join(t.dir, 'mon')
     with t.boot(['-chardev', 'socket,id=mon,server=on,wait=off,path=' + path,
@@ -1613,8 +1614,21 @@ def test_display(t):
             raise Skip('no display')
         c.command('" screen" open-dev value display')
         assert 'yes' in c.command('display [if] ." y" ." es" [then]')
-        bits = number(c, '0 ascii H >font char-height 1- bounds do i c@ '
-                      '8 0 do dup 1 and rot + swap 2/ loop drop loop')
+        cell = 8 * 16
+        if size == 'large':
+            if 'yes' not in c.command('" set-mode" display ihandle>phandle '
+                                      'find-method [if] drop ." y" ." es" '
+                                      '[then]'):
+                raise Skip('one mode only')
+            if not number(c, 'd# 1600 d# 1200 depth-bits " set-mode" display '
+                             '$call-method'):
+                raise Skip('no large mode')
+            cell = 16 * 32
+            equal([number(c, w) for w in ('char-width', 'char-height',
+                                          '(logo-scale)')],
+                  [16, 33, 2], 'size of the text')
+        bits = number(c, '0 ascii H >font char-height 1- fontbytes * bounds '
+                      'do i c@ 8 0 do dup 1 and rot + swap 2/ loop drop loop')
         with socket.socket(socket.AF_UNIX) as monitor:
             monitor.connect(path)
             c.command('" "(0c)" " write" display $call-method drop')
@@ -1625,7 +1639,7 @@ def test_display(t):
     old, new = before[2], after[2]
     changed = sum(old[i:i + 3] != new[i:i + 3] for i in range(0, len(old), 3))
     # The cursor moves from the first to the last cell
-    assert abs(changed - 32 * bits) <= 2 * 8 * 16, (changed, bits)
+    assert abs(changed - 32 * bits) <= 2 * cell, (changed, bits)
 
 
 # PCI Bus Binding to Open Firmware, revision 2.1

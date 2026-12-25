@@ -103,7 +103,44 @@ defer fb-emit ( x -- )
 \ 5.3.6.2 Frame-buffer support routines
 \ 
 
+\ On a screen with many pixels, text and logo are twice as large. The boot
+\ menu has the same limit.
+: (large-screen?) ( -- flag )
+  openbios-video-width openbios-video-height max d# 1600 >=
+;
+
+0 value (large-font)                   \ 16x32, made from the 8x16 font
+
+: (large-line) ( bits to -- )          \ each pixel becomes 2 x 2
+  >r
+  0 8 0 do                             ( bits line )
+    over 1 i lshift and if 3 i 2* lshift or then
+  loop
+  nip
+  dup 8 rshift dup r@ c! r@ 2 + c!
+  ff and dup r@ 1+ c! r> 3 + c!
+;
+
+: (make-large-font) ( -- ok? )
+  (large-font) if true exit then
+  (romfont-8x16) dup 0= if exit then   ( font )
+  4000 ['] alloc-mem catch if 2drop false exit then
+  to (large-font)
+  1000 0 do
+    dup i + c@ (large-font) i 4 * + (large-line)
+  loop
+  drop true
+;
+
 : (select-romfont) ( -- )
+  (large-screen?) if
+    (make-large-font) if
+      (large-font) to (romfont)
+      d# 16 to (romfont-width)
+      d# 32 to (romfont-height)
+      exit
+    then
+  then
   openbios-video-width d# 640 >=
   openbios-video-height d# 480 >= and if
     (romfont-8x16) to (romfont)
@@ -120,7 +157,7 @@ defer fb-emit ( x -- )
 \ font, so the height is one more than the number of lines in the font.
 : default-font ( -- addr width height advance min-char #glyphs )
   (select-romfont)
-  (romfont) (romfont-width) (romfont-height) 1+ 1 0 100
+  (romfont) (romfont-width) (romfont-height) 1+ (romfont-width) 8 / 0 100
   ;
 
 : set-font ( addr width height advance min-char #glyphs -- )
@@ -796,6 +833,10 @@ defer fb8-invertrect
 0 value cl-lut
 0 value cl-bsize
 0 value cl-y
+0 value cl-big                         \ enlarged copy of the pixels
+
+\ The logo goes with the font
+: (logo-scale) ( -- n ) (romfont-width) 8 / 1 max ;
 
 : (rgb>pixel) ( r g b -- pix )
   depth-bits case
@@ -817,16 +858,33 @@ defer fb8-invertrect
   swap or
 ;
 
+\ Each pixel becomes 2 x 2
+: (enlarge-logo) ( -- )
+  (logo-scale) 1 = if exit then
+  cl-w cl-h * 4 * ['] alloc-mem catch if drop exit then to cl-big
+  cl-h 0 do
+    cl-big i cl-w * 4 * +              ( to )
+    cl-w 0 do
+      cl-pix j cl-w * + i + c@         ( to pixel )
+      over i 2* + 2dup c! 1+ c!
+    loop
+    dup cl-w 2* + cl-w 2* move
+  loop
+  cl-big to cl-pix
+  cl-w 2* to cl-w  cl-h 2* to cl-h
+;
+
 \ Render the embedded 100x100 color boot logo at a specific text line# via stdout
 \ display methods. On 8bpp, programs only [base..base+ncolors-1] (16..254) via
 \ set-colors, preserving ISO 6429-1983 (0..15) and foreground 0xff; on
 \ 15/16/24/32 bpp, expands indices to native pixels in RAM and blits via
 \ draw-rectangle.
-: fb8-draw-color-logo-at ( line# ih -- drawn? )
+: (draw-color-logo) ( line# ih -- drawn? )
   depth-bits d# 8 < if 2drop false exit then
   swap 0 max char-height * window-top + to cl-y
   (color-logo-info) 0= if drop false exit then
   to cl-base to cl-nc to cl-h to cl-w to cl-pix to cl-pal to cl-ih
+  (enlarge-logo)
   screen-width 0> if
     cl-w screen-width <= cl-y cl-h + screen-height <= and 0= if false exit then
   then
@@ -889,6 +947,12 @@ defer fb8-invertrect
   cl-lut cl-nc cells free-mem
   cl-buf cl-bsize free-mem
   true
+;
+
+: fb8-draw-color-logo-at ( line# ih -- drawn? )
+  0 to cl-big
+  (draw-color-logo)
+  cl-big if cl-big cl-w cl-h * free-mem then
 ;
 
 : fb8-draw-color-logo ( ih -- drawn? )
