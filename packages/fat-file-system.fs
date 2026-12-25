@@ -1130,8 +1130,12 @@ external
   fs-bps
 ;
 
+\ "NO NAME" stands for a volume without a label
 : volume-name ( -- str len )
   vol-name-buf vol-name-len
+  dup 7 = if
+    over " NO NAME" comp 0= if drop 0 then
+  then
 ;
 
 : get-path ( -- str len )

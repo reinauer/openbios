@@ -913,6 +913,7 @@ d# 24  constant ENT-SUB-MAX
 2 constant FLAG-EJECT
 4 constant FLAG-NET
 8 constant FLAG-EFI
+h# 10 constant FLAG-ROOT                \ holds a system, but no boot loader for UEFI
 
 0 constant MEDIA-HDD
 1 constant MEDIA-CD
@@ -1224,6 +1225,13 @@ d# 24 buffer: cl-sub-buf
     probe-of-os
   then
 
+  cl-flags FLAG-EFI and 0= if
+    cl-fs-a cl-fs-l " EXT"  $icontains?
+    cl-fs-a cl-fs-l " NTFS" $ieq= or if
+      cl-flags FLAG-ROOT or to cl-flags
+    then
+  then
+
   \ Prefer volume label, falling back to detected OS name or device type
   cl-lbl-a cl-lbl-l trim-str
   dup 0= if
@@ -1370,6 +1378,26 @@ d# 512 buffer: blk0-buf
   false
 ;
 
+\ A disk that boots through its EFI system partition: do not offer the
+\ partitions its systems are installed on, they cannot be started directly.
+\ first is the first entry of the disk.
+: drop-root-entries ( first -- )
+  efi-boot-xt 0= if drop exit then
+  false over num-entries swap ?do
+    i ent-flags FLAG-EFI and or
+  loop
+  0= if drop exit then
+  dup num-entries swap ?do             ( dest )
+    i ent-flags FLAG-ROOT and 0= if
+      i ent-addr over ent-addr ENT-STRIDE move
+      1+
+    then
+  loop
+  to num-entries
+;
+
+0 value dev-first
+
 : probe-block-dev ( phandle -- )
   pkg-path-xt 0= if drop exit then
   dup to cur-blk-ph
@@ -1409,6 +1437,7 @@ d# 512 buffer: blk0-buf
   safe-close-dev
 
   0 to dev-found
+  num-entries to dev-first
 
   \ Fast scheme-aware partition probing
   cur-ptable 1 = if
@@ -1429,7 +1458,7 @@ d# 512 buffer: blk0-buf
     then
   then
 
-  dev-found 0> if exit then
+  dev-found 0> if dev-first drop-root-entries exit then
 
   \ No partitioned filesystems found: probe whole-disk filesystem (<dev>:,\)
   probe-reset cur-devpath cur-devlen probe-cat

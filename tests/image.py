@@ -247,6 +247,32 @@ def sun(parts, heads=16, sectors=63):
     return bytes(label).ljust(cylinder * SECTOR, b'\0') + bytes(body)
 
 
+def ext2(label='', kib=256):
+    """An ext2 volume with an empty root directory."""
+    size, inodes, root = 1024, 16, 7
+    free = kib - 1 - root
+    out = bytearray(kib * size)
+    # 1: superblock, 2: group descriptor, 3 and 4: bitmaps, 5 and 6: inodes
+    struct.pack_into('<11I', out, size, inodes, kib, 0, free, inodes - 10, 1,
+                     0, 0, 8192, 8192, inodes)
+    struct.pack_into('<HHH', out, size + 54, 0xffff, 0xef53, 1)
+    struct.pack_into('<I', out, size + 76, 1)                  # revision
+    struct.pack_into('<IH', out, size + 84, 11, 128)
+    struct.pack_into('<I', out, size + 96, 2)                  # file types
+    struct.pack_into('16s', out, size + 120, label.encode())
+    struct.pack_into('<IIIHHH', out, 2 * size, 3, 4, 5, free, inodes - 10, 1)
+    out[3 * size] = 0x7f
+    out[4 * size:4 * size + 2] = b'\xff\x03'
+    inode = 5 * size + 128                                     # number 2
+    struct.pack_into('<HHI', out, inode, 0o40755, 0, size)
+    struct.pack_into('<HI', out, inode + 26, 2, 2)
+    struct.pack_into('<I', out, inode + 40, root)
+    struct.pack_into('<IHBB4s', out, root * size, 2, 12, 1, 2, b'.')
+    struct.pack_into('<IHBB4s', out, root * size + 12, 2, size - 12, 2, 2,
+                     b'..')
+    return bytes(out)
+
+
 def efi_app(arch, text):
     """A UEFI application that prints TEXT and returns success."""
     if arch == 'x86_64':

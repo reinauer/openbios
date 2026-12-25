@@ -546,6 +546,24 @@ def test_uefi(t, kind):
         equal(c.command('1 2 + .').split()[0], '3', 'prompt after the program')
 
 
+@case('menu-uefi', 'efi', params=first_disk)
+def test_menu_uefi(t, kind):
+    """The boot menu names a system after its boot loader if the partition
+    has no label, and leaves out the partition it is installed on."""
+    esp = image.fat16({'EFI/UBUNTU/GRUB.CFG': b'x'}, label='NO NAME')
+    root = image.ext2('rootfs')
+    disks = [image.gpt([(image.ESP, esp), (image.BASIC, root)]),
+             image.gpt([(image.BASIC, root)])]
+    for disk, wanted, unwanted in ((disks[0], 'Ubuntu', 'rootfs'),
+                                   (disks[1], 'rootfs', 'Ubuntu')):
+        with t.boot(t.disk(kind, disk)) as c:
+            start = len(c.log)
+            c.key('boot-menu\r', 'Select [1-', 40)
+            out = c.text(start)
+            assert wanted in out, out
+            assert unwanted not in out and 'NO NAME' not in out, out
+
+
 @case('interrupt-map', 'mac', 'newworld')
 def test_interrupt_map(t):
     """Entries for other functions than 0 match under the mask."""
