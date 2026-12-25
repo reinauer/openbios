@@ -129,6 +129,14 @@ static void x86_pci_map_io(void)
 #endif
 }
 
+#ifdef CONFIG_DRIVER_I2C_HID
+/* ( -- addr | 0 ) */
+static void x86_acpi_rsdp(void)
+{
+	PUSH(pointer2cell(x86_find_rsdp()));
+}
+#endif
+
 /* ( virt -- phys ) */
 static void x86_virt_to_phys(void)
 {
@@ -173,6 +181,9 @@ arch_init( void )
 	bind_func("(virt>phys)", x86_virt_to_phys);
 #ifdef CONFIG_AMD64
 	bind_func("(phys-bits)", x86_phys_bits);
+#endif
+#ifdef CONFIG_DRIVER_I2C_HID
+	bind_func("(acpi-rsdp)", x86_acpi_rsdp);
 #endif
 	bind_func("(port-insw)", x86_port_insw);
 	bind_func("(port-outsw)", x86_port_outsw);

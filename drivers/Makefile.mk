@@ -7,6 +7,10 @@ space := $(empty) $(empty)
 ICH_SPI_IDS := 9d24 a124 a1a4 a224 a2a4 9da4 a324 2a4 6a4 a0a4 43a4 4b24 4da4 \
 	51a4 54a4 7aa4 7a24 7e23 7f24 ae23
 
+# I2C controllers of the same chips: 100, 300, 400 and 500 series for laptops
+LPSS_I2C_IDS := 9d60 9d61 9d62 9d63 9d64 9d65 9de8 9de9 9dea 9deb 9dc5 9dc6 \
+	2e8 2e9 2ea 2eb 2c5 2c6 a0e8 a0e9 a0ea a0eb a0c5 a0c6
+
 # Format: source:module[:alias...]
 # PCI drivers are registered under their IEEE 1275 compatible names so the
 # generic PCI bus stack can dispatch them dynamically by walking "compatible".
@@ -31,6 +35,8 @@ drv-fcode-$(CONFIG_DRIVER_NVME)       += nvme.fs:pciclass,010802
 drv-fcode-$(CONFIG_DRIVER_SDMMC)      += sdmmc.fs:pciclass,0805
 drv-fcode-$(or $(CONFIG_DRIVER_NVME),$(CONFIG_DRIVER_SDMMC)) += block-disk.fs:block-disk
 drv-fcode-$(CONFIG_DRIVER_ICH_SPI)    += ich-spi.fs:pciclass,0601:$(subst $(space),:,$(addprefix pci8086$(comma),$(ICH_SPI_IDS)))
+drv-fcode-$(CONFIG_DRIVER_I2C_HID)    += i2c-designware.fs:$(subst $(space),:,$(addprefix pci8086$(comma),$(LPSS_I2C_IDS)))
+drv-fcode-$(CONFIG_DRIVER_I2C_HID)    += i2c-hid.fs:i2c-hid
 drv-fcode-$(CONFIG_DRIVER_CFI_FLASH)  += cfi-flash.fs:cfi-flash
 drv-fcode-$(CONFIG_DRIVER_LSI_53C810) += lsi.fs:pci1000,1:pci1000,3:pci1000,f
 drv-fcode-$(CONFIG_DRIVER_SBUS)       += tcx.fs:QEMU,tcx
