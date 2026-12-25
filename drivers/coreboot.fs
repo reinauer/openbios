@@ -540,6 +540,51 @@ headerless
   finish-device
 ;
 
+\ The files in the ROM as a device, with the alias "rom". Some names have a
+\ slash in them, which would end the arguments of a device in a path, so \
+\ can be written for it.
+d# 128 constant /rom-name
+/rom-name buffer: rom-name
+
+: rom-open ( str len -- addr size true | false )
+  begin dup while
+    over c@ dup [char] , = swap [char] \ = or
+  while 1- swap 1+ swap repeat then
+  dup 0= if true exit then             \ only for dir
+  /rom-name min tuck rom-name swap move
+  rom-name over bounds ?do i c@ [char] \ = if [char] / i c! then loop
+  rom-name swap cbfs-find
+;
+
+: init-rom-child ( -- )
+  fl-map 0= if exit then
+  " (rom-open)" ['] rom-open (is-user-word)
+  new-device
+    " rom" device-name
+    " coreboot,cbfs" encode-string " compatible" property
+
+    " 0 instance value rom-adr 0 instance value rom-size" evaluate
+    " 0 instance value rom-pos" evaluate
+    " external" evaluate
+    " : open my-args (rom-open) dup if -rot to rom-size to rom-adr then ;"
+    evaluate
+    " : close ;" evaluate
+    " : size rom-size 0 ;" evaluate
+    " : seek 0<> over rom-size u> or if drop -1 else to rom-pos 0 then ;"
+    evaluate
+    " : read rom-size rom-pos - min rom-adr rom-pos + -rot dup rom-pos + to rom-pos dup >r move r> ;"
+    evaluate
+    " : load rom-adr swap rom-size move rom-size ;" evaluate
+    " : dir 2drop cbfs ;" evaluate
+    " headerless" evaluate
+
+    " /aliases" " find-dev" (find-xt) ?dup if execute else 2drop false then if
+      " active-package" (find-xt) execute " get-package-path" (find-xt) execute
+      encode-string rot " rom" rot " (property)" (find-xt) execute
+    then
+  finish-device
+;
+
 \ Methods on /firmware/coreboot itself
 external
 
@@ -566,6 +611,7 @@ headerless
   init-cbmem-console-child
   init-timestamps-child
   init-acpi-child
+  init-rom-child
 ;
 
 coreboot-init
