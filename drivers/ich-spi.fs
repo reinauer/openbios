@@ -254,7 +254,8 @@ fload nor-flash.fs
 : spi-probe ( -- )
   get-msecs-xt 0= if exit then
   find-cntl 0= if exit then
-  8 bridge-l@ d# 24 rshift h# c = to own-function?
+  \ Not all of these functions have a class code, but the bridges do
+  8 bridge-l@ d# 24 rshift 6 <> to own-function?
   spi-address dup to spi-phys 0= if exit then
   spi-phys 0 my-space h# 82000000 or h# 200 " pci-map-in" $call-parent
   to spi
