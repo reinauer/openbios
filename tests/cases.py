@@ -291,6 +291,62 @@ def test_disk(t, kind):
         c.command('dk close-dev')
 
 
+@case('usb-replug', 'usb', params=lambda m: ('port', 'hub'))
+def test_usb_replug(t, where):
+    """Disks on USB 3 can be removed and added after the start."""
+    path = os.path.join(t.dir, 'mon')
+    args = ['-chardev', 'socket,id=mon,server=on,wait=off,path=' + path,
+            '-mon', 'chardev=mon', '-device', 'qemu-xhci,id=x']
+    disks = [image.pattern(1 << 20), bytes([0x5a]) * (1 << 20),
+             bytes([0xa5]) * (1 << 20)]
+    for i, data in enumerate(disks):
+        with open(t.path('disk%d' % i), 'wb') as f:
+            f.write(data)
+        args += ['-drive', 'if=none,id=d%d,format=raw,file=%s'
+                 % (i, t.path('disk%d' % i))]
+    hub = 'usb-hub,bus=x.0,port=1,id=h'
+    port = 'port=2'
+    if where == 'hub':
+        port = 'port=1.2'
+        args += ['-device', hub]
+    disk = 'usb-storage,drive=d%d,id=u%d,bus=x.0,' + port
+    args += ['-device', disk % (0, 0)]
+
+    def check(c, data):
+        assert number(c, '" udisk" open-dev to dk dk'), 'cannot open'
+        equal(number(c, 'bb 3 1 " read-blocks" dk $call-method'), 1,
+              'blocks read')
+        equal(number(c, 'bb 200 sum'), sum(data[0x600:0x800]), 'sum')
+        c.command('dk close-dev')
+        return c.command('dev udisk pwd .properties device-end')
+
+    with t.boot(args) as c, socket.socket(socket.AF_UNIX) as monitor:
+        monitor.connect(path)
+
+        def rescan(command, changed=True):
+            monitor.sendall(command.encode() + b'\n')
+            time.sleep(0.5)
+            equal(number(c, 'probe-usb 1 and'), int(changed),
+                  'change after ' + command)
+            equal(c.command('depth .').split()[0], '0', 'stack depth')
+
+        c.command('hex 0 value dk 0 value bb 200 alloc-mem to bb')
+        c.command(': sum 0 -rot bounds ?do i c@ + loop ffffffff and ;')
+        node = check(c, disks[0])
+        rescan('', False)
+        for i in 1, 2:
+            rescan('device_del u%d' % (i - 1))
+            equal(number(c, '" udisk" open-dev'), 0, 'disk that is gone')
+            assert 'udisk' not in c.command('devalias'), 'alias is left'
+            rescan('device_add ' + disk % (i, i))
+            equal(check(c, disks[i]), node, 'node of the new disk')
+        if where == 'hub':
+            rescan('device_del h')
+            equal(number(c, '" udisk" open-dev'), 0, 'disk behind the hub')
+            rescan('device_add ' + hub)
+        rescan('', False)
+
+
 def first_disk(machine):
     return [k for k in machine.disks if k not in ('usb', 'sbus')][:1]
 
