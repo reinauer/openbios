@@ -47,10 +47,10 @@ static char early_heap[32 * 1024];
 
 static void init_memory(void)
 {
-	/* Carve an 8 MiB firmware heap right below relocated OpenBIOS if RAM allows,
+	/* Carve a firmware heap right below relocated OpenBIOS if RAM allows,
 	 * plus the low-RAM region for small allocations. */
 	unsigned long prog_phys = virt_to_phys(&_start);
-	unsigned long heap_size = 8 * 1024 * 1024;
+	unsigned long heap_size;
 	int added = 0;
 
 	for (int i = 0; i < sys_info.n_memranges; i++) {
@@ -61,6 +61,8 @@ static void init_memory(void)
 			continue;
 		if (end > (1ULL << 32))
 			end = (1ULL << 32);
+		/* The dictionary alone takes 5 MB */
+		heap_size = (end - base > (128UL << 20) ? 16UL : 8UL) << 20;
 		if (prog_phys > base + heap_size && prog_phys <= end) {
 			/* Avoid crossing 32-bit virtual address 0x00000000 wrap-around
 			 * when subtracting virt_offset in phys_to_virt(). */
