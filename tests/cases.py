@@ -914,6 +914,9 @@ def test_wifi_wpa3(t, variant):
         ap.errors.clear()
         out = choose_wifi(c, SSID, PASSWORD)
         assert 'Connected' in out, out
+        end = time.monotonic() + 3
+        while not net.connections and time.monotonic() < end:
+            time.sleep(0.02)
         equal(net.connections, [8], 'methods')
         assert 'is alive' in c.command(PING), c.text()
         equal(ap.errors, [], 'errors of the access point')
