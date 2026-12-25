@@ -348,10 +348,19 @@ headerless
 \ Framebuffer child helpers
 \ =========================================================================
 
+: cbfb-set-mode ( -- )
+  cbfb-addr   " openbios-video-addr"   (set-val)
+  cbfb-width  " openbios-video-width"  (set-val)
+  cbfb-height " openbios-video-height" (set-val)
+  cbfb-depth  " depth-bits"            (set-val)
+  cbfb-stride " line-bytes"            (set-val)
+  cbfb-addr   to frame-buffer-adr
+;
+
 : cbfb-driver-install ( -- )
   cbfb-open-count 0= if
     cbfb-addr 0<> if
-      cbfb-addr to frame-buffer-adr
+      cbfb-set-mode
       default-font set-font
       cbfb-width cbfb-height
       over char-width / over char-height /
@@ -415,12 +424,7 @@ headerless
     " headerless" evaluate
 
     setup-video-xt ?dup if execute then
-    cbfb-addr   " openbios-video-addr"   (set-val)
-    cbfb-width  " openbios-video-width"  (set-val)
-    cbfb-height " openbios-video-height" (set-val)
-    cbfb-depth  " depth-bits"            (set-val)
-    cbfb-stride " line-bytes"            (set-val)
-    cbfb-addr   to frame-buffer-adr
+    cbfb-set-mode
 
     ['] cbfb-driver-install is-install
     ['] cbfb-driver-remove  is-remove

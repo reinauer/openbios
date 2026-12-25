@@ -2687,7 +2687,10 @@ defer scan-pci-bus-vec
       \ Populate video dimensions before VGA Option ROM or built-in FCode runs
       sc-host? 0= cur-cls pci-cls-display = and cur-sub 0 = and cur-if 0 = and
       dev-assigned @ dup 0<> swap hi32 0= and and if
-        setup-video-xt ?dup if execute then
+        \ Keep the mode when the loader has passed on a framebuffer
+        " openbios-video-width" $find if execute else 2drop 0 then 0= if
+          setup-video-xt ?dup if execute then
+        then
       then
 
       \ Probe multi-image 'PCIR' Option ROM FCode before built-in fallback
