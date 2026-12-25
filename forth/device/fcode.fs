@@ -288,7 +288,8 @@ variable fc-def-nu
 variable fc-def-active
 
 \ Control-flow stack for structured FCode -> VTForth IR compilation
-\ Tags: 1=BEGIN, 2=IF, 3=WHILE, 4=REPEAT-DONE, 5=ELSE, 6=SKIP-RESOLVE
+\ Tags: 1=BEGIN, 2=IF, 3=WHILE, 4=REPEAT-DONE, 5=ELSE, 6=SKIP-RESOLVE,
+\ 7=THEN for one of several WHILEs
 create fc-cf-stk 40 cells allot
 variable fc-cf-sp
 variable fc-tmp-depth
@@ -337,15 +338,10 @@ variable fc-tmp-depth
 : fc-peek-c@ ( addr -- byte )
   fcode-c@ ;
 
-\ Check if a forward b?branch targets a b(>resolve) immediately preceded by a
-\ backward bbranch, which identifies WHILE. The bytes of a bbranch can also be
-\ the end of another token followed by a third one, so check that the branch
-\ goes back to a b(<mark) as well.
-\ Note: IEEE 1275 offsets are relative to the first byte of the offset field,
-\ while fcode-stream has already advanced past the 2-byte (or 1-byte) offset.
-: fc-is-while? ( off -- flag )
-  ?fcode-offset16 if 6 else 4 then -
-  fcode-spread * fcode-stream +
+\ Is there at addr a bbranch back to a b(<mark) that we have passed already?
+\ The bytes of a bbranch can also be the end of another token followed by a
+\ third one, so check where it goes.
+: fc-repeat-at? ( addr -- flag )
   dup fc-peek-c@ 13 <> if drop false exit then
   fcode-spread +                        \ address of the offset
   dup fc-peek-c@ dup 80 and 0= if 2drop false exit then
@@ -355,8 +351,36 @@ variable fc-tmp-depth
     h# 100 -
   then
   1- fcode-spread * +                   \ address before the branch target
-  dup fcode-stream-start u< if drop false exit then
+  dup fcode-stream-start u< over fcode-stream u>= or if drop false exit then
   fc-peek-c@ h# b1 = ;
+
+\ Check if a forward b?branch is a WHILE. Then it goes behind the b(>resolve)
+\ that follows the bbranch of the REPEAT. A loop with more than one WHILE has
+\ several b(>resolve) there, the last one for the first WHILE.
+\ Note: IEEE 1275 offsets are relative to the first byte of the offset field,
+\ while fcode-stream has already advanced past the 2-byte (or 1-byte) offset.
+: fc-is-while? ( off -- flag )
+  ?fcode-offset16 if 6 else 4 then -
+  fcode-spread * fcode-stream +
+  begin
+    dup fc-repeat-at? if drop true exit then
+    dup ?fcode-offset16 if 2 else 1 then fcode-spread * +
+    fc-peek-c@ h# b2 =                  \ another b(>resolve) before ours?
+    over fcode-stream u> and
+  while
+    fcode-spread -
+  repeat
+  drop false ;
+
+\ Tags for the b(>resolve) behind a REPEAT. It has resolved the last WHILE
+\ itself, for the others each b(>resolve) is a THEN.
+: fc-repeat-tags ( -- )
+  0 begin fc-cf-top 3 = while fc-cf-pop drop 1+ repeat
+  fc-cf-pop drop                        ( #whiles )
+  dup 1 = if drop 4 fc-cf-push exit then
+  2 fc-cf-push
+  2 ?do 7 fc-cf-push loop
+  6 fc-cf-push ;
 
 : fc-bind-xt ( xt -- )
   fc-def-num @ dup >r fcode-ptr !
@@ -641,10 +665,8 @@ variable fc-tmp-depth
   state @ 0= over 0> and if fc-skip exit then
   0< if
     fc-cf-top 3 = if
-      fc-cf-pop drop
-      fc-cf-pop drop
       postpone repeat
-      4 fc-cf-push
+      fc-repeat-tags
     else
       fc-cf-pop drop
       postpone again
@@ -702,6 +724,7 @@ variable fc-tmp-depth
   fc-cf-top case
     4 of fc-cf-pop drop fc-tmp-end endof
     6 of fc-cf-pop drop endof
+    7 of fc-cf-pop drop postpone then endof
     2 of fc-cf-pop drop postpone then fc-tmp-end endof
     5 of fc-cf-pop drop postpone then fc-tmp-end endof
   endcase

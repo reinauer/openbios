@@ -58,4 +58,22 @@ until-test encode-int " t-inner" property
 : while-if ( -- n ) 0 0 begin dup 6 < while dup 1 and if swap 1+ swap then 1+ repeat drop ;
 while-if encode-int " t-while-if" property
 
+\ Leave a loop at one of several places
+: whiles ( n -- m )
+  0 begin
+    1+ over 9 < while
+    2dup > while
+    over 5 <> while
+    dup 40 <
+  while repeat then then then
+  8 lshift or
+;
+3 whiles encode-int " t-whiles-1" property
+5 whiles encode-int " t-whiles-2" property
+9 whiles encode-int " t-whiles-3" property
+: if-while ( n -- m ) dup if begin dup 3 > while 1- repeat then ;
+9 if-while encode-int " t-if-while" property
+0 begin dup 9 < while 1+ dup 6 <> while repeat then
+encode-int " t-whiles-now" property
+
 end0
