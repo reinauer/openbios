@@ -672,10 +672,14 @@ external
 ;
 
 : load ( addr -- size )
+  \ Without arguments, the user may have set what to load
+  server-ip file-len or 0= if
+    " netboot-file" $find if execute parse-boot-args else 2drop then
+  then
   my-ip 0= server-ip 0= or file-len 0= or if
     dhcp 0= throw
   then
-  file-len 0= if ." No boot file name" cr true throw then
+  file-len 0= if ." No boot file name. Set it with: setenv netboot-file server,file" cr true throw then
   ." Loading " file-buf file-len type ."  from " server-ip .ip cr
   tftp-load 0= throw
 ;

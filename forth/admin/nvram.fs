@@ -603,6 +603,7 @@ s" 0,1,2,3,4,5,6,7,8,9,a,b,c,d,e,f,10,11,12,13,14,15,16,17,18,19,1a,1b,1c,1d,1e,
 s" false"    s" default-mac-address"  bool-config
 s" false"    s" local-mac-address?"   bool-config
 s" false"    s" skip-netboot?"        bool-config
+s" "         s" netboot-file"         str-config    \ [server,]file
 s" true"     s" scroll-lock"          bool-config
 
 [IFDEF] CONFIG_PPC
