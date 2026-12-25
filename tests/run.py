@@ -60,7 +60,7 @@ class Test:
                 f.write(data)
         return self.machine.nic_args(model, root, bootfile)
 
-    def boot(self, extra=(), reset=False, without=()):
+    def boot(self, extra=(), reset=False, without=(), prompt=True):
         extra = list(extra)
         if not reset:
             extra.append('-no-reboot')
@@ -68,6 +68,8 @@ class Test:
                    if word not in without]
         console = Console(command, self.options.timeout)
         self.consoles.append(console)
+        if not prompt:
+            return console
         try:
             console.boot()
         except ConsoleError:

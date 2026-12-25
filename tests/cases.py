@@ -14,7 +14,7 @@ import time
 
 import image
 import machines
-from console import ConsoleError
+from console import ConsoleError, PROMPT
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -562,6 +562,56 @@ def test_menu_uefi(t, kind):
             out = c.text(start)
             assert wanted in out, out
             assert unwanted not in out and 'NO NAME' not in out, out
+
+
+@case('start-os', 'efi', params=lambda m: ['wait', 'enter', 'O', 'C', 'F4'])
+def test_start_os(t, key):
+    """The machine starts the system on the disk by itself, unless O is
+    pressed for the prompt, or C or F4 for the boot menu."""
+    arch, name = (('x86_64', 'BOOTX64') if t.machine.target == 'amd64' else
+                  ('aarch64', 'BOOTAA64'))
+    app = image.efi_app(arch, 'Hello from UEFI\r\n')
+    esp = image.fat16({'EFI/BOOT/%s.EFI' % name: app}, label='FIRST')
+    disk = t.disk(first_disk(t.machine)[0], image.gpt([(image.ESP, esp)]))
+    keys = {'wait': '', 'enter': '\r', 'O': 'O', 'C': 'C', 'F4': '\x1b[14~'}
+    with t.boot(disk, prompt=False) as c:
+        c.wait(re.compile(rb'Starting FIRST.*system\.'), t.options.timeout)
+        start = len(c.log)
+        c.proc.stdin.write(keys[key].encode('latin-1'))
+        if key in ('C', 'F4'):
+            c.wait(re.compile(rb'Select \[1-2 \]'), 20, start)
+        else:
+            c.wait(PROMPT, 20, start)
+        equal('Hello from UEFI' in c.text(start), key in ('wait', 'enter'),
+              'the system has started')
+
+
+@case('start-os-pointer', 'efi', params=lambda m: ['touchscreen'])
+def test_start_os_pointer(t, kind):
+    """A tap on the screen opens the boot menu, and another two on
+    "OpenBIOS" leave it. The menu must not see the first one."""
+    if 'virt' in t.machine.name:
+        raise Skip('no screen')
+    esp = image.fat16({'EFI/BOOT/BOOTX64.EFI': b'x'}, label='FIRST')
+    with t.boot(t.disk(first_disk(t.machine)[0],
+                       image.gpt([(image.ESP, esp)]))) as c:
+        for line in ('hex 0 value step',
+                     # down, still down, up, then two taps
+                     ': event ( ms -- x y buttons true | false ) ms '
+                     'step 1+ to step step 9 < if 93d7 7fff '
+                     'step 3 < step 5 = or step 7 = or 1 and true '
+                     'else false then ;',
+                     '" /" find-device',
+                     'new-device " pointer" device-name',
+                     ': open true ; : close ; : get-touch event ;',
+                     'finish-device device-end',
+                     '" /aliases" find-device',
+                     '" /pointer" encode-string " touchscreen" property',
+                     'device-end'):
+            out = c.command(line)
+            assert not BAD.search(out), out
+        c.command('" screen" output start-os " ttya" output')
+        equal(number(c, 'step'), 7, 'events until the last tap')
 
 
 def pointers(machine):

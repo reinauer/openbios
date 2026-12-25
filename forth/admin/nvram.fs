@@ -560,8 +560,20 @@ constant config-info.size
 \ --------------------------------------------------------
 \ fcode-debug? input-device output-device
 s" true"     s" auto-boot?"           bool-config   \ 7.4.3.5
-s" 0"        s" auto-boot-timeout"     int-config
+s" 2000"     s" auto-boot-timeout"     int-config    \ milliseconds, for start-os
+[IFDEF] CONFIG_PPC
 s" boot"     s" boot-command"         str-config    \ 7.4.3.5
+[ELSE]
+[IFDEF] CONFIG_SPARC32
+s" boot"     s" boot-command"         str-config
+[ELSE]
+[IFDEF] CONFIG_SPARC64
+s" boot"     s" boot-command"         str-config
+[ELSE]
+s" start-os" s" boot-command"         str-config
+[THEN]
+[THEN]
+[THEN]
 s" "         s" boot-file"            str-config    \ 7.4.3.5
 s" false"    s" diag-switch?"         bool-config   \ 7.4.3.5
 no-conf-def  s" diag-device"          str-config    \ 7.4.3.5

@@ -52,6 +52,48 @@ variable QUIESCE-list
 ;
 
 
+\ Is the boot menu, or a system, the first thing to be seen? Then there are no
+\ messages on the screen, and it has the color of the menu.
+: (quiet-start?) ( -- flag )
+  auto-boot? 0= if false exit then
+  boot-command s" start-os" $=
+  boot-command s" boot-menu" $= or
+;
+
+: (run-diag) ( -- )
+  DIAG-list begin list-get while @ execute repeat
+;
+
+\ The prompt has its own color, and the messages that were left out before
+: (show-prompt) ( -- )
+  boot-colors? 0= if exit then
+  false to boot-colors?
+  (stdout-display?) 0= if exit then
+  prompt-bg-color to default-bg-color
+  default-bg-color to background-color
+  default-fg-color to foreground-color
+  0 to line# 0 to column#
+  fb8-erase-screen
+  banner
+  (run-diag)
+;
+
+\ boot-command, unless a key is pressed. The words for a quiet start look at
+\ the keyboard on their own.
+: (auto-boot) ( -- )
+  (quiet-start?) 0= if
+    (stdout-display?) if d# 15 else 1 then 0 ?do
+      (boot-choice) case
+        boot-key-prompt of unloop exit endof
+        boot-key-menu of interactive-boot unloop exit endof
+        boot-key-start of leave endof
+      endcase
+      (stdout-display?) if d# 10 ms then
+    loop
+  then
+  boot-command evaluate
+;
+
 \ OpenFirmware entrypoint
 : initialize-of ( -- )
   initialize-forth
@@ -73,39 +115,25 @@ variable QUIESCE-list
   \ probe-all etc.
   suppress-banner? 0= if
     probe-all
+    (quiet-start?) to boot-colors?
     install-console
-    banner
+    boot-colors? (stdout-display?) and if
+      fb8-erase-screen                 \ this removes the cursor
+    else
+      banner
+    then
   then
 
-  DIAG-list begin list-get while @ execute repeat
+  boot-colors? (stdout-display?) and 0= if (run-diag) then
 
   s" (security-init)" $find if execute else 2drop then
 
   device-end
 
-  auto-boot? if
-    false
-    \ Check for Esc/F12 boot-menu hotkey (brief 150ms poll on graphical console)
-    (stdout-display?) if d# 15 else 1 then 0 ?do
-      key? if
-        key h# 1b = if
-          \ Drain any trailing CSI sequence bytes (e.g. F12 ESC [ 2 4 ~)
-          d# 4 0 do
-            key? if key drop else d# 5 ms then
-          loop
-          drop true leave
-        then
-      then
-      (stdout-display?) if d# 10 ms then
-    loop
-    \ An error must not get past this point, there is nothing to catch it
-    if
-      ['] interactive-boot catch
-    else
-      boot-command ['] evaluate catch dup if nip nip then
-    then
-    ?dup if print-status then
-  then
+  \ An error must not get past this point, there is nothing to catch it
+  auto-boot? if ['] (auto-boot) catch else 0 then
+  (show-prompt)
+  ?dup if print-status then
 
   outer-interpreter
 ;

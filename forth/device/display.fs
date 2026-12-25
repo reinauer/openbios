@@ -46,6 +46,10 @@ hex
 ff value default-fg-color
 0 value default-bg-color
 1 value logo-color
+
+\ While the machine starts by itself, the screen has the color of the boot menu
+false value boot-colors?
+0 value prompt-bg-color
 create color-palette 100 cells allot
 
 [IFDEF] CONFIG_SPARC32
@@ -978,6 +982,13 @@ create iso6429-palette
     d# 15 to default-bg-color
     0 to default-fg-color
     1 to logo-color
+  then
+
+  boot-colors? if
+    default-bg-color to prompt-bg-color
+    \ An entry of the palette that the menu does not change
+    b8b8b8 color-palette f4 cells + !
+    f4 to default-bg-color
   then
 
   default-fg-color to foreground-color
