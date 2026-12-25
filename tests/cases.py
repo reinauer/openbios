@@ -8,10 +8,13 @@
 import os
 import re
 import shutil
+import socket
 import subprocess
+import time
 
 import image
 import machines
+from console import ConsoleError
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -104,7 +107,80 @@ def test_forth(t):
     with t.boot() as c:
         run_source(c, os.path.join(ROOT, 'forth/bootstrap/hayes.fs'))
         run_source(c, os.path.join(HERE, 'forth/ieee1275.fs'))
+        run_source(c, os.path.join(HERE, 'forth/devices.fs'))
         equal(c.command('depth .').split()[0], '0', 'stack depth')
+
+
+# Nothing answers at these addresses
+NOTHING = {
+    'amd64-pc': ('123456789000',),
+    'arm-virt': ('60000000',),
+    'arm64-virt': ('60000000', '123456789000'),
+    'riscv64-virt': ('123456789000',),
+    'ppc-mac99': ('70000000',), 'ppc-g3beige': ('70000000',),
+    'ppc-40p': ('70000000',), 'ppc-g5': ('70000000',),
+    'ppc64-g5': ('70000000', '123456789000'),
+    'sparc32-ss5': ('10000000',),
+    'sparc64-sun4u': ('70000000', '123456789000'),
+}
+
+
+@case('peek')
+def test_peek(t):
+    """An access that fails is no reason to stop."""
+    if t.machine.name not in NOTHING:
+        raise Skip('every address can be accessed')
+    words = [('cpeek', 'cpoke'), ('wpeek', 'wpoke'), ('lpeek', 'lpoke')]
+    if t.machine.bits == 64:
+        words.append(('xpeek', 'xpoke'))
+    with t.boot() as c:
+        for address in NOTHING[t.machine.name]:
+            for peek, poke in words:
+                equal(c.command('h# %s %s .' % (address, peek)).split()[0],
+                      '0', address + ' ' + peek)
+                equal(c.command('5 h# %s %s .' % (address, poke)).split()[0],
+                      '0', address + ' ' + poke)
+        equal(c.command('depth .').split()[0], '0', 'stack depth')
+
+
+@case('debug')
+def test_debug(t):
+    """The source level debugger"""
+    with t.boot() as c:
+        c.command(': inner dup + ;')
+        c.command(': outer 5 inner 1+ if ." yes" then ;')
+        c.command(': twice outer outer ;')
+        c.command('debug outer')
+        c.command('tracing')
+        out = ' '.join(c.command('twice .s').split())
+        once = '( ) 5 ( 5 ) inner ( A ) 1+ ( B ) if ( ) ." yes" yes '
+        equal(out, once + once.strip() + '<0> ok', 'trace')
+        c.command('stepping')
+
+        # next, and continue
+        c.key('outer\r', '( ) 5 ')
+        c.key(' ', '( 5 ) inner ')
+        c.key('c', 'yes ok')
+        c.command('stepping')
+        # down, up: one more level and out of it
+        c.key('outer\r', '( ) 5 ')
+        c.key(' ', '( 5 ) inner ')
+        c.key('d', '( 5 ) DUP ')
+        c.key('u', '( A ) 1+ ')
+        # an interpreter on the way
+        c.key('f', '> ')
+        c.key('1+ .s\r', '> ')
+        c.key('resume\r', 'ok')
+        c.key(' ', '( C ) if ')
+        c.key('q', 'Aborted.')
+        # the rest of the line that was interrupted is still there
+        c.command('clear')
+        c.key('outer 77 .\r', '( ) 5 ')
+        c.key('f', '> ')
+        c.key('resume\r', 'ok')
+        c.key('c', 'yes77 ')
+        c.command('debug-off')
+        equal(c.command('twice').split()[0], 'yesyes', 'after debug-off')
 
 
 def link_branches(code):
@@ -380,11 +456,22 @@ def test_net(t, model):
             equal(number(c, 'buf %x sum' % len(data)), sum(data),
                   'sum of net:' + args)
             c.command('ih close-dev')
-        out = c.command('" net:,missing" open-dev to ih '
-                        'buf " load" ih $call-method .')
-        assert 'TFTP error: File not found' in out, out
+        out = c.command('" net:,missing" open-dev to ih buf " load" ih '
+                        "' $call-method catch 0<> . 2drop 2drop")
+        assert 'TFTP error: File not found' in out and '-1' in out, out
         out = c.command('ih close-dev boot net:,hi.fth')
         assert 'BOOTED 42' in out, out
+        out = c.command('boot net:,missing')
+        assert 'TFTP error: File not found' in out, out
+        assert 'Load failed' in out and 'Evaluating' not in out, out
+        for args, answer in (('10.0.2.2', 'is alive'),
+                             ('10.0.2.2,10.0.2.15,,200', 'is alive'),
+                             ('10.0.2.77,10.0.2.15,,200', 'No answer'),
+                             ('10.0.2.2,10.0.2.999', 'Bad arguments')):
+            out = c.command('ping net:' + args)
+            assert answer in out, out
+        out = c.command('" net:10.0.2.2,file,1.2.3" open-dev .')
+        assert 'Bad arguments' in out and out.split()[-2:] == ['0', 'ok'], out
         equal(c.command('depth .').split()[0], '0',
               'stack depth')
 
@@ -579,3 +666,365 @@ def test_no_display(t):
                 without=['-nographic']) as c:
         out = c.command('printenv output-device')
         assert 'ttya' in out, out
+
+
+def screendump(monitor, name):
+    """A picture of the display, as (width, height, pixels)."""
+    if os.path.exists(name):
+        os.unlink(name)
+    monitor.sendall(b'screendump %s\n' % name.encode())
+    end = time.monotonic() + 10
+    while time.monotonic() < end:
+        time.sleep(0.2)
+        try:
+            with open(name, 'rb') as f:
+                data = f.read()
+        except FileNotFoundError:
+            continue
+        m = re.match(rb'P6\s+(\d+)\s+(\d+)\s+255\s', data)
+        if m:
+            width, height = int(m[1]), int(m[2])
+            pixels = data[m.end():]
+            if len(pixels) == width * height * 3:
+                return width, height, pixels
+    raise ConsoleError('no picture of the display')
+
+
+@case('display')
+def test_display(t):
+    """What is written to the display can be seen there."""
+    # The name of a socket has a limited length
+    path = os.path.join(t.dir, 'mon')
+    with t.boot(['-chardev', 'socket,id=mon,server=on,wait=off,path=' + path,
+                 '-mon', 'chardev=mon']) as c:
+        if 'yes' not in c.command('" screen" find-dev '
+                                  '[if] drop ." y" ." es" [then]'):
+            raise Skip('no display')
+        c.command('" screen" open-dev value display')
+        assert 'yes' in c.command('display [if] ." y" ." es" [then]')
+        bits = number(c, '0 ascii H >font char-height 1- bounds do i c@ '
+                      '8 0 do dup 1 and rot + swap 2/ loop drop loop')
+        with socket.socket(socket.AF_UNIX) as monitor:
+            monitor.connect(path)
+            c.command('" "(0c)" " write" display $call-method drop')
+            before = screendump(monitor, os.path.join(t.dir, 'before'))
+            c.command('" %s" " write" display $call-method drop' % ('H' * 32))
+            after = screendump(monitor, os.path.join(t.dir, 'after'))
+    equal(after[:2], before[:2], 'size of the display')
+    old, new = before[2], after[2]
+    changed = sum(old[i:i + 3] != new[i:i + 3] for i in range(0, len(old), 3))
+    # The cursor moves from the first to the last cell
+    assert abs(changed - 32 * bits) <= 2 * 8 * 16, (changed, bits)
+
+
+# PCI Bus Binding to Open Firmware, revision 2.1
+
+PCI_NAMES = {                   # table 1, without the display classes
+    0x0100: 'scsi', 0x0101: 'ide', 0x0102: 'fdc', 0x0103: 'ipi',
+    0x0104: 'raid', 0x0200: 'ethernet', 0x0201: 'token-ring',
+    0x0202: 'fddi', 0x0203: 'atm', 0x0400: 'video', 0x0401: 'sound',
+    0x0500: 'memory', 0x0501: 'flash', 0x0600: 'host', 0x0601: 'isa',
+    0x0602: 'eisa', 0x0603: 'mca', 0x0604: 'pci', 0x0605: 'pcmcia',
+    0x0606: 'nubus', 0x0607: 'cardbus', 0x0700: 'serial',
+    0x0701: 'parallel', 0x0800: 'interrupt-controller',
+    0x0801: 'dma-controller', 0x0802: 'timer', 0x0803: 'rtc',
+    0x0900: 'keyboard', 0x0901: 'pen', 0x0902: 'mouse', 0x0c00: 'firewire',
+    0x0c01: 'access-bus', 0x0c02: 'ssa', 0x0c03: 'usb',
+    0x0c04: 'fibre-channel',
+}
+
+PCI_METHODS = ('open close map-in map-out dma-alloc dma-free dma-map-in '
+               'dma-map-out dma-sync probe-self decode-unit encode-unit '
+               'config-l@ config-l! config-w@ config-w! config-b@ config-b! '
+               'assign-package-addresses intr-ack special-!').split()
+
+PCI_DUMP = r'''
+0 value pci-bus
+: .bytes ( addr len -- ) bounds ?do i c@ 100 or u. loop ;
+: .prop ( name len ph -- ) >r ." P:" 2dup type ." : " r> get-package-property 0= if .bytes then cr ;
+: .props ( ph -- ) >r 0 0 begin r@ next-property while 2dup r@ .prop repeat r> drop ;
+: .config ( ph -- ) " reg" rot get-package-property if exit then decode-int nip nip ." C: " 40 bounds do i " config-b@" pci-bus $call-method 100 or u. loop cr ;
+: .method ( name len ph -- ) >r 2dup r> find-method if drop ." M:" type cr else 2drop then ;
+: .node ( ph -- ) dup get-package-path ." N:" type cr .props ;
+: .bus-of ( ph -- ) child begin ?dup while dup .node dup .config peer repeat ;
+'''
+
+
+@case('pci-binding', 'pci')
+def test_pci_binding(t):
+    """The nodes of PCI devices describe what is in their registers."""
+    # A bridge with a card behind it, where the machine has a place for it
+    extra = []
+    if t.machine.name in ('x86-pc', 'amd64-pc', 'ppc-g3beige', 'arm64-virt',
+                          'riscv64-virt'):
+        extra = ['-device', 'pci-bridge,id=br,chassis_nr=1',
+                 '-device', 'virtio-rng-pci,bus=br,addr=3']
+    errors = []
+    count = 0
+    with t.boot(extra) as c:
+        for line in PCI_DUMP.strip().split('\n'):
+            c.command(line)
+        c.command(': pci? ( ph -- pci? ) " device_type" rot '
+                  'get-package-property if false else decode-string 2swap '
+                  '2drop " pci" $= then ;')
+        out = c.command('0 begin iterate-tree ?dup while dup pci? if '
+                        '." =" dup get-package-path type cr then repeat')
+        buses = re.findall(r'(?:^| )=(/\S*)', out, re.M)
+        assert buses, 'no PCI bus'
+        for bus in buses:
+            c.command('" %s" open-dev to pci-bus' % bus)
+            c.command('" %s" find-package drop value ph' % bus)
+            node = c.command('ph .node')
+            methods = c.command(' '.join('" %s" ph .method' % m
+                                         for m in PCI_METHODS[:11]))
+            methods += '\n' + c.command(' '.join('" %s" ph .method' % m
+                                          for m in PCI_METHODS[11:]))
+            missing = [m for m in PCI_METHODS
+                       if not re.search('^ ?M:%s$' % re.escape(m), methods,
+                                        re.M)]
+            if missing:
+                errors.append('%s: no methods %s' % (bus, missing))
+            _, props, _ = pci_nodes(node)[0]
+            if cells(props.get('#address-cells', b'')) != [3] or \
+                    cells(props.get('#size-cells', b'')) != [2]:
+                errors.append('%s: numbers of cells' % bus)
+            if len(props.get('bus-range', b'')) != 8:
+                errors.append('%s: bus-range' % bus)
+            for path, props, config in pci_nodes(c.command('ph .bus-of', 60)):
+                count += 1
+                errors += ['%s: %s' % (path, e)
+                           for e in pci_errors(path, props, config,
+                                               t.machine)]
+    assert count, 'no PCI devices'
+    assert not errors, '\n'.join([''] + errors)
+
+
+def pci_nodes(text):
+    nodes = []
+    for line in text.split('\n'):
+        line = line.strip()
+        if line.startswith('N:'):
+            nodes.append([line[2:], {}, None])
+        elif line.startswith(('P:', 'C:')):
+            kind, name, data = ('C:', '', line[2:]) if line[0] == 'C' else \
+                re.match(r'(P:)(.*?): ?(.*)', line + ' ').groups()
+            data = bytes(int(x, 16) & 0xff
+                         for x in re.findall(r'\b1..\b', data))
+            if kind == 'C:':
+                nodes[-1][2] = data
+            else:
+                nodes[-1][1][name] = data
+    return nodes
+
+
+def pci_errors(path, props, config, machine):
+    def reg(offset, size):
+        return int.from_bytes(config[offset:offset + size], 'little')
+
+    errors = []
+    if config is None:
+        return ['no "reg" property']
+    vendor, device, revision = reg(0, 2), reg(2, 2), reg(8, 1)
+    header = reg(14, 1) & 0x7f
+    want = {'vendor-id': vendor, 'device-id': device, 'revision-id': revision,
+            'class-code': reg(9, 3), 'devsel-speed': reg(6, 2) >> 9 & 3}
+    for name, offset in (('min-grant', 0x3e), ('max-latency', 0x3f)):
+        want[name] = reg(offset, 1) if header == 0 else None
+    want['cache-line-size'] = reg(12, 1) or None
+    if 'mac' not in machine.traits:     # they have interrupt numbers there
+        want['interrupts'] = reg(0x3d, 1) or None
+    subvendor = subsystem = 0
+    if header == 0:
+        subvendor, subsystem = reg(0x2c, 2), reg(0x2e, 2)
+        want['subsystem-vendor-id'] = subvendor or None
+        want['subsystem-id'] = subsystem or None
+    for name, value in want.items():
+        got = cells(props[name]) if name in props else None
+        if got != (None if value is None else [value]):
+            errors.append('%s: %s, register %s' % (name, got, value))
+    for name, bit in (('fast-back-to-back', 7), ('66mhz-capable', 5),
+                      ('udf-supported', 6)):
+        if (name in props) != bool(reg(6, 2) >> bit & 1):
+            errors.append('%s: %s' % (name, name in props))
+
+    code = reg(9, 3)
+    names = []
+    if subvendor:
+        names += ['pci%x,%x.%x.%x.%x' % (vendor, device, subvendor,
+                                         subsystem, revision),
+                  'pci%x,%x.%x.%x' % (vendor, device, subvendor, subsystem),
+                  'pci%x,%x' % (subvendor, subsystem)]
+    names += ['pci%x,%x.%x' % (vendor, device, revision),
+              'pci%x,%x' % (vendor, device),
+              'pciclass,%06x' % code, 'pciclass,%04x' % (code >> 8)]
+    got = props.get('compatible', b'').decode('latin-1').split('\0')[:-1]
+    got = [n for n in got if n.startswith('pci')]
+    if machine.name in ('ppc-40p', 'sparc64-sun4u') and \
+            'pci%x,%x' % (vendor, device) in got:
+        names = [n for n in names if n in got]  # as the real machines do
+    if 'mac' not in machine.traits and got != names:
+        errors.append('compatible: %s, expected %s' % (got, names))
+
+    regs = cells(props.get('reg', b''))
+    entries = [regs[i:i + 5] for i in range(0, len(regs), 5)]
+    if len(regs) % 5 or entries[0][0] & 0xff0000ff or any(entries[0][1:]):
+        errors.append('reg: %s' % entries)
+    unit = re.search(r'@([0-9a-f]+)(?:,([0-7]))?$', path)
+    devfn = entries[0][0] >> 8 & 0xff
+    if not unit or int(unit[1], 16) != devfn >> 3 or \
+            int(unit[2] or '0') != devfn & 7 or unit[2] == '0':
+        errors.append('unit address')
+    for e in entries[1:]:
+        if (e[0] >> 29 != 5 if reg(9, 3) == 0x030000 and not e[0] & 0xff
+                else e[0] >> 31 or e[1] or e[2]):
+            errors.append('reg: %s' % [hex(x) for x in e])
+    if reg(9, 3) == 0x030000 and [0xa0000, 0, 0x20000] not in \
+            [e[2:] for e in entries]:
+        errors.append('reg: no VGA memory')
+    assigned = cells(props.get('assigned-addresses', b''))
+    if len(assigned) % 5:
+        errors.append('assigned-addresses: %d cells' % len(assigned))
+        assigned = []
+    for i in range(0, len(assigned), 5):
+        hi, mid, lo, _, size = assigned[i:i + 5]
+        bar, space = hi & 0xff, hi >> 24 & 3
+        if not hi >> 31 or not space or size & (size - 1) or \
+                hi & 0xffff00 != entries[0][0] & 0xffff00:
+            errors.append('assigned-addresses: %08x size %x' % (hi, size))
+            continue
+        have = reg(bar, 4) & (~3 if space == 1 else ~15) & 0xffffffff
+        if bar == (0x38 if header else 0x30):
+            have &= ~0x7ff
+        if have != lo:
+            errors.append('assigned-addresses: %x at %02x, register %x' %
+                          (lo, bar, have))
+    return errors
+
+
+def read_tree(console):
+    """All nodes, as a dictionary of properties by phandle."""
+    for line in (
+            ': .node-props ( ph -- ) >r 0 0 begin r@ next-property while '
+            '2dup ." P:" type ." : " 2dup r@ get-package-property 0= if '
+            'dup 1000 > if 2drop else bounds ?do i c@ 100 or u. loop then '
+            'then cr repeat r> drop ;',
+            ': .tree ( -- ) 0 begin iterate-tree ?dup while dup ." N:" u. '
+            'dup parent u. dup get-package-path type cr '
+            'dup .node-props repeat ;'):
+        console.command('hex ' + line)
+    nodes = {}
+    for line in console.command('.tree', 60).split('\n'):
+        line = line.strip()
+        if line.startswith('N:'):
+            phandle, parent, path = line[2:].split(' ', 2)
+            props = {'': path.strip(), '..': int(parent, 16)}
+            nodes[int(phandle, 16)] = props
+        elif line.startswith('P:'):
+            name, data = line[2:].split(': ', 1) if ': ' in line else \
+                (line[2:].rstrip(':'), '')
+            props[name] = bytes(int(x, 16) & 0xff
+                                for x in re.findall(r'\b1..\b', data))
+    return nodes
+
+
+# Interrupt Mapping, version 0.9
+
+@case('interrupt-tree', 'newworld')
+def test_interrupt_tree(t):
+    """Interrupts of devices lead to an interrupt controller."""
+    with t.boot() as c:
+        nodes = read_tree(c)
+    if not any('interrupt-controller' in n for n in nodes.values()):
+        raise Skip('no interrupt controller')
+    errors = []
+    count = 0
+    for phandle, props in nodes.items():
+        if 'interrupts' not in props or 'interrupt-map' in props:
+            continue
+        where = '%s: %s' % (props[''], cells(props['interrupts']))
+        error = resolve_interrupt(nodes, phandle)
+        count += 1
+        if error:
+            errors.append('%s: %s' % (where, error))
+    assert count, 'no interrupts'
+    assert not errors, '\n'.join([''] + errors)
+
+
+def interrupt_parent(nodes, phandle):
+    while phandle in nodes:
+        props = nodes[phandle]
+        if 'interrupt-parent' in props:
+            phandle = cells(props['interrupt-parent'])[0]
+        else:
+            phandle = props['..']
+        if '#interrupt-cells' in nodes.get(phandle, {}):
+            return phandle
+    return None
+
+
+def resolve_interrupt(nodes, phandle):
+    def value(node, name, default):
+        return cells(node[name])[0] if name in node else default
+
+    props = nodes[phandle]
+    parent = interrupt_parent(nodes, phandle)
+    if parent is None:
+        return 'no interrupt parent'
+    count = value(nodes[parent], '#interrupt-cells', 1)
+    spec = cells(props['interrupts'])
+    if not spec or len(spec) % count:
+        return '%d cells for %s' % (len(spec), nodes[parent][''])
+    spec = spec[:count]
+    unit = cells(props.get('reg', b''))
+    for _ in range(8):
+        node = nodes[parent]
+        if 'interrupt-controller' in node:
+            return None
+        if 'interrupt-map' not in node:
+            if parent == interrupt_parent(nodes, parent):
+                return 'loop at ' + node['']
+            nexus, parent = parent, interrupt_parent(nodes, parent)
+            if parent is None:
+                return 'no controller above ' + node['']
+            unit = cells(nodes[nexus].get('reg', b''))
+            continue
+        address = value(node, '#address-cells', 2)
+        size = address + len(spec)
+        mask = cells(node.get('interrupt-map-mask', b'\xff' * size * 4))
+        key = [a & b for a, b in zip(unit[:address] + spec, mask)]
+        table = cells(node['interrupt-map'])
+        found = None
+        while table:
+            child, up = table[:size], table[size]
+            if up not in nodes:
+                return 'unknown controller %x in %s' % (up, node[''])
+            up_size = (value(nodes[up], '#address-cells', 0)
+                       + value(nodes[up], '#interrupt-cells', 1))
+            entry, table = (table[size + 1:size + 1 + up_size],
+                            table[size + 1 + up_size:])
+            if child == key and found is None:
+                found = up, entry
+        if found is None:
+            return 'nothing for %s in %s' % (['%x' % k for k in key],
+                                             node[''])
+        parent, entry = found
+        cut = value(nodes[parent], '#address-cells', 0)
+        unit, spec = entry[:cut], entry[cut:]
+    return 'too deep'
+
+
+@case('clock')
+def test_clock(t):
+    """Firmware milliseconds pass as fast as real ones."""
+    with t.boot() as c:
+        # The difference of two runs leaves out the time for the console
+        def run(ms):
+            start = time.monotonic()
+            out = c.command('decimal get-msecs %d ms get-msecs swap - . hex'
+                            % ms, 40)
+            return time.monotonic() - start, int(out.split()[0])
+        short, _ = run(100)
+        long, counted = run(2100)
+        assert 2100 <= counted < 2200, counted
+        assert 1.8 < long - short < 2.6, \
+            '2 s took %.2f s' % (long - short)

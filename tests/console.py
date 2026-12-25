@@ -79,6 +79,13 @@ class Console:
     def send(self, line):
         self.proc.stdin.write(line.encode('latin-1') + b'\r')
 
+    def key(self, key, answer, timeout=20):
+        """Press a key, and wait for a text."""
+        start = len(self.log)
+        self.proc.stdin.write(key.encode('latin-1'))
+        self.wait(re.compile(re.escape(answer.encode('latin-1'))), timeout,
+                  start)
+
     def command(self, line, timeout=20):
         """Run a command line, and return what it printed."""
         start = len(self.log)

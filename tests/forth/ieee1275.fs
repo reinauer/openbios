@@ -116,3 +116,167 @@ device-end
 { 21 " twice" i1 $call-method -> 42 }
 { i1 ihandle>phandle tp = -> true }
 { i1 close-dev i2 close-dev -> }
+
+testing comparison with zero and unsigned comparison
+{ -1 0<= 0 0<= 1 0<= -> true true false }
+{ -1 0>= 0 0>= 1 0>= -> false true true }
+{ -1 0> 0 0> 1 0> -> false false true }
+{ 1 2 u<= 2 2 u<= -1 2 u<= -> true true false }
+{ 1 2 u>= 2 2 u>= -1 2 u>= -> false true true }
+{ 1 2 u> -1 2 u> -> false true }
+
+testing more arithmetic and stack words
+{ 1 2 3 4 5 6 2rot -> 3 4 5 6 1 2 }
+{ 11 22 33 2 pick 11 22 33 2 roll -> 11 22 33 11 22 33 11 }
+{ 5 2- -> 3 }
+{ 1 4 << -> 10 }
+{ -1 10 u/mod nip 1+ 10 * -> 0 }
+{ 17 5 u/mod -> 3 4 }
+{ 3 4 u* -> c }
+{ 7 even 8 even -> 8 8 }
+{ 1 0 2 0 d+ 5 0 3 0 d- -> 3 0 2 0 }
+{ -1 0 1 0 d+ -> 0 1 }
+{ 0 1 1 0 d- -> -1 0 }
+{ 3 /c* 3 /w* 3 /l* 3 /n* -> 3 6 c 3 cells }
+{ 10 2 na+ -> 10 2 cells + }
+
+testing numbers and characters
+{ char 7 a digit char f a digit char f 10 digit -> 7 true char f false f true }
+{ octal 17 hex -> f }
+{ ascii A control G carret linefeed bell bl bs -> 41 7 d a 7 20 8 }
+{ " 12,34" parse-2int " 12" parse-2int -> 34 12 0 12 }
+{ -5 (.) nip 5 (.) nip -> 2 1 }
+{ 0 (u.) nip -> 1 }
+{ 123 <# u# u#s u#> nip -> 3 }
+{ 12 <# u# char x hold u# u#> drop dup c@ over 1+ c@ rot 2+ c@ -> 31 78 32 }
+{ " abc  " -trailing nip "   " -trailing nip -> 3 0 }
+{ " abc" tbuf pack tbuf = tbuf count nip tbuf 1+ c@ -> true 3 61 }
+{ : t-pw parse-word nip ; t-pw   four -> 4 }
+{ " 1 2 +" eval -> 3 }
+{ 120.0000 1,2 -> 1200000 12 }
+
+testing reversal of bytes in memory
+{ 11223344 tbuf l! tbuf 4 lwflips tbuf l@ -> 33441122 }
+
+testing defining words
+{ 11 22 2constant t-2c t-2c -> 11 22 }
+{ 8 buffer: t-buf 5 t-buf ! t-buf @ -> 5 }
+{ alias t-dup dup 9 t-dup -> 9 9 }
+{ ' t-dup ' dup = -> true }
+{ " t-made" $create 7 , t-made @ -> 7 }
+{ ' t-val >body body> ' t-val = -> true }
+{ ' t-defer behavior ' t-ok = -> true }
+{ variable t-v t-v on t-v @ t-v off t-v @ -> true false }
+: t-leave 0 10 0 do i 3 = ?leave 1+ loop ;
+{ t-leave -> 3 }
+: t-rec dup if dup 1- recurse + then ;
+{ 4 t-rec -> a }
+: t-recursive recursive dup if dup 1- t-recursive + then ;
+{ 4 t-recursive -> a }
+{ : t-[compile] [compile] ['] ; immediate : t-tick t-[compile] dup ; -> }
+{ t-tick ' dup = -> true }
+{ : t-old 1 ; : t-fence 2 ; forget t-fence " t-fence" $find nip nip -> false }
+{ " t-old" $find nip -> true }
+
+testing access to memory that may fail
+{ 12 tbuf cpoke tbuf cpeek -> true 12 true }
+{ 1234 tbuf wpoke tbuf wpeek -> true 1234 true }
+{ 12345678 tbuf lpoke tbuf lpeek -> true 12345678 true }
+{ 12 tbuf rb! tbuf rb@ 1234 tbuf rw! tbuf rw@ -> 12 1234 }
+{ 12345678 tbuf rl! tbuf rl@ -> 12345678 }
+{ -1 mask ! tbuf 40 memory-test-suite -> false }
+
+testing FCode numbers
+{ fcode-revision -> 30000 }
+{ 47 get-token swap ' dup = -> false true }
+{ 10 get-token nip 0<> -> true }
+{ ' dup false 8f0 set-token 8f0 get-token swap ' dup = -> false true }
+
+testing patching
+: t-patch 5 dup + ;
+{ ' * false ' + false ' t-patch (patch) t-patch -> 19 }
+{ 3 true 5 true ' t-patch (patch) t-patch -> 9 }
+{ patch + * t-patch t-patch -> 6 }
+{ patch 7 3 t-patch t-patch -> e }
+
+testing more about properties
+{ " abcdef" encode-bytes 2 decode-bytes nip -rot nip -> 2 4 }
+{ " abcdef" encode-bytes 2 decode-bytes drop c@ -rot drop c@ -> 61 63 }
+{ 0 0 encode-bytes nip -> 0 }
+" /test-node" find-device
+{ 1 encode-int " gone" property " gone" delete-property -> }
+{ " gone" delete-property -> }
+{ " gone" tp get-package-property -> true }
+{ " XYZCO,1416-02" model " model" tp get-package-property -rot nip -> false e }
+{ " serial" device-type " device_type" tp get-package-property -rot nip -> false 7 }
+device-end
+\ Every property once, and the last one has none after it
+: t-props ( phandle -- n )
+  >r 0 0 0 begin r@ next-property while rot 1+ -rot repeat r> drop
+;
+{ tp t-props 2 > -> true }
+{ 0 0 tp next-property -rot 2drop -> true }
+{ " no-such-property" tp next-property -> false }
+
+testing instances
+" /test-node" find-device
+new-device " child" device-name
+  external
+  : open true ;
+  : close ;
+  : parent-twice " twice" $call-parent ;
+  : inherited " test-prop" get-inherited-property ;
+  : own " test-prop" get-my-property ;
+  : nothing " nothing" get-inherited-property ;
+finish-device
+device-end
+0 value i3
+{ " /test-node/child" open-dev to i3 i3 0<> -> true }
+{ 21 " parent-twice" i3 $call-method -> 42 }
+{ " inherited" i3 $call-method -rot decode-int nip nip -> false 77 }
+{ " own" i3 $call-method " nothing" i3 $call-method -> true true }
+{ i3 close-dev -> }
+{ " /test-node/child" find-package nip -> true }
+{ " /test-node/child" find-package drop parent tp = -> true }
+{ tp child 0<> -> true }
+{ 7 " /test-node" " twice" execute-device-method -> e true }
+{ " /test-node" " thrice" execute-device-method -> false }
+{ 0 0 " no-such-package" $open-package -> 0 }
+{ " no-such-package" find-package -> false }
+{ " disk-label" find-package nip -> true }
+: t-self my-self ;
+{ t-self -> 0 }
+
+testing words in machine code
+{ code t-code c; 5 t-code -> 5 }
+{ label t-label 12 c, 34 c, end-code t-label c@ t-label 1+ c@ -> 12 34 }
+
+testing compile time and other small words
+{ variable t-q 5 t-q ! t-q ? -> }
+{ alias t-if if : t-alias-if t-if 1 else 2 then ; 0 t-alias-if 1 t-alias-if -> 2 1 }
+{ 7 value t-old-value alias t-new-value t-old-value 8 to t-new-value t-old-value -> 8 }
+{ ' sym>value behavior ' value>sym behavior = -> true }
+: t-sym 2dup " t-symbol" $= if 2drop 1234 true else false then ;
+{ ' t-sym to sym>value t-symbol sym t-symbol ' false to sym>value -> 1234 1234 }
+
+testing aliases of devices
+{ " t-alias" " /test-node" $devalias -> }
+{ " t-alias" find-device active-package tp = device-end -> true }
+{ " t-alias/child" find-device active-package parent tp = device-end -> true }
+\ Arguments of the alias are replaced by those that follow it
+{ " t-args" " /test-node:old" $devalias " t-args:hello" open-dev to i1 -> }
+{ " args-len" i1 $call-method i1 close-dev -> 5 }
+{ " t-args" open-dev to i1 " args-len" i1 $call-method i1 close-dev -> 3 }
+
+testing configuration variables
+{ 8 nodefault-bytes t-nv " abc" " t-nv" $setenv t-nv nip -> 3 }
+{ " true" " auto-boot?" $setenv auto-boot? -> true }
+{ " false" " auto-boot?" $setenv auto-boot? -> false }
+{ setenv boot-file  some text  
+  boot-file nip -> 9 }
+{ set-default boot-file
+  boot-file nip -> 0 }
+
+testing symbols and strings of commands
+{ 12345 value>sym -> 12345 false }
+{ " nosuchsymbol" sym>value nip nip -> false }
