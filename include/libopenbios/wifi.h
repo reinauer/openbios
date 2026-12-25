@@ -83,6 +83,34 @@ int ccm_decrypt(const uint8_t *key, const uint8_t *nonce, const uint8_t *aad,
 /* Compare without telling how much is equal by the time it takes */
 int const_diff(const uint8_t *a, const uint8_t *b, int len);
 
+/*
+ * SAE of WPA3, one exchange at a time. All but the first return 0 if they
+ * work.
+ */
+
+/* What can be stored in place of the password: a point, 64 bytes */
+void sae_password_element(const char *pass, int passlen, const uint8_t *ssid,
+			  int ssidlen, uint8_t *pt);
+
+/* Begin with that, or with the password if the access point is older */
+int sae_start_element(const uint8_t *pt, const uint8_t *mac1,
+		      const uint8_t *mac2);
+int sae_start_password(const char *pass, int passlen, const uint8_t *mac1,
+		       const uint8_t *mac2);
+
+/*
+ * Our first message (scalar and element, 96 bytes) from 64 random bytes. It
+ * fails for a few of these, which must be replaced then.
+ */
+int sae_commit(const uint8_t *random, uint8_t *out);
+
+/* The key (32 bytes) from the first message of the other side */
+int sae_shared(const uint8_t *peer, uint8_t *pmk);
+
+/* The second messages: a counter of 2 bytes, and the proof of 32 */
+void sae_confirm(int count, uint8_t *out);
+int sae_check(const uint8_t *message);
+
 /* Make all this available to Forth */
 void wifi_init(void);
 

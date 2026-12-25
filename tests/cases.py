@@ -679,6 +679,20 @@ def test_wifi_crypto(t):
     nonce = '00000003020100a0a1a2a3a4a5'
     plain = bytes(range(8, 31)).hex()
     cipher = '588c979a61c663d2f066d0c2c0f989806d5f6b61dac38417e8d12cfdf926e0'
+    rand = ('992465fd3daa3c60aa6565b7f62a2a7f2e12dd12f198faf4fbed89d7'
+            'ff1ace949507a90f777a044d6a0830b91ea3d5dd70bece44e1acffb8'
+            '6983b5e1bf9fb322')
+    commit = ('2e2c0f0db52440ad146d967114ce005ce1eab0aa2c2e5c2871b774f6'
+              'c2575c65d5ad9e00829707aa36ba8b859738fc961d08243505f47c03'
+              '5376d7ac4bc8d7b95083bf43827d0fc31ed778dd3671fd21a46d1091'
+              'd64b6f9a1e1272621325dbe1')
+    peer = ('591b96f3397fb945100848e7b550543b6720d88337ee93fc49fd6df7'
+            'e08b5223e71b9bb048d3873f20556953a96c91536fd8ee6ca9b4a68a'
+            '148b056a909be03e83ae208f60f8ef5537858074db06687032399862'
+            '999b511e0a1552a5fea317c2')
+    element = ('b6e38c98750c684b5d17c3d8c9a4100b39931279187ca6cced5f37ef'
+               '46ddfa975687e972e50f73e3898861e7edad21bea7d5f622df88243b'
+               'b804920ae8e647fa')
     tests = [
         # IEEE 802.11, J.4
         (32, '%s %s out (wifi-psk)' % (s(b'password'.hex()),
@@ -709,12 +723,26 @@ def test_wifi_crypto(t):
         (23, '%s out swap move %s drop %s drop %s out d# 31 (ccm-decrypt) '
          '0= abort" ccm"' % (s(cipher), s(ccm), s(nonce),
                              s(bytes(range(8)).hex())), plain),
+        # IEEE 802.11-2020, J.10: our message, and the key from the other
+        (96, '%s %s drop %s drop (sae-start-password) 0= abort" start"\n'
+         '%s drop out (sae-commit) 0= abort" commit"' % (
+             s(b'mekmitasdigoat'.hex()), s('4d3f2fffe387'), s('a5d8aa958e3c'),
+             s(rand)), commit),
+        (32, '%s drop out (sae-shared) 0= abort" shared"' % s(peer),
+         '4e4dfab1a2dd8ac1a91790f953faaa452ae5c6873ab75b63605ba663'
+         'f8a7fe59'),
+        # The element for WPA3 that is stored, in place of the password
+        (64, '%s %s out (sae-element)' % (
+            s(b'mekmitasdigoatpsk4internet'.hex()), s(b'byteme'.hex())),
+         element),
     ]
     with t.boot() as c:
         c.command('hex create out 100 allot')
         for size, line, want in tests:
-            answer = c.command('out 100 erase ' + line)
-            assert not BAD.search(answer), answer
+            c.command('out 100 erase')
+            for part in line.split('\n'):
+                answer = c.command(part)
+                assert not BAD.search(answer), answer
             answer = c.command('out d# %d bounds ?do i c@ 100 or u. loop' %
                                size)
             got = ''.join(re.findall(r'\b1([0-9A-Fa-f]{2})\b', answer))

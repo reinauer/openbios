@@ -120,8 +120,73 @@ static void f_same(void)
 	PUSH(const_diff(pop_ptr(), b, len) ? 0 : -1);
 }
 
+/* ( pass len ssid len element -- ) */
+static void f_sae_element(void)
+{
+	uint8_t *pt = pop_ptr();
+	int ssidlen = POP();
+	const uint8_t *ssid = pop_ptr();
+	int passlen = POP();
+
+	sae_password_element(pop_ptr(), passlen, ssid, ssidlen, pt);
+}
+
+/* ( element mac mac -- ok? ) */
+static void f_sae_start_element(void)
+{
+	const uint8_t *mac2 = pop_ptr(), *mac1 = pop_ptr();
+
+	PUSH(sae_start_element(pop_ptr(), mac1, mac2) ? 0 : -1);
+}
+
+/* ( pass len mac mac -- ok? ) */
+static void f_sae_start_password(void)
+{
+	const uint8_t *mac2 = pop_ptr(), *mac1 = pop_ptr();
+	int len = POP();
+
+	PUSH(sae_start_password(pop_ptr(), len, mac1, mac2) ? 0 : -1);
+}
+
+/* ( random out -- ok? ) */
+static void f_sae_commit(void)
+{
+	uint8_t *out = pop_ptr();
+
+	PUSH(sae_commit(pop_ptr(), out) ? 0 : -1);
+}
+
+/* ( peer pmk -- ok? ) */
+static void f_sae_shared(void)
+{
+	uint8_t *pmk = pop_ptr();
+
+	PUSH(sae_shared(pop_ptr(), pmk) ? 0 : -1);
+}
+
+/* ( n out -- ) */
+static void f_sae_confirm(void)
+{
+	uint8_t *out = pop_ptr();
+
+	sae_confirm(POP(), out);
+}
+
+/* ( message -- ok? ) */
+static void f_sae_check(void)
+{
+	PUSH(sae_check(pop_ptr()) ? 0 : -1);
+}
+
 void wifi_init(void)
 {
+	bind_func("(sae-element)", f_sae_element);
+	bind_func("(sae-start-element)", f_sae_start_element);
+	bind_func("(sae-start-password)", f_sae_start_password);
+	bind_func("(sae-commit)", f_sae_commit);
+	bind_func("(sae-shared)", f_sae_shared);
+	bind_func("(sae-confirm)", f_sae_confirm);
+	bind_func("(sae-check)", f_sae_check);
 	bind_func("(wifi-psk)", f_psk);
 	bind_func("(wifi-prf)", f_prf);
 	bind_func("(hmac)", f_hmac);
