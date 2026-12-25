@@ -147,33 +147,6 @@ host-bigendian? constant cpu-be?
   active-pkg-xt ?dup if execute else 0 then
 ;
 
-: has-prop? ( str len -- flag )
-  cur-phandle ?dup 0= if 2drop false exit then
-  get-package-property if false else 2drop true then
-;
-
-: prop-int? ( str len -- val true | false )
-  cur-phandle ?dup 0= if 2drop false exit then
-  get-package-property if false exit then
-  dup 4 >= if decode-int nip nip true else 2drop false then
-;
-
-0 value pa-hi
-
-: prop-addr? ( str len -- addr true | false )
-  2dup prop-int? 0= if 2drop false exit then
-  to pa-hi
-  cur-phandle get-package-property if pa-hi true exit then
-  8 = if
-    4 + 4 decode-int nip nip
-    h# ffffffff 1 cells 8 = if d# 32 lshift d# 32 rshift then and
-    pa-hi d# 16 lshift d# 16 lshift or
-  else
-    drop pa-hi
-  then
-  true
-;
-
 : parent-method? ( str len -- xt true | false )
   my-self 0= if 2drop false exit then
   my-parent 0= if 2drop false exit then
