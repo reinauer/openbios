@@ -176,10 +176,20 @@ host-bigendian? constant cpu-be?
 ;
 
 : buf-le-l@ ( addr -- u32 )
-  dup buf-le-w@ swap 2+ buf-le-w@ wljoin
+  dup 3 and if
+    dup 2 + buf-le-w@ >r buf-le-w@ r> wljoin
+  else
+    l@ cpu-be? if lbflip then
+  then
+  u32-mask and
 ;
 
+\ The controller follows its lists at any time, so it must not see a part of
+\ a new pointer: write aligned ones with a single store.
 : buf-le-l! ( u32 addr -- )
+  dup 3 and 0= if
+    swap u32-mask and cpu-be? if lbflip then swap l! exit
+  then
   swap lbsplit
   4 pick 3 + c!
   3 pick 2 + c!
