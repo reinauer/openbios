@@ -205,6 +205,8 @@ create batt-ok-rgb
 0 value pix-lut         \ 256 cells (native pixel values)
 0 value icon-idx-buf    \ 64*64 bytes (decoded palette indices)
 0 value icon-pix-buf    \ 64*64*4 bytes (native pixel blit buffer)
+0 value icon-pix-size   \ its real size
+0 value icon-big-buf    \ 128*128 bytes (indices of a large icon)
 
 \ Parsed OBIC icon pack metadata
 0 value obic-addr
@@ -222,6 +224,19 @@ false value obic-ok?
 0 value ui-font
 0 value ui-fw
 0 value ui-fh
+
+\ On a screen with many pixels, the picker is drawn twice as large
+1 value ui-max-scale
+1 value ui-scale
+create glyph-buf d# 64 allot           \ one large character
+
+: px ( n -- n' ) ui-scale * ;
+
+: ui-set-scale ( n -- )
+  ui-fw ui-scale / over * to ui-fw
+  ui-fh ui-scale / over * to ui-fh
+  to ui-scale
+;
 
 : load-obic-info ( -- )
   false to obic-ok?
@@ -257,7 +272,12 @@ false value obic-ok?
     d# 8 to ui-fw
     d# 8 to ui-fh
   then
+  1 to ui-scale
+  screen-width screen-height max d# 1600 >= ui-fh d# 16 = and if 2 else 1 then
+  to ui-max-scale
 ;
+
+
 
 : ui-build-lut ( -- )
   pix-lut 0= cur-pal 0= or if exit then
@@ -291,12 +311,17 @@ false value obic-ok?
     cur-pal d# 768 free-mem 0 to cur-pal
     saved-pal d# 768 free-mem 0 to saved-pal exit
   then to icon-idx-buf
-  d# 16384 alloc-mem dup 0= if
+  d# 16384 ui-max-scale dup * * to icon-pix-size
+  icon-pix-size alloc-mem dup 0= if
     icon-idx-buf d# 4096 free-mem 0 to icon-idx-buf
     pix-lut d# 256 cells free-mem 0 to pix-lut
     cur-pal d# 768 free-mem 0 to cur-pal
     saved-pal d# 768 free-mem 0 to saved-pal exit
   then to icon-pix-buf
+  ui-max-scale 1 > if
+    d# 16384 alloc-mem dup to icon-big-buf
+    0= if 1 to ui-max-scale then
+  then
 
   \ Snapshot active 256-color palette so we restore console cleanly on exit
   saved-pal 0 d# 256 " get-colors" disp-ih $call-method
@@ -327,7 +352,8 @@ false value obic-ok?
   cur-pal      ?dup if d# 768 free-mem 0 to cur-pal then
   pix-lut      ?dup if d# 256 cells free-mem 0 to pix-lut then
   icon-idx-buf ?dup if d# 4096 free-mem 0 to icon-idx-buf then
-  icon-pix-buf ?dup if d# 16384 free-mem 0 to icon-pix-buf then
+  icon-pix-buf ?dup if icon-pix-size free-mem 0 to icon-pix-buf then
+  icon-big-buf ?dup if d# 16384 free-mem 0 to icon-big-buf then
 
   reset-scr-xt ?dup if execute then
   line#-xt ?dup if 0 swap to-xt ?dup if execute else 2drop then then
@@ -499,15 +525,15 @@ false value obic-ok?
 
 : ui-draw-up-arrow ( cx cy -- )
   to ar-cy to ar-cx
-  COL-ARROW-BG ar-cx ar-cy d# 13 ui-fill-circle
-  COL-BORDER   ar-cx ar-cy d# 13 d# 2 ui-stroke-circle
+  COL-ARROW-BG ar-cx ar-cy d# 13 px ui-fill-circle
+  COL-BORDER   ar-cx ar-cy d# 13 px 2 px ui-stroke-circle
   \ Crisp white vertical stem (2px wide)
-  COL-BORDER ar-cx 1- ar-cy d# 4 - d# 2 d# 11 ui-rect
+  COL-BORDER ar-cx 1 px - ar-cy 4 px - 2 px d# 11 px ui-rect
   \ Crisp white triangular chevron arrowhead pointing up
-  d# 6 0 do
+  6 px 0 do
     COL-BORDER
     ar-cx i -
-    ar-cy d# 6 - i +
+    ar-cy 6 px - i +
     i d# 2 * 1+
     ui-hline
   loop
@@ -535,6 +561,24 @@ false value obic-ok?
 0 value ch-fg
 0 value ch-bg
 
+: stretch ( byte -- word )             \ each bit twice
+  0 8 0 do                             ( byte word )
+    over 1 i lshift and if 3 i 2* lshift or then
+  loop
+  nip
+;
+
+: large-glyph ( glyph -- glyph' )
+  d# 16 0 do
+    dup i + c@ stretch
+    dup 8 rshift swap h# ff and        ( glyph left right )
+    glyph-buf i 4 * +                  ( glyph left right to )
+    2dup 1+ c! 2dup 3 + c! nip         ( glyph left to )
+    2dup c! 2 + c!
+  loop
+  drop glyph-buf
+;
+
 : ui-draw-char ( ch x y fg bg -- )
   to ch-bg to ch-fg
   ui-font 0= blitmask-xt 0= or if 2drop drop exit then
@@ -542,7 +586,8 @@ false value obic-ok?
   over 0< 2 pick ui-fw + screen-width > or if 2drop drop exit then
   disp-stride * frame-buffer-adr +
   swap disp-dbytes * +                 ( ch fbaddr )
-  swap h# ff and ui-fh * ui-font +     ( fbaddr glyph )
+  swap h# ff and ui-fh ui-scale / * ui-font +  ( fbaddr glyph )
+  ui-scale 1 > if large-glyph then
   ui-fw ui-fh ch-fg ch-bg              ( fbaddr glyph w h fg bg )
   blitmask-xt execute
 ;
@@ -654,6 +699,21 @@ false value obic-ok?
 0 value ic-x
 0 value ic-y
 0 value ic-badge
+0 value ic-idx
+0 value ic-size
+
+: enlarge-icon ( -- )
+  d# 64 0 do
+    icon-idx-buf i 6 lshift +
+    icon-big-buf i 8 lshift +          ( from to )
+    dup >r
+    d# 64 0 do
+      over i + c@ 2dup swap c! over 1+ c! 2 +
+    loop
+    2drop
+    r> dup d# 128 + d# 128 move
+  loop
+;
 
 : ui-draw-icon ( icon# badge# x y bg-col -- )
   to ic-bg to ic-y to ic-x to ic-badge
@@ -661,42 +721,48 @@ false value obic-ok?
   ic-badge obic-overlay-badge
   icon-pix-buf 0= pix-lut 0= or if exit then
 
+  icon-idx-buf to ic-idx  d# 64 to ic-size
+  ui-scale 1 > if
+    enlarge-icon
+    icon-big-buf to ic-idx  d# 128 to ic-size
+  then
+
   \ Replace transparent pixels (0) with bg-col and expand to native bpp
   icon-pix-buf
   disp-depth case
     d# 8 of
-      icon-idx-buf d# 4096 bounds do
+      ic-idx ic-size dup * bounds do
         i c@ ?dup 0= if ic-bg then
         over c! 1+
       loop
     endof
     d# 15 of
-      icon-idx-buf d# 4096 bounds do
+      ic-idx ic-size dup * bounds do
         i c@ ?dup 0= if ic-bg then
         cells pix-lut + @ over w! d# 2 +
       loop
     endof
     d# 16 of
-      icon-idx-buf d# 4096 bounds do
+      ic-idx ic-size dup * bounds do
         i c@ ?dup 0= if ic-bg then
         cells pix-lut + @ over w! d# 2 +
       loop
     endof
     d# 24 of
-      icon-idx-buf d# 4096 bounds do
+      ic-idx ic-size dup * bounds do
         i c@ ?dup 0= if ic-bg then
         cells pix-lut + @ over pix24!-xt execute d# 3 +
       loop
     endof
     d# 32 of
-      icon-idx-buf d# 4096 bounds do
+      ic-idx ic-size dup * bounds do
         i c@ ?dup 0= if ic-bg then
         cells pix-lut + @ over l! d# 4 +
       loop
     endof
   endcase
   drop
-  icon-pix-buf ic-x ic-y d# 64 d# 64 " draw-rectangle" disp-ih $call-method
+  icon-pix-buf ic-x ic-y ic-size dup " draw-rectangle" disp-ih $call-method
 ;
 
 \ ---------------------------------------------------------------------------
@@ -1582,10 +1648,10 @@ d# 512 buffer: blk0-buf
 \ Modern Clean Gray OS Boot Picker Renderer
 \ ---------------------------------------------------------------------------
 
-d# 124 constant TILE-STEP
-d# 96  constant CARD-SZ
-d# 12  constant CARD-R
-d# 2   constant CARD-THICK
+: TILE-STEP ( -- n ) d# 124 px ;
+: CARD-SZ ( -- n ) d# 96 px ;
+: CARD-R ( -- n ) d# 12 px ;
+: CARD-THICK ( -- n ) 2 px ;
 
 0 value vis-cnt
 0 value row-x0
@@ -1594,6 +1660,7 @@ d# 2   constant CARD-THICK
 0 value arrow-y
 
 : compute-layout ( -- )
+  ui-max-scale ui-set-scale
   screen-width d# 80 - TILE-STEP / 1 max num-entries min to vis-cnt
   \ Keep selection visible inside [scroll-off .. scroll-off + vis-cnt - 1]
   cur-sel scroll-off < if cur-sel to scroll-off then
@@ -1602,9 +1669,9 @@ d# 2   constant CARD-THICK
   then
   screen-width vis-cnt TILE-STEP * - 2/
   TILE-STEP CARD-SZ - 2/ + to row-x0
-  screen-height 2/ d# 66 - d# 24 max to card-y
-  card-y CARD-SZ + d# 10 + to lbl-y
-  lbl-y ui-fh + d# 18 + to arrow-y
+  screen-height 2/ d# 66 px - d# 24 max to card-y
+  card-y CARD-SZ + d# 10 px + to lbl-y
+  lbl-y ui-fh + d# 18 px + to arrow-y
 ;
 
 0 value dt-ent
@@ -1612,12 +1679,13 @@ d# 2   constant CARD-THICK
 0 value dt-cx
 
 \ Three dots in the corner of the tile open the list of networks
-d# 24 constant NET-BTN-SZ
+: NET-BTN-SZ ( -- n ) d# 24 px ;
 : draw-net-button ( -- )
-  COL-SHADOW COL-SHADOW dt-x CARD-SZ + NET-BTN-SZ - d# 3 - card-y d# 3 +
-  NET-BTN-SZ d# 16 d# 8 1 ui-bordered-rrect
+  COL-SHADOW COL-SHADOW dt-x CARD-SZ + NET-BTN-SZ - 3 px - card-y 3 px +
+  NET-BTN-SZ d# 16 px 8 px ui-scale ui-bordered-rrect
   3 0 do
-    COL-TEXT dt-x CARD-SZ + NET-BTN-SZ - d# 3 + i d# 6 * + card-y d# 11 + 2
+    COL-TEXT dt-x CARD-SZ + NET-BTN-SZ - 3 px + i 6 px * + card-y d# 11 px +
+    2 px
     ui-fill-circle
   loop
 ;
@@ -1628,18 +1696,18 @@ d# 24 constant NET-BTN-SZ
   dt-x CARD-SZ 2/ + to dt-cx
 
   \ Erase full tile column area (card + label + arrow zone)
-  COL-BG dt-x d# 12 - card-y d# 4 - TILE-STEP d# 2 +
-  CARD-SZ d# 76 + ui-rect
+  COL-BG dt-x d# 12 px - card-y 4 px - TILE-STEP 2 px +
+  CARD-SZ d# 76 px + ui-rect
 
   dt-ent cur-sel = if
     \ Active tile: crisp white 2px rounded card with subtle lighter fill
     COL-BORDER COL-CARD dt-x card-y CARD-SZ CARD-SZ CARD-R CARD-THICK
     ui-bordered-rrect
-    dt-ent ent-icon dt-ent ent-badge dt-x d# 16 + card-y d# 16 + COL-CARD
+    dt-ent ent-icon dt-ent ent-badge dt-x d# 16 px + card-y d# 16 px + COL-CARD
     ui-draw-icon
   else
     \ Inactive tile: clean icon directly on neutral gray canvas
-    dt-ent ent-icon dt-ent ent-badge dt-x d# 16 + card-y d# 16 + COL-BG
+    dt-ent ent-icon dt-ent ent-badge dt-x d# 16 px + card-y d# 16 px + COL-BG
     ui-draw-icon
   then
 
@@ -1695,6 +1763,7 @@ d# 128 buffer: status-buf
 
   \ Selected entry device path & filesystem caption
   build-status-line
+  screen-width ui-fw / min
   screen-width 2/ screen-height ui-fh d# 2 * - d# 14 -
   COL-SUBTEXT COL-BG ui-draw-text-center
 
@@ -1709,16 +1778,16 @@ d# 128 buffer: status-buf
 
 : draw-scroll-chevs ( -- )
   scroll-off 0> if
-    " <" d# 18 card-y CARD-SZ 2/ + ui-fh 2/ - COL-SUBTEXT COL-BG ui-draw-text
+    " <" d# 18 px card-y CARD-SZ 2/ + ui-fh 2/ - COL-SUBTEXT COL-BG ui-draw-text
   else
-    COL-BG d# 14 card-y CARD-SZ 2/ + ui-fh 2/ - d# 16 ui-fh ui-rect
+    COL-BG d# 14 px card-y CARD-SZ 2/ + ui-fh 2/ - d# 16 px ui-fh ui-rect
   then
   scroll-off vis-cnt + num-entries < if
-    " >" screen-width d# 26 - card-y CARD-SZ 2/ + ui-fh 2/ -
+    " >" screen-width d# 26 px - card-y CARD-SZ 2/ + ui-fh 2/ -
     COL-SUBTEXT COL-BG ui-draw-text
   else
-    COL-BG screen-width d# 30 - card-y CARD-SZ 2/ + ui-fh 2/ -
-    d# 16 ui-fh ui-rect
+    COL-BG screen-width d# 30 px - card-y CARD-SZ 2/ + ui-fh 2/ -
+    d# 16 px ui-fh ui-rect
   then
 ;
 
@@ -1898,7 +1967,7 @@ false value ptr-shown?
     ptr-x i TILE-STEP * row-x0 + - 0 CARD-SZ 1- between if
       i scroll-off +
       ptr-y card-y
-      2 pick cur-sel = if arrow-y d# 14 + else lbl-y ui-fh + then
+      2 pick cur-sel = if arrow-y d# 14 px + else lbl-y ui-fh + then
       between if true else drop false then
       unloop exit
     then
@@ -1911,17 +1980,17 @@ false value ptr-shown?
   ptr-tile? if
     dup ent-flags FLAG-WIFI and if
       ptr-y card-y NET-BTN-SZ + <
-      over scroll-off - TILE-STEP * row-x0 + CARD-SZ + d# 32 - ptr-x < and if
+      over scroll-off - TILE-STEP * row-x0 + CARD-SZ + d# 32 px - ptr-x < and if
         to click-sel KEY-NETWORKS exit
       then
     then
     dup cur-sel = if drop KEY-ENTER else to click-sel KEY-PICK then exit
   then
   ptr-y card-y card-y CARD-SZ + between 0= if 0 exit then
-  ptr-x d# 36 < scroll-off 0> and if
+  ptr-x d# 36 px < scroll-off 0> and if
     scroll-off 1- to click-sel KEY-PICK exit
   then
-  ptr-x screen-width d# 36 - >= scroll-off vis-cnt + num-entries < and if
+  ptr-x screen-width d# 36 px - >= scroll-off vis-cnt + num-entries < and if
     scroll-off vis-cnt + to click-sel KEY-PICK exit
   then
   0
@@ -2173,6 +2242,7 @@ false value wn-pass?                   \ is a password being entered?
 : wn-usable? ( i -- flag ) wn-row >r 2drop 2drop r> wifi-usable-xt execute ;
 
 : wn-layout ( -- )
+  1 ui-set-scale
   screen-width d# 40 - ui-fw d# 44 * d# 60 + min to wn-w
   screen-width wn-w - 2/ to wn-x
   ui-fh d# 14 + to wn-h
@@ -2472,6 +2542,7 @@ false value wn-pass?                   \ is a password being entered?
 ;
 
 : draw-starting ( name len -- )
+  ui-max-scale ui-set-scale
   COL-BG 0 0 screen-width screen-height ui-rect
   probe-reset
   " Starting " probe-cat d# 60 min probe-cat
