@@ -38,8 +38,8 @@ overload
 : load ( addr -- size )
   my-args " obp-tftp" find-package-xt execute if
     open-package ?dup if
-      >r " load" r@ $call-method
-      r> close-package
+      >r " load" r@ ['] $call-method catch
+      r> close-package throw
       exit
     then
   else

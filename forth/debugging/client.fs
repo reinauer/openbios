@@ -293,7 +293,14 @@ variable loader-list
   -1 load-state >ls.file-type !
   " load-base" evaluate swap ( load-base ihandle )
   dup ihandle>phandle " load" rot find-method ( xt 0|1 )
-  if swap call-package !load-size else cr ." Cannot find load for this package" 2drop then
+  if
+    \ A device reports with throw that there is nothing to load. Whatever is
+    \ in memory from an earlier program must not be started then.
+    swap ['] call-package catch if
+      3drop r> close-dev ." Load failed" cr exit
+    then
+    !load-size
+  else cr ." Cannot find load for this package" 2drop then
 
   \ If the boot device path doesn't contain an explicit partition id, e.g. cd:,\\:tbxi
   \ then the interposed partition package may have auto-probed a suitable partition. If

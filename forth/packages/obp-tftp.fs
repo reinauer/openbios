@@ -7,7 +7,9 @@
 \ Arguments, all of them optional:
 \   [dhcp,|bootp,][server-ip],[file],[client-ip],[router-ip],
 \   [dhcp-retries],[tftp-retries],[netmask]
-\ An argument without any comma that is not an address is the file.
+\ An argument without any comma that is not an address is the file. The
+\ TFTP Booting Extension puts the address of a BOOTP relay in place of the
+\ router, which only a relay itself has a use for.
 \
 \ Copyright (C) 2003, 2026 Stefan Reinauer
 \
@@ -190,12 +192,16 @@ false instance value arp-done?
 : src-ip ( -- ip ) rx d# 26 + net-l@ ;
 : src-port ( -- port ) udp net-w@ ;
 
-: poll-udp ( -- addr len true | false )
+: poll-frame ( -- ipv4? )
   rx /frame " read" $call-parent to rx-len
   rx-len >l3 < if false exit then
   rx d# 12 + net-w@
   dup h# 806 = if drop handle-arp false exit then
-  h# 800 = if udp-in? else false then
+  h# 800 =
+;
+
+: poll-udp ( -- addr len true | false )
+  poll-frame if udp-in? else false then
 ;
 
 : next-hop ( ip -- ip' )
@@ -221,27 +227,34 @@ false instance value arp-done?
   arp-done?
 ;
 
+\ Send the len bytes at tx >udp + to peer-mac
+: send-ip ( len dst-ip protocol -- )
+  h# 4000 or tx d# 22 + net-w!
+  tx d# 30 + net-l!
+  peer-mac h# 800 ethernet-header
+  my-ip tx d# 26 + net-l!
+  h# 4500 tx >l3 + net-w!
+  dup d# 20 + tx d# 16 + net-w!
+  ip-id 1+ h# ffff and dup to ip-id tx d# 18 + net-w!
+  0 tx d# 20 + net-w!
+  0 tx d# 24 + net-w!
+  0 tx >l3 + d# 20 sum16 fold h# ffff xor tx d# 24 + net-w!
+  >udp + send-frame
+;
+
 \ Send the len bytes at tx >payload + to peer-mac
 : send-udp ( len dst-ip dst-port -- )
   tx >udp + 2+ net-w!
-  tx d# 30 + net-l!
-  peer-mac h# 800 ethernet-header
   local-port tx >udp + net-w!
+  dup tx d# 30 + net-l!                \ the checksum covers the addresses
   my-ip tx d# 26 + net-l!
-  h# 4500 tx >l3 + net-w!
-  dup d# 28 + tx d# 16 + net-w!
-  ip-id 1+ h# ffff and dup to ip-id tx d# 18 + net-w!
-  0 tx d# 20 + net-w!
-  h# 4011 tx d# 22 + net-w!
-  0 tx d# 24 + net-w!
-  0 tx >l3 + d# 20 sum16 fold h# ffff xor tx d# 24 + net-w!
-  8 +                                  ( udp-len )
+  swap 8 +                             ( dst-ip udp-len )
   dup tx >udp + 4 + net-w!
   0 tx >udp + 6 + net-w!
   0 tx d# 26 + 8 sum16 d# 17 + over + tx >udp + 2 pick sum16
   fold h# ffff xor ?dup 0= if h# ffff then
   tx >udp + 6 + net-w!
-  >udp + send-frame
+  swap d# 17 send-ip
 ;
 
 \ -------------------------------------------------------------------------
@@ -275,7 +288,9 @@ h# 63825363 constant dhcp-cookie
   h# 01010600 r@ net-l!
   xid r@ 4 + net-l!
   h# 8000 r@ d# 10 + net-w!            \ we can not answer ARP requests yet
+  server-ip r@ d# 20 + net-l!
   my-mac r@ d# 28 + 6 move
+  file-buf r@ d# 108 + file-len move
   dhcp-cookie r@ d# 236 + net-l!
   r@ d# 240 + to opt
   d# 53 opt-b, 1 opt-b, dup opt-b,
@@ -510,14 +525,14 @@ h# 63825363 constant dhcp-cookie
   endcase
 ;
 
-: tftp-load ( addr -- size )
+: tftp-load ( addr -- size true | false )
   to t-dest
   0 to t-total 0 to t-block 0 to t-port
   d# 512 to t-size true to t-options?
   false to t-done? false to t-error?
   get-msecs h# 3fff and h# c000 or to local-port
   server-ip resolve 0= if
-    ." No answer from " server-ip .ip cr 0 exit
+    ." No answer from " server-ip .ip cr false exit
   then
   tftp-retries                         ( retries )
   t-send d# 1000 set-timer
@@ -531,9 +546,23 @@ h# 63825363 constant dhcp-cookie
     t-done? t-error? or over 0<= or
   until
   drop
-  t-done? if t-total exit then
+  t-done? if t-total true exit then
   t-error? 0= if ." TFTP timeout" cr then
-  0
+  false
+;
+
+\ -------------------------------------------------------------------------
+\ Ping
+\ -------------------------------------------------------------------------
+
+0 instance value ping-id
+d# 1000 instance value ping-timeout
+
+: ping-reply? ( -- flag )
+  rx-len >payload < if false exit then
+  rx d# 23 + c@ 1 <> if false exit then
+  rx >l3 + dup c@ h# f and 4 * +       ( icmp )
+  dup c@ 0= swap 4 + net-l@ ping-id = and
 ;
 
 \ -------------------------------------------------------------------------
@@ -542,24 +571,59 @@ h# 63825363 constant dhcp-cookie
 
 : next-arg ( str len -- rest rest-len arg arg-len ) ascii , left-parse-string ;
 
-: ip-arg ( str len -- ip | 0 ) parse-ip 0= if 0 then ;
+false instance value bad-arg?
 
-: parse-args ( str len -- )
-  2dup next-arg 2swap 2drop            ( str len first first-len )
+: ip-arg ( str len -- ip | 0 )
+  dup 0= if nip exit then
+  parse-ip 0= if 0 true to bad-arg? then
+;
+
+: number-arg ( default str len -- n )
+  dup 0= if 2drop exit then
+  decimal-number if nip else true to bad-arg? then
+;
+
+: first-arg ( str len -- str len arg arg-len ) 2dup next-arg 2swap 2drop ;
+
+: parse-boot-args ( str len -- )
+  first-arg
   2dup " dhcp" $same? -rot " bootp" $same? or if next-arg 2drop then
   dup 0= if 2drop exit then
   next-arg                             ( rest rest-len arg arg-len )
   2dup parse-ip if
     to server-ip 2drop
   else
-    2 pick 0= if set-file else 2drop then
+    2 pick 0= if set-file else nip if true to bad-arg? then then
   then
   next-arg ?dup if set-file else drop then
   next-arg ip-arg to my-ip
   next-arg ip-arg to router-ip
-  next-arg decimal-number if to dhcp-retries then
-  next-arg decimal-number if to tftp-retries then
+  next-arg dhcp-retries -rot number-arg to dhcp-retries
+  next-arg tftp-retries -rot number-arg to tftp-retries
   ip-arg to netmask
+;
+
+\ [device-args,]server-ip,[client-ip],[router-ip][,timeout]
+: parse-ping-args ( str len -- )
+  begin
+    dup if first-arg parse-ip if drop false else true then else false then
+  while
+    next-arg 2drop
+  repeat
+  next-arg ip-arg to server-ip
+  next-arg ip-arg to my-ip
+  next-arg ip-arg to router-ip
+  ping-timeout -rot number-arg to ping-timeout
+  server-ip 0= if true to bad-arg? then
+;
+
+: parse-args ( str len -- ok? )
+  first-arg " ping" $same? if
+    next-arg 2drop parse-ping-args
+  else
+    parse-boot-args
+  then
+  bad-arg? 0=
 ;
 
 : get-mac ( -- )
@@ -581,7 +645,7 @@ external
   tx 0= rx 0= or reply 0= or if false exit then
   get-mac
   my-args parse-args
-  true
+  dup 0= if ." Bad arguments for the network: " my-args type cr then
 ;
 
 : close ( -- )
@@ -608,12 +672,28 @@ external
 ;
 
 : load ( addr -- size )
-  my-ip 0= server-ip 0= or if
-    dhcp 0= if drop 0 exit then
+  my-ip 0= server-ip 0= or file-len 0= or if
+    dhcp 0= throw
   then
-  file-len 0= if ." No boot file name" cr drop 0 exit then
+  file-len 0= if ." No boot file name" cr true throw then
   ." Loading " file-buf file-len type ."  from " server-ip .ip cr
-  tftp-load
+  tftp-load 0= throw
+;
+
+: ping ( -- ok? )
+  my-ip 0= if dhcp 0= if false exit then then
+  server-ip resolve 0= if false exit then
+  get-msecs h# ffffffff and to ping-id
+  tx >udp + dup d# 40 h# 55 fill
+  h# 800 over net-w!  0 over 2+ net-w!  ping-id over 4 + net-l!
+  0 over d# 40 sum16 fold h# ffff xor swap 2+ net-w!
+  d# 40 server-ip 1 send-ip
+  ping-timeout set-timer
+  begin
+    poll-frame if ping-reply? if true exit then then
+    expired?
+  until
+  false
 ;
 
 finish-device
@@ -621,16 +701,50 @@ finish-device
 \ clean up afterwards
 device-end
 
-\ Ask for an address and show it. Example: dhcp net
-: dhcp ( "device<cr>" -- )
+\ -------------------------------------------------------------------------
+\ Commands
+\ -------------------------------------------------------------------------
+
+200 constant /net-path
+0 value net-path
+0 value net-path-len
+
+: net-path, ( str len -- )
+  /net-path net-path-len - min
+  tuck net-path net-path-len + swap move
+  net-path-len + to net-path-len
+;
+
+\ The rest of the command line
+: net-arg ( "text<cr>" -- str len )
   linefeed parse
   begin dup if over c@ bl = else false then while 1 /string repeat
-  dup 0= if 2drop " net" then
-  dup d# 6 + alloc-mem >r              ( str len  R: buf )
-  tuck r@ swap move
-  " :dhcp," 2 pick r@ + swap move
-  r@ swap 6 + 2dup open-dev            ( buf len ihandle )
-  dup 0= if ." Cannot open the network device" cr drop free-mem r> drop exit then
-  " dhcp" 2 pick $call-method drop
-  close-dev free-mem r> drop
+  /net-path alloc-mem to net-path  0 to net-path-len
+;
+
+\ Call a method of the device in net-path
+: net-call ( method method-len -- ?? true | false )
+  net-path net-path-len open-dev
+  net-path /net-path free-mem
+  dup 0= if
+    ." Cannot open the network device" cr 3drop false exit
+  then
+  dup >r $call-method r> close-dev true
+;
+
+\ Ask for an address and show it. Example: dhcp net
+: dhcp ( "device<cr>" -- )
+  net-arg dup 0= if 2drop " net" then
+  net-path, " :dhcp," net-path,
+  " dhcp" net-call if drop then
+;
+
+\ ping device:[device-args,]server-ip,[client-ip],[gateway-ip][,timeout-ms]
+\ Example: ping net:10.0.2.2
+: ping ( "device:arguments<cr>" -- )
+  net-arg ascii : left-parse-string    ( args args-len device device-len )
+  net-path, " :ping," net-path, net-path,
+  " ping" net-call if
+    if ." The system is alive" else ." No answer" then cr
+  then
 ;
