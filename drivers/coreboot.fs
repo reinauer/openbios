@@ -317,26 +317,58 @@ headerless
   ."  (" d# 12 + be-l@ .cbfs-type ." )" cr
 ;
 
-: cbfs-list ( area -- )
-  dup le-l@ over 4 + le-l@ tuck flash>window ( area size start )
-  dup 0= if 3drop exit then
-  dup " LARCHIVE" comp if 3drop exit then
-  dup to fs-start + to fs-end          ( area )
-  ." CBFS in " 8 + d# 32 type-field cr
-  ."   offset     size unpacked  name" cr
+: cbfs-area? ( area -- flag )
+  dup le-l@ swap 4 + le-l@ tuck flash>window ( size start )
+  dup 0= if nip exit then
+  dup " LARCHIVE" comp if 2drop false exit then
+  dup to fs-start + to fs-end true
+;
+
+\ Call a word for each file: ( file -- )
+: cbfs-files ( xt -- )
   fs-start
-  begin dup d# 24 + fs-end u<= while   ( file )
+  begin dup d# 24 + fs-end u<= while   ( xt file )
     dup " LARCHIVE" comp 0= if
-      dup .cbfs-file
+      2dup swap execute
       dup d# 20 + be-l@ over 8 + be-l@ +
       \ A wrong length must not send us backwards or out of the window
-      dup 0= over fs-end fs-start - u> or if 2drop exit then
+      dup 0= over fs-end fs-start - u> or if 3drop exit then
       + d# 63 + d# 63 invert and
     else
       d# 64 +
     then
   repeat
-  drop
+  2drop
+;
+
+: cbfs-list ( area -- )
+  dup cbfs-area? 0= if drop exit then
+  ." CBFS in " 8 + d# 32 type-field cr
+  ."   offset     size unpacked  name" cr
+  ['] .cbfs-file cbfs-files
+;
+
+0 value find-name
+0 value find-len
+0 value found-file
+0 value found-end
+
+: match-file ( file -- )
+  dup d# 24 + find-name find-len comp if drop exit then
+  dup d# 24 + find-len + c@ if drop exit then
+  to found-file fs-end to found-end
+;
+
+\ Where a file is in the window. Its data is as stored, not unpacked.
+: cbfs-find ( name len -- addr size true | false )
+  to find-len to find-name 0 to found-file
+  fl-map 0= if false exit then
+  #fmap-areas 0 ?do
+    i fmap-area cbfs-area? if ['] match-file cbfs-files then
+  loop
+  found-file dup 0= if exit then
+  dup d# 20 + be-l@ over + swap 8 + be-l@
+  2dup + found-end u> if 2drop false else true then
 ;
 
 : cbfs-dump ( -- )
@@ -529,6 +561,7 @@ headerless
   init-flash-window
   " fmap" ['] fmap-dump (is-user-word)
   " cbfs" ['] cbfs-dump (is-user-word)
+  " cbfs-file" ['] cbfs-find (is-user-word)
   init-framebuffer-child
   init-cbmem-console-child
   init-timestamps-child
