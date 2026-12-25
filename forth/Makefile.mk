@@ -49,6 +49,7 @@ OPENBIOS_DICT_SRCS += \
 	forth/debugging/firmware.fs \
 	forth/debugging/see.fs \
 	forth/admin/devices.fs \
+	forth/admin/hotplug.fs \
 	forth/admin/nvram.fs \
 	forth/admin/callback.fs \
 	forth/admin/help.fs \
