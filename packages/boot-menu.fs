@@ -51,6 +51,7 @@ fcode-version3
 " (inc-badlogins)"    find-xt value inc-bad-xt
 " comp-nocase"        find-xt value comp-nc-xt
 " (efi-boot)"         find-xt value efi-boot-xt
+" probe-usb"          find-xt value probe-usb-xt
 
 : disp-ih ( -- ih )
   display-ih-xt ?dup if execute else 0 then
@@ -687,6 +688,7 @@ h# 106 constant KEY-ESC
 h# 107 constant KEY-ENTER
 h# 108 constant KEY-BS
 h# 109 constant KEY-PICK       \ mouse click on another entry
+h# 10a constant KEY-RESCAN     \ a USB device was plugged in or removed
 
 : wait-next-key? ( -- flag )
   d# 6 0 do
@@ -1813,14 +1815,25 @@ false value ptr-shown?
   ptr-move 0
 ;
 
-\ Wait for a key or a click. The pointer is hidden outside of this word, so
+d# 1000 constant USB-POLL-MS
+0 value usb-poll-at
+
+\ Look for new USB devices from time to time
+: usb-changed? ( -- flag )
+  usb-poll-at get-msecs - 0> if false exit then
+  probe-usb-xt ?dup if execute else false then
+  get-msecs USB-POLL-MS + to usb-poll-at
+;
+
+\ Wait for a key, a click or a new device. The pointer is hidden outside of this word, so
 \ nothing else has to care about it.
 : read-ui-event ( -- kcode )
-  ptr-ih 0= if read-ui-key exit then
-  ptr-show
+  get-msecs USB-POLL-MS + to usb-poll-at
   begin
+    ptr-ih if ptr-show then
     has-key? if ptr-hide read-ui-key exit then
-    ptr-poll ?dup if ptr-hide exit then
+    ptr-ih if ptr-poll ?dup if ptr-hide exit then else 4 ms then
+    usb-changed? if ptr-hide KEY-RESCAN exit then
   again
 ;
 
@@ -1908,7 +1921,7 @@ d# 240 buffer: boot-eval-buf
     ." Select [1-" num-entries . ." ], R=Rescan, Q=Prompt: "
     key dup emit cr
     dup h# 72 = over h# 52 = or if
-      drop
+      drop probe-usb-xt ?dup if execute drop then
     else
       dup h# 71 = over h# 51 = or over h# 1b = or if
         drop exit
@@ -1935,6 +1948,17 @@ d# 240 buffer: boot-eval-buf
 
 : picker-leave ( -- )
   ptr-close ui-leave-gui
+;
+
+\ The mouse may be new as well, or gone
+: rescan-boot-entries ( -- )
+  COL-BG 0 0 screen-width screen-height ui-rect
+  " Rescanning boot devices..."
+  screen-width 2/ screen-height 2/ COL-SUBTEXT COL-BG ui-draw-text-center
+  probe-usb-xt ?dup if execute drop then
+  ptr-close ptr-open
+  scan-boot-entries
+  draw-picker-screen
 ;
 
 : run-gui-picker ( -- )
@@ -1980,18 +2004,13 @@ d# 240 buffer: boot-eval-buf
         redraw-picker-selection
       endof
       h# 72 of                         \ 'r' -> rescan
-        COL-BG 0 0 screen-width screen-height ui-rect
-        " Rescanning boot devices..."
-        screen-width 2/ screen-height 2/ COL-SUBTEXT COL-BG ui-draw-text-center
-        scan-boot-entries
-        draw-picker-screen
+        rescan-boot-entries
       endof
       h# 52 of                         \ 'R' -> rescan
-        COL-BG 0 0 screen-width screen-height ui-rect
-        " Rescanning boot devices..."
-        screen-width 2/ screen-height 2/ COL-SUBTEXT COL-BG ui-draw-text-center
-        scan-boot-entries
-        draw-picker-screen
+        rescan-boot-entries
+      endof
+      KEY-RESCAN of
+        rescan-boot-entries
       endof
       h# 65 of                         \ 'e' -> eject optical
         try-eject-selected
