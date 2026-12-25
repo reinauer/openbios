@@ -448,7 +448,7 @@ def test_vpd(t):
         assert 'topsecret' not in out and 'block_devmode' not in out, out
         equal(prop(c, '/', 'serial-number'), b'5CD1234XYZ\0', 'serial number')
         out = c.command('banner')
-        assert 'memory installed, Serial #5CD1234XYZ\n' in out, out
+        assert 'memory installed, Serial #5CD1234XYZ.\n' in out, out
         equal(c.command('depth .').split()[0], '0', 'stack depth')
 
 

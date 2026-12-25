@@ -322,7 +322,7 @@ create (net-path) d# 128 allot
   execute 0= if drop exit then         ( indent str len )
   rot >r
   (stdout-display?) if
-    dup d# 10 + column# + #columns > if
+    dup d# 11 + column# + #columns > if
       ." ," (bn-cr) r@ spaces
     else
       ." , "
@@ -331,7 +331,7 @@ create (net-path) d# 128 allot
     ." , "
   then
   r> drop
-  ." Serial #" type
+  ." Serial #" type ." ."
 ;
 
 0 value (bn-line1?)
@@ -379,7 +379,7 @@ create (net-path) d# 128 allot
     ." No Keyboard"
   then
 
-  \ Line 2: <oem-banner | OpenBIOS v<ver> (<date>)>, <N>GB (<type>) memory installed[, Serial #<n>]
+  \ Line 2: <oem-banner | OpenBIOS v<ver> (<date>)>, <N>GB (<type>) memory installed[, Serial #<n>.]
   (bn-cr) dup spaces
   oem-banner? if oem-banner else builtin-banner then
   type
@@ -390,7 +390,7 @@ create (net-path) d# 128 allot
     ." , Serial #"
     dup d# 12 + c@ d# 16 lshift
     over d# 13 + c@ d# 8 lshift or
-    swap d# 14 + c@ or (.bn-dec)
+    swap d# 14 + c@ or (.bn-dec) ." ."
   else
     dup (banner-serial)
   then
