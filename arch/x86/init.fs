@@ -36,6 +36,8 @@ finish-device
 
 device-end
 
+false value screen-console?            \ no serial port, but a framebuffer
+
 : (8042-encode-unit) ( unit -- str len ) pocket tohexstr ;
 
 \ Probe ISA timer, PCI, serial, IDE, and floppy device-tree nodes in Forth
@@ -78,6 +80,16 @@ device-end
     then
   then
 [THEN]
+
+  \ coreboot tells us about its serial port. If it only has a framebuffer,
+  \ there may be nothing behind the usual address of the first port.
+  " ttya" find-dev if
+    drop
+  else
+    " /firmware/coreboot/framebuffer" find-dev if
+      drop true to screen-console?
+    then
+  then
 
 [IFDEF] CONFIG_DRIVER_PC_SERIAL
   " ttya" find-dev if
@@ -200,6 +212,11 @@ device-end
 
 \ use ttya (FCode pc-serial) if available, else fall back to /builtin/console
 :noname
+  screen-console? if
+    " keyboard" " input-device" $setenv
+    " screen" " output-device" $setenv
+    exit
+  then
   " ttya" find-dev if drop
     " ttya" " input-device" $setenv
     " ttya" " output-device" $setenv
