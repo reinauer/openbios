@@ -349,16 +349,17 @@ create port-dev max-ports 1+ cells allot \ slot of the device at a port, or 0
 \ Wait until the bits of an operational register have a value
 0 value wb-off
 0 value wb-mask
+0 value wb-end
 : wait-op ( mask value off ms -- ok? )
-  get-msecs + >r
-  to wb-off swap to wb-mask            ( value  R: end )
+  get-msecs + to wb-end
+  to wb-off swap to wb-mask            ( value )
   begin
-    wb-off op@ wb-mask and over = if r> 2drop true exit then
-    r@ get-msecs - 0>
+    wb-off op@ wb-mask and over = if drop true exit then
+    wb-end get-msecs - 0>
   while
     1 ms
   repeat
-  r> 2drop false
+  drop false
 ;
 
 \ -------------------------------------------------------------------------
@@ -634,6 +635,7 @@ create slots max-slots 1+ cells allot
 0 value we-ep
 0 value we-dci
 0 value we-id
+0 value we-end
 
 : start-ep ( dci id -- )
   2dup id>slot slot-ep 0 swap ep>done !
@@ -641,13 +643,12 @@ create slots max-slots 1+ cells allot
 ;
 
 : wait-ep ( dci id ms -- fail? )
-  get-msecs + >r
+  get-msecs + to we-end
   to we-id to we-dci
   we-dci we-id id>slot slot-ep to we-ep
   begin
     poll-events
     we-ep ep>done @ if
-      r> drop
       we-ep ep>code @ dup cc-success = swap cc-short-packet = or if
         false
       else
@@ -655,9 +656,8 @@ create slots max-slots 1+ cells allot
       then
       exit
     then
-    r@ get-msecs - 0>
+    we-end get-msecs - 0>
   while repeat
-  r> drop
   we-dci we-id recover-ep true
 ;
 
@@ -770,6 +770,7 @@ create slots max-slots 1+ cells allot
 0 value bk-now
 0 value bk-mps
 0 value bk-ep
+false value bk-final?
 
 : bulk-chunk ( len -- fail? )
   to bk-now
@@ -788,18 +789,18 @@ create slots max-slots 1+ cells allot
 \ The controller has the data toggle
 : xhci-bulk-xfer
 ( id ep speed mps dir toggle-addr databuf datalen finalize? -- fail? )
-  >r to bk-len to bk-buf drop to bk-dir to bk-mps drop
+  to bk-final? to bk-len to bk-buf drop to bk-dir to bk-mps drop
   bk-dir ep>dci to bk-dci to bk-id
-  x-running? 0= bk-id id>slot 0= or if r> drop true exit then
+  x-running? 0= bk-id id>slot 0= or if true exit then
 
   bk-dci bk-id id>slot need-ep to bk-ep
   bk-ep ep>on? @ 0= if
     bk-mps bk-ep ep>mps !
     bk-dir if ep-bulk-in else ep-bulk-out then bk-ep ep>type !
-    bk-dci bk-id configure-ep 0= if r> drop true exit then
+    bk-dci bk-id configure-ep 0= if true exit then
   then
 
-  r> bk-len bk-mps mod 0= and          ( finalize? )
+  bk-final? bk-len bk-mps mod 0= and   ( finalize? )
   begin bk-len 0> while
     bk-len /bounce min bulk-chunk if drop true exit then
     bk-buf bk-now + to bk-buf
@@ -1281,21 +1282,28 @@ create slots max-slots 1+ cells allot
   port-changes rot port! d# 10 ms
 ;
 
-: scan-port ( port -- )
-  >r
-  r@ port@ dup port-connected and 0=
-  swap port-connect-chg and 0<> or
-  r@ cells port-dev + @ 0<> and if
-    \ The device that was there is gone
-    r@ cells port-dev + dup @ disable-slot 0 swap !
-  then
-  r@ port@ port-connected and 0=
-  r@ cells port-dev + @ 0<> or if r> drop exit then
-  port-changes r@ port!
-  r@ enable-port 0= if r> drop exit then
-  r@ port-speed 0 r@ xhci-enumerate-port
+: port-used? ( port -- flag )
+  cells port-dev + @ 0<>
+;
+
+: start-port ( port -- )
+  port-changes over port!
+  dup enable-port 0= if drop exit then
+  dup port-speed 0 2 pick xhci-enumerate-port ( port id )
   dup 0< if drop 0 then
-  r> cells port-dev + !
+  swap cells port-dev + !
+;
+
+: scan-port ( port -- )
+  dup port@ dup port-connected and 0=
+  swap port-connect-chg and 0<> or
+  over port-used? and if
+    \ The device that was there is gone
+    dup cells port-dev + dup @ disable-slot 0 swap !
+  then
+  dup port@ port-connected and 0=
+  over port-used? or if drop exit then
+  start-port
 ;
 
 : scan-ports ( -- )
