@@ -11,6 +11,8 @@
 \ empty. The node of the controller itself has the methods
 \
 \   switches ( -- n )             bit 0: lid is open, bit 1: tablet mode
+\   gravity ( -- x y z true | false )   what the sensor behind the screen
+\                                 measures; y is negative upside down
 \   get-brightness ( -- percent true | false )   of the keyboard
 \   set-brightness ( percent -- )
 \
@@ -63,13 +65,14 @@ h# 06 constant ec-busy
 \ The parameters of a command, and the answer, start at offset 8 of the packet
 4 buffer: ec-params
 
+\ Bits 23-16 of the command are its version.
 : ec-request ( #params command -- length true | false )
   ec-ready? 0= if 2drop false exit then
   8 0 do 0 i packet! loop
   3 0 packet!
-  dup wbsplit 3 packet! 2 packet!
+  dup lbsplit drop 4 packet! 3 packet! 2 packet!
   over 6 packet!
-  wbsplit + 3 + over +                 ( #params sum )
+  lbsplit drop + + 3 + over +          ( #params sum )
   swap 0 ?do
     ec-params i + c@ dup i 8 + packet! +
   loop
@@ -152,7 +155,41 @@ h# 62 constant acpi-data
   1 1 acpi-wait if acpi-data ec@ else 0 then
 ;
 
+\ -------------------------------------------------------------------------
+\ Motion sensors
+\ -------------------------------------------------------------------------
+
+-1 value lid-sensor                    \ -1: not looked for, -2: there is none
+
+: motion ( sensor subcommand -- length true | false )
+  ec-params c! ec-params 1+ c!  2 h# 1002b ec-request
+;
+
+: find-lid-sensor ( -- )
+  -2 to lid-sensor
+  0 0 motion 0= if exit then drop
+  ec-packet 9 + ec@ 8 min 0 ?do
+    i 1 motion if
+      drop ec-packet 8 + ec@ 0=        \ it measures acceleration,
+      ec-packet 9 + ec@ 1 = and        \ and is behind the screen
+      if i to lid-sensor leave then
+    then
+  loop
+;
+
+: ec-short@ ( offset -- n )
+  ec-packet + dup ec@ swap 1+ ec@ bwjoin
+  dup h# 8000 and if h# 10000 - then
+;
+
 external
+
+: gravity ( -- x y z true | false )
+  lid-sensor -1 = if find-lid-sensor then
+  lid-sensor 0< if false exit then
+  lid-sensor 6 motion 0= if false exit then drop
+  d# 10 ec-short@ d# 12 ec-short@ d# 14 ec-short@ true
+;
 
 : open  ( -- flag ) true ;
 : close ( -- ) ;

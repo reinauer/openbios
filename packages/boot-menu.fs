@@ -43,6 +43,10 @@ fcode-version3
 " find-dev"           find-xt value find-dev-xt
 " parent"             find-xt value parent-xt
 " key?"               find-xt value key?-xt
+" screen-direction"   find-xt value direction-xt
+" turn-screen"        find-xt value turn-screen-xt
+" (turn-sideways?)"   find-xt value turn-sideways-xt
+" (follow-direction)" find-xt value follow-xt
 " (to)"               find-xt value to-xt
 " line#"              find-xt value line#-xt
 " column#"            find-xt value col#-xt
@@ -780,6 +784,7 @@ h# 108 constant KEY-BS
 h# 109 constant KEY-PICK       \ mouse click on another entry
 h# 10b constant KEY-NETWORKS   \ click on the button for networks
 h# 10a constant KEY-RESCAN     \ a USB device was plugged in or removed
+h# 10c constant KEY-TURNED     \ the picture has another size
 
 : wait-next-key? ( -- flag )
   d# 6 0 do
@@ -2011,8 +2016,20 @@ false value ptr-shown?
 
 0 value ptr-slot
 
+\ The touch screen does not know that the picture is turned. Its positions
+\ are from 0 to ffff in both directions.
+: touch-turned ( x y -- x' y' )
+  direction-xt ?dup 0= if exit then
+  execute case
+    1 of swap h# ffff swap - endof
+    2 of h# ffff swap - swap h# ffff swap - swap endof
+    3 of h# ffff swap - swap endof
+  endcase
+;
+
 : ptr-position ( x y | dx dy -- )
   ptr-slot PTR-TOUCH = if
+    touch-turned
     screen-height 1- * d# 16 rshift swap
     screen-width  1- * d# 16 rshift
   else
@@ -2133,6 +2150,26 @@ d# 1000 constant USB-POLL-MS
   get-msecs USB-POLL-MS + to usb-poll-at
 ;
 
+\ The picture is only turned sideways while the menu waits for something
+0 value turn-poll-at
+
+: turned? ( -- flag )
+  turn-poll-at get-msecs - 0> if false exit then
+  get-msecs d# 500 + to turn-poll-at
+  turn-sideways-xt ?dup 0= if false exit then
+  execute 0= if false exit then
+  ptr-hide
+  follow-xt execute
+  ptr-x screen-width 1- min to ptr-x
+  ptr-y screen-height 1- min to ptr-y
+  true
+;
+
+: not-sideways ( -- )
+  direction-xt ?dup 0= if exit then
+  execute 1 and if 0 turn-screen-xt execute then
+;
+
 \ Wait for a key, a click or a new device. The pointer is hidden outside of this word, so
 \ nothing else has to care about it.
 : read-ui-event ( -- kcode )
@@ -2142,6 +2179,7 @@ d# 1000 constant USB-POLL-MS
     ptr-on? if ptr-show then
     has-key? if ptr-hide read-ui-key exit then
     ptr-on? if ptr-poll ?dup if ptr-hide exit then else 4 ms then
+    turned? if KEY-TURNED exit then
     usb-changed? if ptr-hide KEY-RESCAN exit then
   again
 ;
@@ -2252,11 +2290,21 @@ false value wn-pass?                   \ is a password being entered?
   wn-y wn-rows wn-h * + d# 18 + to pill-y
 ;
 
-: wn-message ( str len col -- )
-  >r
+d# 64 buffer: wn-msg                   \ the message, to draw it again
+0 value wn-msg-len
+0 value wn-msg-col
+
+: wn-draw-message ( -- )
   COL-LOCK-BG 0 pill-y PILL-H + d# 8 + screen-width ui-fh d# 6 + ui-rect
-  screen-width 2/ pill-y PILL-H + d# 10 + r> COL-LOCK-BG
+  wn-msg wn-msg-len
+  screen-width 2/ pill-y PILL-H + d# 10 + wn-msg-col COL-LOCK-BG
   ui-draw-text-center
+;
+
+: wn-message ( str len col -- )
+  to wn-msg-col
+  d# 64 min dup to wn-msg-len wn-msg swap move
+  wn-draw-message
 ;
 
 : wn-bars ( x y signal -- )            \ four of them for a strong signal
@@ -2324,23 +2372,40 @@ false value wn-pass?                   \ is a password being entered?
 
 : wn-forget ( -- ) gui-pw-buf PW-MAX 0 fill 0 to gui-pw-len ;
 
-\ Look for networks, and begin with the stored one
-: wn-look ( -- )
-  false to wn-pass? wn-forget 0 to wn-sel 0 to wn-top
+false value wn-looking?
+
+: wn-heading ( -- )
+  COL-LOCK-BG 0 wn-y ui-fh - d# 10 - screen-width ui-fh ui-rect
+  wn-looking? if " Looking for wireless networks" else
+    wn-count if " Choose a wireless network" else " No wireless networks found" then
+  then
+  screen-width 2/ wn-y ui-fh - d# 10 - COL-BULLET COL-LOCK-BG
+  ui-draw-text-center
+;
+
+: wn-canvas ( -- )
   COL-LOCK-BG 0 0 screen-width screen-height ui-rect
   ICON-WIFI BADGE-NONE screen-width 2/ d# 32 - wn-y d# 64 - ui-fh - d# 18 -
   COL-LOCK-BG ui-draw-icon
-  " Looking for wireless networks" screen-width 2/ wn-y ui-fh - d# 10 -
-  COL-BULLET COL-LOCK-BG ui-draw-text-center
+  wn-heading
+;
+
+\ Look for networks, and begin with the stored one
+: wn-look ( -- )
+  false to wn-pass? wn-forget 0 to wn-sel 0 to wn-top 0 to wn-msg-len
+  true to wn-looking? wn-canvas
   wn-ih wifi-look-xt execute
   wn-count 0 ?do
     i wn-row 3drop wifi-name $= if i to wn-sel then
   loop
-  COL-LOCK-BG 0 wn-y ui-fh - d# 10 - screen-width ui-fh ui-rect
-  wn-count if " Choose a wireless network" else " No wireless networks found" then
-  screen-width 2/ wn-y ui-fh - d# 10 - COL-BULLET COL-LOCK-BG
-  ui-draw-text-center
+  false to wn-looking? wn-heading
   wn-draw-list wn-draw-hint
+;
+
+\ The same on a screen with another size
+: wn-again ( -- )
+  wn-layout 0 to wn-top
+  wn-canvas wn-draw-list wn-draw-pill wn-draw-hint wn-draw-message
 ;
 
 : wn-click ( -- kcode | 0 )
@@ -2360,6 +2425,7 @@ false value wn-pass?                   \ is a password being entered?
   begin
     ptr-on? if ptr-show then
     has-key? if ptr-hide read-ui-key exit then
+    turned? if KEY-TURNED exit then
     ptr-on? if ptr-poll ?dup if ptr-hide exit then else 4 ms then
   again
 ;
@@ -2413,6 +2479,7 @@ false value wn-pass?                   \ is a password being entered?
 : wn-loop ( -- connected? )
   begin
     wn-key case
+      KEY-TURNED of wn-again endof
       KEY-UP   of -1 wn-move endof
       KEY-DOWN of 1 wn-move endof
       KEY-PICK of
@@ -2526,7 +2593,7 @@ false value wn-pass?                   \ is a password being entered?
 ;
 
 : picker-leave ( -- )
-  ptr-close ui-leave-gui
+  ptr-close not-sideways ui-leave-gui
 ;
 
 \ Nothing but a clock on the screen, while we look for systems to boot
@@ -2562,6 +2629,7 @@ false value wn-pass?                   \ is a password being entered?
     wifi-connect 0= if draw-picker-screen true exit then
     wifi-name cur-sel set-label
   then
+  not-sideways
   cur-sel ent-label draw-starting
   ptr-close ui-free-gui
   true to boot-quiet?
@@ -2630,6 +2698,7 @@ false value wn-pass?                   \ is a password being entered?
       h# 52 of                         \ 'R' -> rescan
         rescan-boot-entries
       endof
+      KEY-TURNED of draw-picker-screen endof
       KEY-RESCAN of
         rescan-boot-entries
       endof
