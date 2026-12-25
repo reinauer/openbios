@@ -241,6 +241,30 @@ h# 10000 constant (dl-max)
 \ implemented in see.fs
 
 
+\ A word is changed by compiling its intermediate code again. The code that
+\ it had becomes a jump to the new code, since other words call it directly.
+
+\ Copy one operation to the word being compiled
+: (ir-copy) ( ir -- )
+  >r r@ ir-arg2 + @ r@ ir-arg1 + @ r> ir-op + @ emit-ir
+  ;
+
+: (ir-changeable?) ( hdr -- flag )
+  dup hdr-flags + @ flg-prim flg-const or flg-create or and 0=
+  swap hdr-irlen + @ 0<> and
+  ;
+
+\ Compile what is in cur-ir as the new code of a word. The header keeps the
+\ xt and the size of the old code.
+: (recompile) ( hdr -- done? )
+  >r r@ hdr-xt + @ r@ hdr-clen + @
+  r@ cur-hdr ! ob-finish-word           ( xt clen new-xt )
+  swap r@ hdr-clen + !
+  swap r@ hdr-xt + !
+  r> ob-redirect
+  ;
+
+
 \ 7.5.3.3    Patch
 
 0 value (patch-new)
@@ -248,46 +272,256 @@ h# 10000 constant (dl-max)
 0 value (patch-old)
 0 value (patch-old-num?)
 
-: (patch)    ( new-n1 num1? old-n2 num2? xt -- )
-  xt>hdr ?dup 0= if 2drop 2drop exit then
-  dup hdr-flags + @ flg-defer and if
-    >r over 0= 3 pick 0= and if
-      drop nip r@ hdr-body + @ @ = if r@ hdr-body + @ ! else drop then
-    else 2drop 2drop then
-    r> drop exit
+: (patch-match?) ( ir -- flag )
+  dup ir-arg1 + @ swap ir-op + @                ( arg op )
+  dup op-lit = (patch-old-num?) 0= and if
+    \ The word is a constant with this value, for example the word 3
+    drop
+    (patch-old) hdr-flags + @ flg-const and if
+      (patch-old) hdr-ir + @ =
+    else
+      drop false
+    then
+    exit
   then
-  drop 2drop 2drop
-  ." patch: only defer words are supported in native mode" cr
+  (patch-old-num?) if op-lit else op-call then =
+  swap (patch-old) = and
   ;
 
-: (patch-resolve) ( str len -- n num? true | false )
-  $find if false true exit then
-  2dup $number 0= if -rot 2drop true true exit then
-  type ."  not found" cr false
+: (patch-ir) ( hdr -- found? )
+  0 cur-irlen !
+  dup hdr-irlen + @ >r 1 ir-read false swap r>  ( found? ir n )
+  0 ?do                                         ( found? ir )
+    over 0= if dup (patch-match?) else false then if
+      nip true swap
+      0 (patch-new) (patch-new-num?) if op-lit else op-call then emit-ir
+    else
+      dup (ir-copy)
+    then
+    ir-size +
+  loop
+  drop
+  ;
+
+: (patch)    ( new-n1 num1? old-n2 num2? xt -- )
+  xt>hdr >r
+  to (patch-old-num?) to (patch-old) to (patch-new-num?) to (patch-new)
+  r@ 0= if r> drop ." patch: unknown word" cr exit then
+
+  \ The contents of a defer word
+  r@ hdr-flags + @ flg-defer and if
+    r> hdr-body + @
+    (patch-new-num?) (patch-old-num?) or 0= over @ (patch-old) = and if
+      (patch-new) swap !
+    else
+      drop ." patch: not found" cr
+    then
+    exit
+  then
+
+  r@ (ir-changeable?) 0= if
+    r> drop ." patch: this word can not be changed" cr exit
+  then
+  \ Calls refer to the header of a word
+  (patch-new-num?) 0= if (patch-new) xt>hdr to (patch-new) then
+  (patch-old-num?) 0= if (patch-old) xt>hdr to (patch-old) then
+  r@ (patch-ir) if
+    r@ (recompile) 0= if ." patch: this word is too short" cr then
+  else
+    ." patch: not found" cr
+  then
+  r> drop
+  ;
+
+: (patch-resolve) ( str len -- n num? )
+  $find if false exit then
+  2dup $number if type ."  not found" cr -1 throw then
+  nip nip true
   ;
 
 : patch ( "new-name< >old-name< >word-to-patch< >" -- )
-  parse-word dup 0= if 2drop exit then
-  (patch-resolve) 0= if exit then
-  parse-word dup 0= if 2drop 2drop exit then
-  (patch-resolve) 0= if 2drop exit then
-  parse-word dup 0= if 2drop 2drop 2drop exit then
-  $find 0= if type ."  not found" cr 2drop 2drop exit then
+  parse-word (patch-resolve)
+  parse-word (patch-resolve)
+  parse-word $find 0= if type ."  not found" cr -1 throw then
   (patch)
   ;
 
 
 \ 7.5.3.4    Forth source-level debugger
 
+\ The word is compiled again, with a call of (debug-step) before every
+\ operation. Its header keeps the original intermediate code.
+
 variable (trace-mode?)
 0 (trace-mode?) !
 
+false value (in-debugger?)
+0 value (debug-quiet)                   \ header of a word to run to its end
+
+struct
+  /n field >dbg.next
+  /n field >dbg.hdr
+constant /dbg
+
+variable (debug-list)
+0 (debug-list) !
+
+: (debugged) ( hdr -- entry | 0 )
+  (debug-list) @ begin dup while
+    2dup >dbg.hdr @ = if nip exit then
+    >dbg.next @
+  repeat
+  nip
+  ;
+
+: (debug-stops?) ( op -- flag )
+  case
+    op-lit of true endof   op-call of true endof    op-slit of true endof
+    op-dots of true endof  op-if of true endof      op-while of true endof
+    op-until of true endof op-do of true endof      op-qdo of true endof
+    op-ploop of true endof op-exit of true endof    op-recurse of true endof
+    false swap
+  endcase
+  ;
+
+: (.op) ( ir -- )
+  dup ir-arg1 + @ swap dup ir-arg2 + @ swap ir-op + @   ( arg1 arg2 op )
+  case
+    op-lit of     drop . endof
+    op-call of    drop lfa2name type endof
+    op-slit of    ascii s emit ascii " emit space type ascii " emit endof
+    op-dots of    ascii . emit ascii " emit space type ascii " emit endof
+    op-if of      2drop ." if" endof
+    op-while of   2drop ." while" endof
+    op-until of   2drop ." until" endof
+    op-do of      2drop ." do" endof
+    op-qdo of     2drop ." ?do" endof
+    op-ploop of   2drop ." +loop" endof
+    op-exit of    2drop ." exit" endof
+    op-recurse of 2drop ." recurse" endof
+    nip nip
+  endcase
+  ;
+
+defer (debug
+defer (debug-step) ( ... index hdr -- ... )
+
+: (debug-ir) ( hdr -- )
+  0 cur-irlen !
+  dup 1 ir-read over hdr-irlen + @ 0 ?do        ( hdr ir )
+    dup ir-op + @ (debug-stops?) if
+      0 i op-lit emit-ir
+      0 2 pick op-lit emit-ir
+      ['] (debug-step) compile,
+    then
+    dup (ir-copy)
+    ir-size +
+  loop
+  2drop
+  ;
+
+\ The same intermediate code again, only the machine code differs
+: (debug-compile) ( hdr -- done? )
+  >r r@ hdr-ir + @ r@ hdr-irlen + @
+  r@ (recompile)
+  swap r@ hdr-irlen + !
+  swap r> hdr-ir + !
+  ;
+
+: (debug-mark) ( xt -- )
+  xt>hdr dup if dup (ir-changeable?) else false then 0= if
+    drop ." This word can not be debugged" cr exit
+  then
+  dup (debugged) if drop exit then
+  dup (debug-ir) dup (debug-compile) 0= if
+    drop ." This word is too short to be debugged" cr exit
+  then
+  /dbg alloc-mem
+  tuck >dbg.hdr !
+  (debug-list) @ over >dbg.next !
+  (debug-list) !
+  ;
+' (debug-mark) to (debug
+
+: (debug-restore) ( hdr -- )
+  0 cur-irlen !
+  dup 1 ir-read over hdr-irlen + @ 0 ?do
+    dup (ir-copy) ir-size +
+  loop
+  drop (debug-compile) drop
+  ;
+
+: (debug-unmark) ( hdr -- )
+  (debug-list) begin dup @ while                ( hdr link )
+    2dup @ >dbg.hdr @ = if
+      dup @ dup >dbg.next @ rot !               \ next is the first field
+      /dbg free-mem
+      (debug-restore) exit
+    then
+    @
+  repeat
+  2drop
+  ;
+
+: debug-off    ( -- )
+  begin (debug-list) @ ?dup while >dbg.hdr @ (debug-unmark) repeat
+  ;
+
+\ A new command line replaces the one in the input buffer
+: (debug-interpret) ( -- )
+  ib #ib @ dup alloc-mem dup >r swap move
+  >in @ >r src-len @ >r span @ >r
+  outer-interpreter
+  false to terminate?
+  r> span ! r> src-len ! r> >in !
+  r> dup ib #ib @ move #ib @ free-mem
+  ;
+
+: resume    ( -- )
+  true to terminate?
+  ;
+
+: (debug-key) ( ir hdr -- )
+  begin
+    key case
+      bl of 2drop exit endof
+      ascii d of
+        drop dup ir-op + @ op-call = if
+          ir-arg1 + @ hdr-xt + @ (debug
+        else
+          drop
+        then
+        exit
+      endof
+      ascii u of nip dup to (debug-quiet) (debug-unmark) exit endof
+      ascii c of 2drop -1 (trace-mode?) ! exit endof
+      ascii f of 2>r (debug-interpret) 2r> endof
+      ascii q of 2drop false to (in-debugger?) -1 throw endof
+      ." <space>: next, d: down, u: up, c: continue, f: forth, q: quit" cr
+    endcase
+  again
+  ;
+
+\ The words that we use can be debugged as well, but not from here
+: (debug-show) ( ... index hdr -- ... )
+  (in-debugger?) if 2drop exit then
+  dup (debug-quiet) = if 2drop exit then
+  0 to (debug-quiet)
+  true to (in-debugger?)
+  >r >r
+  cr ." ( " depth 0 ?do depth i - 1- pick . loop ." ) "
+  r> r@ 2 ir-read swap ir-size * +              ( ... ir R: hdr )
+  dup (.op) space
+  (trace-mode?) @ if drop r> drop else r> (debug-key) then
+  false to (in-debugger?)
+  ;
+' (debug-show) to (debug-step)
+
 : debug    ( "old-name< >" -- )
   parse-word $find 0= if
-    ." could not locate word for debugging" cr 2drop
-  else
-    drop
+    type ."  not found" cr -1 throw
   then
+  (debug
   ;
 
 : stepping    ( -- )
@@ -296,11 +530,4 @@ variable (trace-mode?)
 
 : tracing    ( -- )
   -1 (trace-mode?) !
-  ;
-
-: debug-off    ( -- )
-  ;
-
-: resume    ( -- )
-  1 to terminate?
   ;
