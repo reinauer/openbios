@@ -542,6 +542,36 @@ def test_mac_numbers(t):
         equal(number(c, 'load-base'), 0x400000, 'load-base')
 
 
+SPARC_CPUS = {
+    # name, d-cache and i-cache lines, or sizes on sparc64
+    'sparc32': (['-M', 'SS-20', '-smp', '2'], 'TI,TMS390Z55', [8, 9],
+                {'dcache-nlines': 0x80, 'icache-nlines': 0x40,
+                 'mmu-nctx': 0x10000}),
+    'sparc64': (['-cpu', 'TI-UltraSparc-II'], 'SUNW,UltraSPARC-II', [0],
+                {'dcache-size': 0x4000, 'icache-size': 0x4000,
+                 'icache-line-size': 0x20, 'ecache-size': 0x100000}),
+}
+
+
+@case('sparc-cpus', 'sparc')
+def test_sparc_cpus(t):
+    """The properties of the CPUs fit the CPU type and number."""
+    args, name, numbers, props = SPARC_CPUS[t.machine.target]
+    with t.boot(args) as c:
+        words = c.command('show-devs', 60).split()
+        nodes = [n for n in words if n.startswith('/' + name)]
+        equal(len(nodes), len(numbers), 'CPUs')
+        number_prop = 'mid' if t.machine.target == 'sparc32' else 'upa-portid'
+        # Unit addresses do not tell the nodes apart, so walk the children
+        out = c.command('hex 0 begin " cpu" iterate-device-type ?dup while '
+                        '" %s" 2 pick get-package-property 0= if '
+                        'decode-int ." =" u. 2drop then repeat' % number_prop)
+        equal(sorted(int(x, 16) for x in re.findall(r'=([0-9A-F]+)', out)),
+              numbers, number_prop)
+        for key, value in props.items():
+            equal(cells(prop(c, nodes[0], key)), [value], key)
+
+
 @case('no-display', 'sparc')
 def test_no_display(t):
     """Without a display the console is on the serial port."""

@@ -294,10 +294,8 @@ prom_debug_handler(void)
 	feval("debugger-hook");
 }
 
-void ob_mmu_init(const char *cpuname, uint64_t ram_size)
+void ob_mmu_init(void)
 {
-    (void)cpuname;
-
     /* Install shared Forth IEEE 1275 section 3.6.5 /memory and /virtual-memory
      * methods plus CIF claim/release via ofmem_register(). */
     ofmem_register(find_dev("/memory"), find_dev("/virtual-memory"));
@@ -308,8 +306,6 @@ void ob_mmu_init(const char *cpuname, uint64_t ram_size)
     bind_func("SUNW,dtlb-load", dtlb_load);
     bind_func("SUNW,itlb-load", itlb_load);
 
-    PUSH((ucell)(ram_size >> 32));
-    PUSH((ucell)(ram_size & 0xffffffff));
     fword("sparc64-init-memory-reg");
 
     /* Other MMU functions */

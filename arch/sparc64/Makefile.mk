@@ -5,7 +5,9 @@ FORTH_INCDIRS += $(SRCDIR)/arch/sparc64
 OPENBIOS_SPARC64_DICT_SRCS := \
 	arch/sparc64/cpu.fs \
 	arch/sparc64/tree.fs \
-	arch/sparc64/init.fs
+	arch/sparc64/init.fs \
+	arch/common/sparc.fs \
+	arch/sparc64/platform.fs
 
 $(eval $(call add-dict,openbios-sparc64,openbios,$(OPENBIOS_SPARC64_DICT_SRCS)))
 

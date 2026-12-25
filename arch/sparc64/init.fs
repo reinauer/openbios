@@ -51,16 +51,3 @@ device-end
   finish-device
   0 to my-self
 ;
-
-: sparc64-init-memory-reg ( ram-hi ram-lo -- )
-  >r >r
-  " /chosen" find-device
-  " /virtual-memory" open-dev encode-int " mmu" property
-  " /memory" find-device
-  0 encode-int
-  0 encode-int encode+
-  r> encode-int encode+
-  r> encode-int encode+
-  " reg" property
-  device-end
-;

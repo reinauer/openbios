@@ -14,9 +14,6 @@ extern uint64_t kernel_image;
 extern uint64_t kernel_size;
 extern uint64_t initrd_image;
 extern uint64_t initrd_size;
-extern uint64_t qemu_cmdline;
-extern uint64_t cmdline_size;
-extern char *boot_device;
 extern void boot(void);
 
 // sys_info.c
@@ -27,6 +24,6 @@ extern void collect_sys_info(struct sys_info *info);
 void ob_su_init(uint64_t base, uint64_t offset, int intr);
 
 // lib.c
-void ob_mmu_init(const char *cpuname, uint64_t ram_size);
+void ob_mmu_init(void);
 void prom_debug_handler(void);
 void sparc64_register_heap_slab(unsigned long va, phys_addr_t pa, unsigned long size);
