@@ -52,6 +52,10 @@ fcode-version3
 " comp-nocase"        find-xt value comp-nc-xt
 " (efi-boot)"         find-xt value efi-boot-xt
 " probe-usb"          find-xt value probe-usb-xt
+" (boot-choice)"      find-xt value boot-choice-xt
+" (boot-default)"     find-xt value boot-default-xt
+" auto-boot-timeout"  find-xt value boot-timeout-xt
+" boot-device"        find-xt value boot-device-xt
 
 : disp-ih ( -- ih )
   display-ih-xt ?dup if execute else 0 then
@@ -306,7 +310,7 @@ false value obic-ok?
   true
 ;
 
-: ui-leave-gui ( -- )
+: ui-free-gui ( -- )
   saved-pal ?dup if
     0 d# 256 " set-colors" disp-ih $call-method
     saved-pal d# 768 free-mem 0 to saved-pal
@@ -317,9 +321,13 @@ false value obic-ok?
   icon-pix-buf ?dup if d# 16384 free-mem 0 to icon-pix-buf then
 
   reset-scr-xt ?dup if execute then
-  erase-scr-xt ?dup if execute then
   line#-xt ?dup if 0 swap to-xt ?dup if execute else 2drop then then
   col#-xt  ?dup if 0 swap to-xt ?dup if execute else 2drop then then
+;
+
+: ui-leave-gui ( -- )
+  ui-free-gui
+  erase-scr-xt ?dup if execute then
 ;
 
 \ ---------------------------------------------------------------------------
@@ -921,6 +929,7 @@ d# 24  constant ENT-SUB-MAX
 4 constant FLAG-NET
 8 constant FLAG-EFI
 h# 10 constant FLAG-ROOT                \ holds a system, but no boot loader for UEFI
+h# 20 constant FLAG-RAW                 \ no file system that we know
 
 0 constant MEDIA-HDD
 1 constant MEDIA-CD
@@ -1487,9 +1496,9 @@ d# 512 buffer: blk0-buf
     " CD-ROM"    " Optical"  ICON-CDROM BADGE-NONE FLAG-EJECT
   else
     cur-media MEDIA-USB = if
-      " USB Drive" " Raw Disk" ICON-USB   BADGE-NONE 0
+      " USB Drive" " Raw Disk" ICON-USB   BADGE-NONE FLAG-RAW
     else
-      " Hard Disk" " Raw Disk" ICON-HDD   BADGE-NONE 0
+      " Hard Disk" " Raw Disk" ICON-HDD   BADGE-NONE FLAG-RAW
     then
   then
   add-entry
@@ -2023,17 +2032,18 @@ d# 240 buffer: boot-eval-buf
   r> swap
 ;
 
-: try-boot-selected ( -- booted? )
-  cur-sel ent-flags FLAG-SHELL and if
-    false exit
-  then
-  cur-sel ent-path dup 0<= if 2drop false exit then
+false value boot-quiet?
+
+: boot-selected ( -- )
+  cur-sel ent-path dup 0<= if 2drop exit then
 
   \ Launch EFI volumes via efi-boot when UEFI support is enabled
   cur-sel ent-flags FLAG-EFI and 0<> efi-boot-xt 0<> and if
     strip-part-suffix
-    ." EFI booting " cur-sel ent-label type
-    ."  (" 2dup type ." )..." cr
+    boot-quiet? 0= if
+      ." EFI booting " cur-sel ent-label type
+      ."  (" 2dup type ." )..." cr
+    then
     efi-boot-xt catch if 2drop then
   else
     \ Build "boot <path>" for native Open Firmware / ELF / bzImage / Mac boot
@@ -2042,8 +2052,10 @@ d# 240 buffer: boot-eval-buf
     boot-eval-buf boot-eval-len + swap move
     boot-eval-len r> + to boot-eval-len
 
-    ." Booting " cur-sel ent-label type
-    ."  (" cur-sel ent-path type ." )..." cr
+    boot-quiet? 0= if
+      ." Booting " cur-sel ent-label type
+      ."  (" cur-sel ent-path type ." )..." cr
+    then
 
     boot-eval-buf boot-eval-len ['] evaluate catch if
       2drop
@@ -2056,9 +2068,17 @@ d# 240 buffer: boot-eval-buf
       efi-boot-xt catch if 2drop then
     then
   then
+;
+
+: boot-failed ( -- )
   cr ." Boot failed. Press any key to return to boot menu..." cr
   key drop
-  true
+;
+
+: try-boot-selected ( -- booted? )
+  cur-sel ent-flags FLAG-SHELL and if false exit then
+  cur-sel ent-path nip 0<= if false exit then
+  boot-selected boot-failed true
 ;
 
 : try-eject-selected ( -- )
@@ -2120,11 +2140,45 @@ d# 240 buffer: boot-eval-buf
   ptr-close ui-leave-gui
 ;
 
+\ Nothing but a clock on the screen, while we look for systems to boot
+: draw-clock ( -- )
+  COL-BG 0 0 screen-width screen-height ui-rect
+  screen-width d# 1200 < if 1 else 2 then >r
+  COL-LOCK-SUB screen-width 2/ screen-height 2/ d# 17 r@ * 2 r@ * ui-stroke-circle
+  \ The hands show three o'clock
+  COL-LOCK-SUB screen-width 2/ r@ - screen-height 2/ d# 11 r@ * -
+  2 r@ * d# 12 r@ * ui-rect
+  COL-LOCK-SUB screen-width 2/ r@ - screen-height 2/ r@ -
+  d# 9 r@ * 2 r> * ui-rect
+;
+
+: draw-starting ( name len -- )
+  COL-BG 0 0 screen-width screen-height ui-rect
+  probe-reset
+  " Starting " probe-cat d# 60 min probe-cat
+  probe-buf probe-len
+  screen-width 2/ screen-height ui-fh d# 2 * - d# 14 -
+  COL-SUBTEXT COL-BG ui-draw-text-center
+;
+
+\ Start the selected entry without a message, unless it fails. Returns false
+\ for the prompt, and true with the menu on the screen again.
+: boot-from-gui ( -- menu? )
+  cur-sel ent-flags FLAG-SHELL and cur-sel ent-path nip 0<= or if
+    picker-leave false exit
+  then
+  cur-sel ent-label draw-starting
+  ptr-close ui-free-gui
+  true to boot-quiet?
+  boot-selected
+  false to boot-quiet?
+  boot-failed
+  picker-enter dup if draw-picker-screen then
+;
+
 \ The mouse may be new as well, or gone
 : rescan-boot-entries ( -- )
-  COL-BG 0 0 screen-width screen-height ui-rect
-  " Rescanning boot devices..."
-  screen-width 2/ screen-height 2/ COL-SUBTEXT COL-BG ui-draw-text-center
+  draw-clock
   probe-usb-xt ?dup if execute drop then
   ptr-close ptr-open
   scan-boot-entries
@@ -2133,11 +2187,7 @@ d# 240 buffer: boot-eval-buf
 
 : run-gui-picker ( -- )
   picker-enter 0= if run-text-picker exit then
-  \ Show brief scanning feedback on clean gray background
-  COL-BG 0 0 screen-width screen-height ui-rect
-  " Scanning boot devices..."
-  screen-width 2/ screen-height 2/ COL-SUBTEXT COL-BG ui-draw-text-center
-
+  draw-clock
   scan-boot-entries
   draw-picker-screen
 
@@ -2199,26 +2249,143 @@ d# 240 buffer: boot-eval-buf
         picker-leave exit
       endof
       KEY-ENTER of
-        cur-sel ent-flags FLAG-SHELL and if
-          picker-leave exit
-        then
-        picker-leave
-        try-boot-selected 0= if exit then
-        \ Boot returned: re-enter GUI picker
-        picker-enter 0= if exit then
-        draw-picker-screen
+        boot-from-gui 0= if exit then
       endof
       bl of                            \ Space -> boot
-        cur-sel ent-flags FLAG-SHELL and if
-          picker-leave exit
-        then
-        picker-leave
-        try-boot-selected 0= if exit then
-        picker-enter 0= if exit then
-        draw-picker-screen
+        boot-from-gui 0= if exit then
       endof
     endcase
   again
+;
+
+\ ---------------------------------------------------------------------------
+\ Start the installed system
+\ ---------------------------------------------------------------------------
+
+\ Results of boot-choice-xt
+0 constant CHOICE-NONE
+1 constant CHOICE-PROMPT
+2 constant CHOICE-MENU
+3 constant CHOICE-START
+
+\ The first system on the disk. Other disks might be there only by chance,
+\ and it takes time to look at them.
+: find-installed ( -- idx true | false )
+  0 to num-entries
+  0 to scroll-off
+  find-dev-xt 0= if false exit then
+  " /aliases" find-dev-xt execute 0= if false exit then
+  >r " disk" r> get-package-property if false exit then
+  decode-string 2swap 2drop            ( path-str path-len )
+  find-dev-xt execute 0= if false exit then
+  probe-block-dev
+  num-entries 0 ?do
+    i ent-flags FLAG-ROOT FLAG-RAW or and 0= if i true unloop exit then
+  loop
+  false
+;
+
+: other-boot-device? ( -- flag )
+  boot-device-xt 0= if false exit then
+  boot-device-xt execute " disk" $= 0=
+;
+
+: ptr-pressed? ( -- flag )
+  ptr-on? 0= if false exit then
+  #PTRS 0 do
+    i to ptr-slot
+    ptr-slot ptr-ih @ if
+      begin 1 ptr-slot ptr-method ptr-slot ptr-ih @ $call-method while
+        nip nip 1 and if true unloop exit then
+      repeat
+    then
+  loop
+  false
+;
+
+\ The finger must not touch the entry that is about to appear below it
+: ptr-wait-release ( -- )
+  get-msecs d# 1500 +
+  begin dup get-msecs - 0> while
+    d# 20 ptr-slot ptr-method ptr-slot ptr-ih @ $call-method if
+      nip nip 1 and 0= if drop exit then
+    then
+  repeat
+  drop
+;
+
+: wait-choice ( ms -- choice )
+  get-msecs +
+  begin
+    boot-choice-xt ?dup if execute else CHOICE-NONE then
+    ?dup if nip exit then
+    ptr-pressed? if drop ptr-wait-release CHOICE-MENU exit then
+    ptr-on? 0= if 4 ms then
+    dup get-msecs - 0<=
+  until
+  drop CHOICE-NONE
+;
+
+: start-timeout ( -- ms )
+  boot-timeout-xt ?dup if execute 0 max else 0 then
+;
+
+: start-name ( -- str len )
+  other-boot-device? if boot-device-xt execute else cur-sel ent-label then
+;
+
+: start-gui ( -- choice )
+  start-name draw-starting
+  " Esc Prompt   F4 Choose system"
+  screen-width 2/ screen-height ui-fh - d# 8 -
+  COL-HINT COL-BG ui-draw-text-center
+  start-timeout wait-choice
+;
+
+: start-text ( -- choice )
+  ." Starting " start-name type
+  ." . Press O for the Open Firmware prompt, C to choose a system." cr
+  start-timeout wait-choice
+;
+
+: (start-os) ( -- menu? )
+  gui-ready? >r
+  other-boot-device? 0= if
+    find-installed if
+      to cur-sel
+    else
+      r> if scan-boot-entries num-entries 1 > exit then
+      1 wait-choice
+      dup CHOICE-MENU = if drop true exit then
+      CHOICE-PROMPT <> if boot-default-xt ?dup if execute then then
+      false exit
+    then
+  then
+  r@ if
+    ui-enter-gui 0= if r> drop true exit then
+    ptr-open start-gui ptr-close
+    dup CHOICE-NONE = over CHOICE-START = or if
+      ui-free-gui                      \ the text stays
+    else
+      ui-leave-gui
+    then
+  else
+    start-text
+  then
+  dup CHOICE-PROMPT = if r> 2drop false exit then
+  CHOICE-MENU = if r> drop true exit then
+  other-boot-device? if
+    boot-default-xt ?dup if execute then
+  else
+    r@ to boot-quiet?
+    boot-selected
+    false to boot-quiet?
+  then
+  r> if
+    boot-failed true
+  else
+    ." Boot failed." cr false
+  then
 ;
 
 \ ---------------------------------------------------------------------------
@@ -2252,6 +2419,13 @@ external
   else
     run-text-picker
   then
+;
+
+\ Start the system on the disk. Returns if the user prefers something else;
+\ the flag tells whether that is the boot menu.
+: start-os ( -- menu? )
+  open 0= if true exit then
+  (start-os)
 ;
 
 \ Strictly verifies security-password graphically; returns false if no GUI.
@@ -2290,6 +2464,19 @@ headerless
   " boot-menu" (call-boot-menu)
 ;
 
+: (menu-start-os) ( -- menu? )
+  " " " boot-menu" find-package if
+    open-package ?dup if
+      >r " start-os" r@ $call-method
+      r> close-package
+    else
+      true
+    then
+  else
+    2drop true
+  then
+;
+
 : (gui-pw-screen) ( -- )
   " password-screen" (call-boot-menu)
 ;
@@ -2309,6 +2496,12 @@ headerless
 
 \ Wire deferred hooks in core Forth dictionary if present
 ['] (gui-boot-menu) " (boot-menu-xt)" find-xt ?dup if
+  to-xt ?dup if execute else 2drop then
+else
+  drop
+then
+
+['] (menu-start-os) " (start-os-xt)" find-xt ?dup if
   to-xt ?dup if execute else 2drop then
 else
   drop

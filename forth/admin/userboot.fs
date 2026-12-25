@@ -83,5 +83,81 @@ defer (boot-menu-xt)
 : boot-menu     ( -- ) interactive-boot ;
 : multi-boot    ( -- ) interactive-boot ;
 
+\ ---------------------------------------------------------------------------
+\ Keys while the machine starts by itself. On a keyboard, Esc is for the
+\ prompt and F4 for the boot menu. A serial console sends F4 as a sequence
+\ that starts with Esc, so there are also the letters O and C.
+\ ---------------------------------------------------------------------------
+
+0 constant boot-key-none
+1 constant boot-key-prompt
+2 constant boot-key-menu
+3 constant boot-key-start              \ do not wait any longer
+
+: (key-soon?) ( -- flag )
+  d# 6 0 do
+    key? if true unloop exit then
+    d# 4 ms
+  loop
+  false
+;
+
+\ The number and the last character of a sequence like ESC [ 1 4 ~
+: (key-sequence) ( -- n char )
+  0 0
+  begin (key-soon?) while              ( n char )
+    drop key
+    dup [char] 0 [char] 9 between if
+      [char] 0 - swap d# 10 * + 0
+    else
+      dup h# 40 h# 7e between if exit then
+    then
+  repeat
+;
+
+: (escape-key) ( -- choice )
+  (key-soon?) 0= if boot-key-prompt exit then
+  key h# 1b = if boot-key-prompt exit then
+  (key-sequence) case
+    [char] S of drop boot-key-menu exit endof    \ F4 as ESC O S
+    [char] ~ of
+      dup d# 14 = swap d# 24 = or if boot-key-menu exit then
+      boot-key-none exit
+    endof
+  endcase
+  drop boot-key-none
+;
+
+: (boot-choice) ( -- choice )
+  key? 0= if boot-key-none exit then
+  key case
+    h# 1b of (escape-key) exit endof
+    [char] O of boot-key-prompt exit endof
+    [char] o of boot-key-prompt exit endof
+    [char] C of boot-key-menu exit endof
+    [char] c of boot-key-menu exit endof
+    h# 0d of boot-key-start exit endof
+    h# 0a of boot-key-start exit endof
+    bl of boot-key-start exit endof
+  endcase
+  boot-key-none
+;
+
+: (boot-default) ( -- ) s" " $boot ;
+
+\ Without a boot menu, there is nothing that knows the installed systems
+: (no-start-os) ( -- menu? ) (boot-default) false ;
+
+defer (start-os-xt)
+' (no-start-os) to (start-os-xt)
+
+\ Start the system on the disk after auto-boot-timeout, unless a key is
+\ pressed. This is the default of boot-command on machines without a
+\ firmware tradition of their own.
+: start-os ( -- )
+  s" (security-check-boot)" $find if execute else 2drop then
+  (start-os-xt) if (boot-menu-xt) then
+;
+
 \ Mac OS X puts this into boot-command. Apple's firmware boots with it.
 : mac-boot      ( -- ) s" " $boot ;
