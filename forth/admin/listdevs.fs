@@ -96,3 +96,139 @@
     dup (pci-device?) if dup (.pci-device) then
   repeat
 ;
+
+\ ---------------------------------------------------------------------------
+\ USB: the drivers of controllers and hubs use this for new nodes
+\ ---------------------------------------------------------------------------
+
+0 value uq-buf                         \ a request, and what the device says
+0 value uq-id
+0 value uq-speed
+0 value uq-mps
+0 value uq-name
+0 value uq-name-len
+
+: (uq-data) ( offset -- addr ) uq-buf 10 + + ;
+: (uq-w@) ( offset -- u16 ) (uq-data) dup c@ swap 1+ c@ bwjoin ;
+
+: (usb-descriptor) ( index type language len -- ok? )
+  80 uq-buf c!  6 uq-buf 1+ c!
+  dup >r wbsplit uq-buf 7 + c! uq-buf 6 + c!
+  wbsplit uq-buf 5 + c! uq-buf 4 + c!
+  uq-buf 3 + c! uq-buf 2 + c!
+  uq-id uq-speed uq-mps 1 uq-buf 8 0 (uq-data) r>
+  s" control-transfer" $call-parent 0=
+;
+
+\ Ask for the length first, some devices do not like to be asked for more
+: (usb-string-descriptor) ( index language -- ok? )
+  over 0= if 2drop false exit then
+  2dup 3 swap 2 (usb-descriptor) 0= if 2drop false exit then
+  0 (uq-data) c@ dup 4 < if 3drop false exit then
+  3 -rot (usb-descriptor)
+;
+
+: (usb-language) ( -- language )
+  0 3 0 4 (usb-descriptor) if 2 (uq-w@) else 409 then
+;
+
+\ Strings are in UTF-16. Everything but ASCII is shown as a question mark.
+: (usb-string) ( index language name-str name-len -- )
+  to uq-name-len to uq-name
+  (usb-string-descriptor) 0= if exit then
+  0 (uq-data) c@ 2- 2/                 ( chars )
+  dup 0 ?do
+    i 1+ 2* (uq-w@)
+    dup 20 7f within 0= if drop [char] ? then
+    i (uq-data) c!
+  loop
+  begin dup if dup 1- (uq-data) c@ bl = else false then while 1- repeat
+  ?dup if
+    0 (uq-data) swap encode-string uq-name uq-name-len property
+  then
+;
+
+\ Add what the device says about itself to its new node
+: usb-properties ( id speed mps -- )
+  to uq-mps to uq-speed to uq-id
+  110 alloc-mem to uq-buf
+  uq-buf 110 0 fill
+  0 1 0 12 (usb-descriptor) if
+    8 (uq-w@) encode-int s" vendor-id" property
+    a (uq-w@) encode-int s" device-id" property
+    c (uq-w@) encode-int s" revision-id" property
+    f (uq-data) c@ e (uq-data) c@      ( product manufacturer )
+    2dup or if
+      (usb-language) >r
+      r@ s" manufacturer" (usb-string)
+      r> s" product" (usb-string)
+    else
+      2drop
+    then
+  then
+  uq-buf 110 free-mem
+;
+
+\ The name of a node without a driver
+: usb-node-name ( class -- str len )
+  case
+    01 of s" audio" endof
+    02 of s" communications" endof
+    03 of s" input" endof
+    06 of s" image" endof
+    07 of s" printer" endof
+    08 of s" storage" endof
+    0a of s" communications" endof
+    0b of s" smart-card" endof
+    0e of s" camera" endof
+    e0 of s" radio" endof
+    >r s" device" r>
+  endcase
+;
+
+: (.usb-string) ( name-str name-len phandle -- printed? )
+  get-package-property if false exit then
+  decode-string type 2drop true
+;
+
+: (.usb-device) ( phandle depth -- )
+  2* 2+ spaces >r
+  s" reg" r@ (int-property-or-0)
+  base @ >r decimal 2 u.r r> base !
+  2 spaces s" usb-speed" r@ (int-property-or-0) case
+    0 of ." 12M " endof
+    1 of ." 1.5M" endof
+    2 of ." 480M" endof
+    3 of ." 5G+ " endof
+  endcase
+  2 spaces r@ (.device-id)
+  2 spaces r@ get-nodename type
+  s" open" r@ find-method if drop else ."  (no driver)" then
+  s" product" r@ get-package-property 0= if
+    2drop ." : "
+    s" manufacturer" r@ (.usb-string) if space then
+    s" product" r@ (.usb-string) drop
+  then
+  r> drop cr
+;
+
+: (.usb-children) ( phandle depth -- )
+  swap child
+  begin ?dup while                     ( depth phandle )
+    s" usb-speed" 2 pick (int-property) if
+      drop 2dup swap (.usb-device)
+      2dup swap 1+ recurse
+    then
+    peer
+  repeat
+  drop
+;
+
+\ Port, speed, vendor and device, node and name, below their controller
+: lsusb ( -- )
+  probe-usb drop
+  cr 0 begin s" usb" iterate-device-type ?dup while
+    dup get-package-path type cr
+    dup 0 (.usb-children)
+  repeat
+;

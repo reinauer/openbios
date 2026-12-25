@@ -115,6 +115,8 @@ headerless
 
 " active-package"     (find-xt) value active-pkg-xt
 " $eval-fcode-module" (find-xt) value eval-mod-xt
+" usb-properties"    (find-xt) value usb-properties-xt
+" usb-node-name"     (find-xt) value usb-node-name-xt
 " pci-bar>pci-addr"   (find-xt) value pci-bar-xt
 " parent"             (find-xt) value parent-xt
 " QUIESCE-add"        (find-xt) value quiesce-add-xt
@@ -1021,6 +1023,7 @@ d# 14 cells constant intrq-struct-sz
 ;
 
 : set-common-child-props ( adr speed mps hub-adr hub-port -- )
+  4 pick 4 pick 4 pick usb-properties-xt ?dup if execute else 3drop then
   dup encode-int " reg" property
   encode-int " hub-port" property
   encode-int " hub-address" property
@@ -1029,6 +1032,15 @@ d# 14 cells constant intrq-struct-sz
   dup encode-int " assigned-address" property
   encode-int " usb-addr" property
   enum-cfgv encode-int " configuration#" property
+;
+
+\ A node without a driver, so that somebody can see the device
+: attach-other ( adr speed mps hub-adr hub-port -- )
+  new-device
+  enum-class usb-node-name-xt ?dup if execute else drop " device" then
+  device-name
+  set-common-child-props
+  finish-device
 ;
 
 : attach-usb-child ( adr speed mps hub-adr hub-port -- )
@@ -1060,7 +1072,7 @@ d# 14 cells constant intrq-struct-sz
         " usbmsc" run-fcode-module drop
         finish-device
       else
-        2drop 3drop
+        attach-other
       then
     endof
 
@@ -1083,11 +1095,11 @@ d# 14 cells constant intrq-struct-sz
         run-fcode-module drop
         finish-device
       else
-        2drop 3drop
+        attach-other
       then
     endof
 
-    2drop 3drop
+    >r attach-other r>
   endcase
 ;
 
