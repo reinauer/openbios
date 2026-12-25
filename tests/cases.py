@@ -300,6 +300,24 @@ def test_disk(t, kind):
         c.command('dk close-dev')
 
 
+@case('lspci', 'pci')
+def test_lspci(t):
+    """lspci lists the devices that have a node."""
+    # Some machines have no cards
+    extra = ['-device', 'virtio-rng-pci'] if 'virt' in t.machine.name else []
+    with t.boot(extra) as c:
+        out = c.command('lspci')
+        lines = re.findall(r'(?m)^[0-9a-f]{2}:[0-9a-f]{2}\.[0-7] +'
+                           r'([0-9a-f]{4}):([0-9a-f]{4}) +[0-9a-f]{2} +'
+                           r'\S.*? +(/\S+)', out)
+        assert lines, out
+        for vendor, device, path in lines:
+            equal(number(c, '" vendor-id" " %s" find-dev drop '
+                         'get-package-property drop decode-int nip nip'
+                         % path), int(vendor, 16), 'vendor of ' + path)
+        equal(c.command('depth .').split()[0], '0', 'stack depth')
+
+
 @case('usb-replug', 'usb', params=lambda m: ('port', 'hub'))
 def test_usb_replug(t, where):
     """Disks on USB 3 can be removed and added after the start."""
