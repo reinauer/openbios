@@ -5,10 +5,12 @@
 # See the file "COPYING" for further information about
 # the copyright and warranty status of this work.
 
+import math
 import os
 import re
 import shutil
 import socket
+import struct
 import subprocess
 import time
 
@@ -992,6 +994,101 @@ def test_wifi_picker(t):
         c.wait(PROMPT, 10, start)
         out = c.command('printenv wifi-network')
         assert '= ' + SSID in out, out
+
+
+def sun_audio(coding, rate, channels, data):
+    """A sound file"""
+    return struct.pack('>4s6L', b'.snd', 28, len(data), coding, rate,
+                       channels, 0) + data
+
+
+def tone(n, period, height):
+    return [int(height * math.sin(2 * math.pi * i / period))
+            for i in range(n)]
+
+
+def ulaw(sample):
+    """One sample as G.711 encodes it."""
+    sign, n = (0x80, -sample) if sample < 0 else (0, sample)
+    n = min(n, 32635) + 132
+    exponent = n.bit_length() - 8
+    return ~(sign | exponent << 4 | n >> exponent + 3 & 15) & 0xff
+
+
+@case('sound', 'sound', params=lambda m: ['stereo', 'ulaw', 'stop'])
+def test_sound(t, kind):
+    """Play a file, and compare it with what comes out of the sound card."""
+    if kind == 'ulaw':
+        samples = tone(12000, 20, 12000)          # 400 Hz, for 1.5 s
+        name = sun_audio(1, 8000, 1, bytes(ulaw(n) for n in samples))
+    else:
+        frames = 48000 * (12 if kind == 'stop' else 5)
+        left = tone(frames, 480, 20000)
+        right = [i % 30000 - 15000 for i in range(frames)]
+        both = [n for pair in zip(left, right) for n in pair]
+        name = sun_audio(3, 48000, 2, struct.pack('>%dh' % len(both), *both))
+    out = os.path.join(t.dir, 'out.wav')
+    disk = t.disk(t.machine.disks[0],
+                  image.mbr([(6, image.fat16({'SONG.AU': name}))]))
+    with t.boot(disk + [
+            '-audiodev', 'wav,id=a,path=%s,out.frequency=48000' % out,
+            '-device', 'intel-hda', '-device', 'hda-output,audiodev=a']) as c:
+        assert 'no song' in c.command('ofw-song'), c.text()
+        c.command('setenv sound-volume 100')
+        before = c.command('depth .')
+        answer = c.command('play disk:1,\\song.au', 20)
+        assert not BAD.search(answer) and 'no' not in answer, answer
+        if kind == 'stop':
+            c.command('d# 1000 ms stop-sound')
+        # The prompt can be used in the meantime
+        for i in range(100):
+            time.sleep(.1)
+            if '0' == c.command('snd-dev 0<> 1 and .').split()[0]:
+                break
+        else:
+            raise AssertionError('the sound does not end')
+        equal(c.command('depth .').split()[0], before.split()[0], 'depth')
+        # The device is free again, and silent when it is not used
+        c.command('d# 300 ms')
+    with open(out, 'rb') as f:
+        data = f.read()[44:]
+    sound = struct.unpack('<%dh' % (len(data) // 2), data[:len(data) & ~3])
+    first = next((i for i, n in enumerate(sound) if n), None)
+    assert first is not None, 'there is no sound'
+    last = max(i for i, n in enumerate(sound) if n)
+    if kind == 'ulaw':
+        got = sound[::2]
+        assert got == sound[1::2], 'left and right are different'
+        first, last = first // 2, last // 2
+        # When the emulator is late, its codec records silence, or drops its
+        # buffer of 2048 frames, so look at short pieces
+        drops = round((72000 - (last - first)) / 2048)
+        assert drops < 8 and abs(last - first + 2048 * drops - 72000) < 100, \
+            last - first
+        wrong = []
+        for at in range(first + 2400, last - 2400, 2400):
+            part = got[at:at + 480]
+            ups = [i for i in range(1, 480) if part[i - 1] < 0 <= part[i]]
+            if not (11000 < max(part) < 12500 and
+                    {b - a for a, b in zip(ups, ups[1:])} <= {119, 120, 121}):
+                wrong.append((at, max(part), ups))
+        assert len(wrong) <= drops, wrong
+    elif kind == 'stereo':
+        # Exactly what is in the file. When the emulator is late, its codec
+        # records silence, or drops its buffer of 2048 frames.
+        want = [f for f in zip(left, right) if any(f)]
+        at = drops = 0
+        for frame in (f for f in zip(sound[::2], sound[1::2]) if any(f)):
+            if want[at:at + 1] != [frame]:
+                drops += 1
+                at += 2048
+                assert want[at:at + 1] == [frame], 'wrong at frame %d' % at
+            at += 1
+        assert at + 2048 > len(want), 'only %d frames' % at
+        assert drops < 8, '%d drops' % drops
+    else:
+        seconds = (last - first) / 96000
+        assert .5 < seconds < 6, 'stopped after %.1f s' % seconds
 
 
 @case('interrupt-map', 'mac', 'newworld')
