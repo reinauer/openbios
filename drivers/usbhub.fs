@@ -749,6 +749,22 @@ external
   then
 ;
 
+: create-bulk-queue ( id ep speed mps size count -- queue | 0 )
+  " create-bulk-queue" up-method? if
+    call-up
+  else
+    3drop 3drop 0
+  then
+;
+
+: poll-bulk-queue ( addr len queue -- actual | -2 )
+  " poll-bulk-queue" up-method? if
+    call-up
+  else
+    3drop -2
+  then
+;
+
 : poll-intr-queue ( queue -- buf len | 0 )
   " poll-intr-queue" up-method? if
     call-up
