@@ -27,7 +27,8 @@ drv-fcode-$(CONFIG_DRIVER_RTL8139)    += rtl8139.fs:pci10ec,8139
 drv-fcode-$(CONFIG_DRIVER_AHCI)       += ahci.fs:pciclass,010601
 drv-fcode-$(CONFIG_DRIVER_AHCI)       += sata-disk.fs:sata-disk
 drv-fcode-$(CONFIG_DRIVER_NVME)       += nvme.fs:pciclass,010802
-drv-fcode-$(CONFIG_DRIVER_NVME)       += block-disk.fs:block-disk
+drv-fcode-$(CONFIG_DRIVER_SDMMC)      += sdmmc.fs:pciclass,0805
+drv-fcode-$(or $(CONFIG_DRIVER_NVME),$(CONFIG_DRIVER_SDMMC)) += block-disk.fs:block-disk
 drv-fcode-$(CONFIG_DRIVER_ICH_SPI)    += ich-spi.fs:pciclass,0601:$(subst $(space),:,$(addprefix pci8086$(comma),$(ICH_SPI_IDS)))
 drv-fcode-$(CONFIG_DRIVER_CFI_FLASH)  += cfi-flash.fs:cfi-flash
 drv-fcode-$(CONFIG_DRIVER_LSI_53C810) += lsi.fs:pci1000,1:pci1000,3:pci1000,f
@@ -65,7 +66,7 @@ $(foreach spec,$(drv-fcode-y),\
   $(eval $(call add-fcode,drivers/$(_src),fcode/$(basename $(_src)).fc,$(wordlist 2,$(words $(_parts)),$(_parts)))))
 
 $(filter $(ODIR)/fcode/virtio-%.fc,$(FCODE_FILES)): $(SRCDIR)/drivers/virtio-pci.fs
-$(filter $(addprefix $(ODIR)/fcode/,nvme.fc),$(FCODE_FILES)): \
+$(filter $(addprefix $(ODIR)/fcode/,nvme.fc sdmmc.fc),$(FCODE_FILES)): \
 	$(SRCDIR)/drivers/pci-disk.fs
 $(filter $(addprefix $(ODIR)/fcode/,ich-spi.fc cfi-flash.fc),$(FCODE_FILES)): \
 	$(SRCDIR)/drivers/nor-flash.fs
