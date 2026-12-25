@@ -229,7 +229,7 @@ static void scan_smbios(struct x86_hwinfo *hw)
 	}
 }
 
-static int has_cpuid(void)
+int x86_has_cpuid(void)
 {
 #if defined(__x86_64__)
 	return 1;
@@ -254,7 +254,7 @@ static int has_cpuid(void)
 #endif
 }
 
-static void do_cpuid(uint32_t leaf, uint32_t *eax, uint32_t *ebx,
+void x86_cpuid(uint32_t leaf, uint32_t *eax, uint32_t *ebx,
 		     uint32_t *ecx, uint32_t *edx)
 {
 	__asm__ __volatile__(
@@ -268,13 +268,13 @@ static void identify_cpuid(struct x86_hwinfo *hw)
 	uint32_t eax, ebx, ecx, edx;
 	uint32_t max_std, max_ext;
 
-	if (!has_cpuid()) {
+	if (!x86_has_cpuid()) {
 		trim_copy(hw->cpuid_brand, sizeof(hw->cpuid_brand), "i486");
 		return;
 	}
 
-	do_cpuid(0, &max_std, &ebx, &ecx, &edx);
-	do_cpuid(0x80000000U, &max_ext, &ebx, &ecx, &edx);
+	x86_cpuid(0, &max_std, &ebx, &ecx, &edx);
+	x86_cpuid(0x80000000U, &max_ext, &ebx, &ecx, &edx);
 
 	if (max_ext >= 0x80000004U) {
 		uint32_t brand[12];
@@ -282,7 +282,7 @@ static void identify_cpuid(struct x86_hwinfo *hw)
 		int i;
 
 		for (i = 0; i < 3; i++) {
-			do_cpuid(0x80000002U + (uint32_t)i,
+			x86_cpuid(0x80000002U + (uint32_t)i,
 				 &brand[i * 4 + 0], &brand[i * 4 + 1],
 				 &brand[i * 4 + 2], &brand[i * 4 + 3]);
 		}
@@ -295,14 +295,14 @@ static void identify_cpuid(struct x86_hwinfo *hw)
 		char vendor[13];
 		uint32_t family, model, stepping;
 
-		do_cpuid(0, &eax, &ebx, &ecx, &edx);
+		x86_cpuid(0, &eax, &ebx, &ecx, &edx);
 		memcpy(vendor + 0, &ebx, 4);
 		memcpy(vendor + 4, &edx, 4);
 		memcpy(vendor + 8, &ecx, 4);
 		vendor[12] = '\0';
 
 		if (max_std >= 1) {
-			do_cpuid(1, &eax, &ebx, &ecx, &edx);
+			x86_cpuid(1, &eax, &ebx, &ecx, &edx);
 			family = (eax >> 8) & 0xf;
 			model = (eax >> 4) & 0xf;
 			stepping = eax & 0xf;
@@ -320,7 +320,7 @@ static void identify_cpuid(struct x86_hwinfo *hw)
 
 	/* Leaf 0x16 provides base frequency in MHz on modern Intel CPUs */
 	if (!hw->cpu_mhz && max_std >= 0x16) {
-		do_cpuid(0x16, &eax, &ebx, &ecx, &edx);
+		x86_cpuid(0x16, &eax, &ebx, &ecx, &edx);
 		if (eax & 0xffff)
 			hw->cpu_mhz = eax & 0xffff;
 	}

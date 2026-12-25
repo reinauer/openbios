@@ -13,6 +13,7 @@ ifneq ($(CONFIG_AMD64)$(CONFIG_HOST_UNIX),yy)
 
 x86-y := \
 	openbios.o \
+	clock.o \
 	hwinfo.o \
 	exception.o \
 	console.o \

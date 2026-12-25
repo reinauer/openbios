@@ -499,7 +499,7 @@ static void x86_reset(void)
 		;
 }
 
-/* The PIT driver provides get-msecs */
+/* clock.c or the PIT driver provide get-msecs */
 const struct arch_hooks arch_hooks = {
 	.power_off = x86_power_off,
 	.reset = x86_reset,

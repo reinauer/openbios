@@ -36,7 +36,13 @@ const void *x86_find_rsdp(void);
 /* PM1 control registers and sleep types for S5, returns 0 if unknown */
 int x86_acpi_s5(uint16_t *cnt_a, uint8_t *typ_a, uint16_t *cnt_b, uint8_t *typ_b);
 
-/* hwinfo.c, the SMBIOS entry points */
+/* clock.c */
+void x86_clock_init(const struct sys_info *info);
+
+/* hwinfo.c */
+int x86_has_cpuid(void);
+void x86_cpuid(uint32_t leaf, uint32_t *eax, uint32_t *ebx,
+	       uint32_t *ecx, uint32_t *edx);
 void x86_find_smbios(const void **smbios, const void **smbios3);
 
 #endif   /* _H_OPENBIOS */

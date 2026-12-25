@@ -178,6 +178,7 @@ arch_init( void )
 	bind_func("(port-outsw)", x86_port_outsw);
 	modules_init();
 	arch_bind_hooks();
+	x86_clock_init(&sys_info);
 #ifdef CONFIG_COREBOOT
 	coreboot_dt_init(&sys_info);
 #endif

@@ -43,11 +43,13 @@ false value screen-console?            \ no serial port, but a framebuffer
 \ Probe ISA timer, PCI, serial, IDE, and floppy device-tree nodes in Forth
 : x86-probe-devices ( -- )
 [IFDEF] CONFIG_DRIVER_IDE
-  \ Initialize 8254 PIT system clock before PCI/IDE probing uses ms
+  \ PCI/IDE probing uses ms. The 8254 PIT is the system clock, unless the
+  \ CPU has a better one. Then the PIT may have been turned off.
   " /" find-device
   new-device
     h# 40 encode-int " io-base" property
-    1 encode-int " system-clock?" property
+    " (tsc-msecs)" $find if drop 0 else 2drop 1 then
+    encode-int " system-clock?" property
     " timer" eval-fcode-module
   finish-device
 [THEN]
