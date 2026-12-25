@@ -11,31 +11,97 @@
 variable stdout
 variable stdin
 
-: input    ( dev-str dev-len -- )
+\ The settings may name more than one device, as in "screen,ttya". The first
+\ is stdin or stdout. What it shows is also shown on the others, and what is
+\ typed on any of them is read.
+4 constant #more-consoles
+create more-stdin  #more-consoles cells allot
+create more-stdout #more-consoles cells allot
+more-stdin  #more-consoles cells erase
+more-stdout #more-consoles cells erase
+
+\ Many device names and arguments have commas of their own
+: (console-name?) ( str len -- flag )
+  [char] , left-parse-string 2swap 2drop
+  dup 0= if 2drop false exit then
+  find-dev dup if nip then
+;
+
+: (split-consoles) ( str len -- rest-str rest-len dev-str dev-len )
+  2dup bounds ?do
+    i c@ [char] , = if
+      2dup + i 1+ tuck -               ( str len rest-str rest-len )
+      2dup (console-name?) if
+        2swap drop i over - unloop exit
+      then
+      2drop
+    then
+  loop
+  0 0 2swap
+;
+
+: (open-stdin) ( dev-str dev-len -- ihandle | 0 )
   2dup find-dev 0= if
-    ." Input device " type ."  not found." cr exit
+    ." Input device " type ."  not found." cr 0 exit
   then
 
   " read" rot find-method 0= if
-    type ."  has no read method." cr exit
+    type ."  has no read method." cr 0 exit
   then
   drop
-  
-  \ open stdin device
+
   2dup open-dev ?dup 0= if
-    ." Opening " type ."  failed." cr exit
+    ." Opening " type ."  failed." cr 0 exit
   then
   -rot 2drop
 
   \ call install-abort if present
   dup " install-abort" rot ['] $call-method catch if 3drop then
+;
+
+: (close-stdin) ( ihandle -- )
+  dup " remove-abort" rot ['] $call-method catch if 3drop then
+  close-dev
+;
+
+: (open-stdout) ( dev-str dev-len -- ihandle | 0 )
+  2dup find-dev 0= if
+    ." Output device " type ."  not found." cr 0 exit
+  then
+
+  " write" rot find-method 0= if
+    type ."  has no write method." cr 0 exit
+  then
+  drop
+
+  2dup open-dev ?dup 0= if
+    ." Opening " type ."  failed." cr 0 exit
+  then
+  -rot 2drop
+;
+
+\ Close the devices of a table, and open those of the list
+: (more-consoles) ( str len table open-xt close-xt -- )
+  2 pick #more-consoles cells bounds do
+    i @ ?dup if 0 i ! over execute then
+  /n +loop
+  drop                                 ( str len table open-xt )
+  2swap                                ( table open-xt str len )
+  #more-consoles 0 do
+    dup 0= if leave then
+    (split-consoles) 4 pick execute    ( table open-xt str len ihandle )
+    4 pick i cells + !
+  loop
+  2drop 2drop
+;
+
+: input    ( dev-str dev-len -- )
+  (split-consoles) (open-stdin) ?dup 0= if 2drop exit then
 
   \ close old stdin
-  stdin @ ?dup if
-    dup " remove-abort" rot ['] $call-method catch if 3drop then
-    close-dev
-  then
+  stdin @ ?dup if (close-stdin) then
   stdin !
+  more-stdin ['] (open-stdin) ['] (close-stdin) (more-consoles)
 
   \ update /chosen
   " /chosen" find-package if
@@ -52,24 +118,12 @@ variable stdin
 ;
 
 : output    ( dev-str dev-len -- )
-  2dup find-dev 0= if
-    ." Output device " type ."  not found." cr exit
-  then
-
-  " write" rot find-method 0= if
-    type ."  has no write method." cr exit
-  then
-  drop
-  
-  \ open stdin device
-  2dup open-dev ?dup 0= if
-    ." Opening " type ."  failed." cr exit
-  then
-  -rot 2drop
+  (split-consoles) (open-stdout) ?dup 0= if 2drop exit then
 
   \ close old stdout
   stdout @ ?dup if close-dev then
   stdout !
+  more-stdout ['] (open-stdout) ['] close-dev (more-consoles)
 
   \ update /chosen
   " /chosen" find-package if
@@ -94,18 +148,21 @@ variable io-char
 -1 io-char !
 variable io-out-char
 
+: (read-key) ( ihandle -- flag )
+  >r 0 io-char !
+  io-char 1 " read" r> $call-method
+  1 = dup 0= if -1 io-char ! then
+;
+
 : io-key? ( -- available? )
   (poll-alarms)
   io-char @ -1 <> if true exit then
   stdin @ 0= if false exit then
-  0 io-char !
-  io-char 1 " read" stdin @ $call-method
-  1 = if
-    true
-  else
-    -1 io-char !
-    false
-  then
+  stdin @ (read-key) if true exit then
+  more-stdin #more-consoles cells bounds do
+    i @ ?dup if (read-key) if true unloop exit then then
+  /n +loop
+  false
 ;
 
 : io-key ( -- key )
@@ -119,6 +176,9 @@ variable io-out-char
   stdout @ if
     io-out-char c!
     io-out-char 1 " write" stdout @ $call-method
+    more-stdout #more-consoles cells bounds do
+      i @ ?dup if io-out-char 1 " write" 4 roll $call-method drop then
+    /n +loop
   then
   drop
 ;
