@@ -385,6 +385,73 @@ def test_banner_memory(t, name):
         assert '), %s memory installed' % wanted in out, out
 
 
+def vpd_area(entries):
+    """The vital product data of a Chromebook, as (name, value)."""
+    def item(data):
+        size = len(data)
+        head = bytes([size & 0x7f])
+        while size > 0x7f:
+            size >>= 7
+            head = bytes([size & 0x7f | 0x80]) + head
+        return head + data
+    data = b'\xfe' + item(b'gVpdInfo') + item(b'\x30\2\0\0')
+    for name, value in entries:
+        data += b'\1' + item(name) + item(value)
+    return (b'\xff' * 0x600 + data + b'\0').ljust(0x1000, b'\xff')
+
+
+@case('vpd', 'smbios')
+def test_vpd(t):
+    """vpd shows the vital product data in the flash, but no secrets, and the
+    banner has the serial number."""
+    areas = {b'RO_VPD': vpd_area([(b'mlb_serial_number', b'WRONG1'),
+                                  (b'serial_number', b'5CD1234XYZ'),
+                                  (b'region', b'us'),
+                                  (b'wifi_sar', bytes(range(150))),
+                                  (b'stable_device_secret_DO_NOT_SHARE',
+                                   b'topsecret'),
+                                  (b'empty', b'')]),
+             # The last entry is longer than the area
+             b'RW_VPD': vpd_area([(b'serial_number', b'WRONG2'),
+                                  (b'ubind_attribute', b'code'),
+                                  (b'block_devmode', b'0')])[:-1]
+             .replace(b'\x010\0', b'\xff\x7f0\0')}
+    fmap = struct.pack('<8sBBQI32sH', b'__FMAP__', 1, 1, 0, 0x10000, b'FLASH',
+                       len(areas))
+    flash = b''
+    for i, (name, data) in enumerate(areas.items()):
+        fmap += struct.pack('<II32sH', 0x1000 * (i + 1), 0x1000, name, 0)
+        flash += data
+    flash = fmap.ljust(0x1000, b'\xff') + flash
+    with t.boot(t.disk(first_disk(t.machine)[0], flash)) as c:
+        assert 'Serial' not in c.command('banner'), c.text()
+        for line in ('hex 0 value dk 4000 alloc-mem value fl',
+                     'fl 4000 erase " disk" open-dev to dk',
+                     'fl %x " read" dk $call-method drop dk close-dev'
+                     % len(flash),
+                     '" /" find-device new-device " test" device-name',
+                     'fl encode-int " flash-window" property',
+                     '0 encode-int " flash-window-offset" property',
+                     '4000 encode-int " flash-window-size" property',
+                     '0 encode-int " fmap-offset" property',
+                     '" coreboot" $eval-fcode-module drop',
+                     'finish-device device-end'):
+            out = c.command(line)
+            assert not BAD.search(out), out
+        out = c.command('vpd')
+        for line in ('RO_VPD:', '  serial_number = 5CD1234XYZ',
+                     '  region = us', '  empty = ', 'RW_VPD:',
+                     '  wifi_sar = ' + bytes(range(150)).hex(),
+                     '  stable_device_secret_DO_NOT_SHARE = (hidden, 9 bytes)',
+                     '  ubind_attribute = (hidden, 4 bytes)'):
+            assert line.lower() + '\n' in out.lower(), out
+        assert 'topsecret' not in out and 'block_devmode' not in out, out
+        equal(prop(c, '/', 'serial-number'), b'5CD1234XYZ\0', 'serial number')
+        out = c.command('banner')
+        assert 'memory installed, Serial #5CD1234XYZ\n' in out, out
+        equal(c.command('depth .').split()[0], '0', 'stack depth')
+
+
 @case('lspci', 'pci')
 def test_lspci(t):
     """lspci lists the devices that have a node."""

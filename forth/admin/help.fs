@@ -87,6 +87,7 @@ hex
   ." .properties              Display properties of active device" cr
   ." show-devs [<specifier>]  Display device tree hierarchy" cr
   ." lspci                    List PCI devices" cr
+  ." vpd                      Show the vital product data of a Chromebook" cr
   ." lsusb                    List USB devices" cr
   ." devalias [name [path]]   Display or define device aliases" cr
   ." nvalias name path        Define persistent device alias" cr
@@ -154,6 +155,7 @@ hex
   2dup s" pwd" (help-eq?) if 2drop ." pwd  Display device tree path of active device" cr true exit then
   2dup s" .properties" (help-eq?) if 2drop ." .properties  Display properties of active device" cr true exit then
   2dup s" show-devs" (help-eq?) if 2drop ." show-devs [<specifier>]  Display device tree" cr true exit then
+  2dup s" vpd" (help-eq?) if 2drop ." vpd  Show serial number, region and calibration of a Chromebook" cr true exit then
   2dup s" lspci" (help-eq?) if 2drop ." lspci  List PCI devices: address, vendor:device, revision, class, path" cr true exit then
   2dup s" lsusb" (help-eq?) if 2drop ." lsusb  List USB devices: port, speed, vendor:device, node, name" cr true exit then
   2dup s" devalias" (help-eq?) if 2drop ." devalias [name [path]]  Display or define device aliases" cr true exit then

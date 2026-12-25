@@ -316,6 +316,24 @@ create (net-path) d# 128 allot
   r> drop true
 ;
 
+\ Chromebooks have their serial number in the vital product data
+: (banner-serial) ( indent -- )
+  " serial_number" " vpd-find" $find 0= if 2drop 3drop exit then
+  execute 0= if drop exit then         ( indent str len )
+  rot >r
+  (stdout-display?) if
+    dup d# 10 + column# + #columns > if
+      ." ," (bn-cr) r@ spaces
+    else
+      ." , "
+    then
+  else
+    ." , "
+  then
+  r> drop
+  ." Serial #" type
+;
+
 0 value (bn-line1?)
 0 value (bn-cpu-shown?)
 
@@ -373,6 +391,8 @@ create (net-path) d# 128 allot
     dup d# 12 + c@ d# 16 lshift
     over d# 13 + c@ d# 8 lshift or
     swap d# 14 + c@ or (.bn-dec)
+  else
+    dup (banner-serial)
   then
 
   \ Line 3: Ethernet address <mac>[, Host ID: <hostid>].

@@ -377,6 +377,147 @@ headerless
 ;
 
 \ =========================================================================
+\ Vital product data of Chromebooks: names and values, in two areas
+\ =========================================================================
+
+h# 600 constant vpd-offset             \ where the list starts in its area
+
+0 value vpd-ptr
+0 value vpd-end
+0 value vpd-xt
+0 value key-adr
+0 value key-len
+
+: find-area ( name len -- area true | false )
+  fl-map 0= if 2drop false exit then
+  #fmap-areas 0 ?do                    ( name len )
+    2dup i fmap-area 8 + swap comp 0= if
+      dup i fmap-area 8 + + c@ 0= if
+        2drop i fmap-area true unloop exit
+      then
+    then
+  loop
+  2drop false
+;
+
+\ Lengths have 7 bits in each byte, and bit 7 when there are more. An area
+\ has less than 16 MB, so what is longer than 4 bytes is wrong.
+: vpd-length ( -- n true | false )
+  0 4 0 do                             ( n )
+    vpd-ptr vpd-end u>= if drop false unloop exit then
+    7 lshift vpd-ptr c@ h# 7f and or
+    vpd-ptr c@ vpd-ptr 1+ to vpd-ptr   ( n byte )
+    h# 80 and 0= if true unloop exit then
+  loop
+  drop false
+;
+
+: vpd-string ( -- addr len true | false )
+  vpd-length 0= if false exit then     ( len )
+  dup vpd-end vpd-ptr - u> if drop false exit then
+  vpd-ptr swap                         ( addr len )
+  2dup + to vpd-ptr true
+;
+
+\ Call a word for each entry: ( value len -- ), with the name in key-adr
+: vpd-entries ( area xt -- )
+  to vpd-xt
+  dup le-l@ swap 4 + le-l@ tuck flash>window  ( size addr )
+  dup 0= if 2drop exit then
+  swap 2dup + to vpd-end drop vpd-offset + to vpd-ptr
+  begin
+    vpd-ptr vpd-end u< if vpd-ptr c@ else 0 then
+    dup 1 = over h# fe = or
+  while                                ( type )
+    vpd-ptr 1+ to vpd-ptr
+    vpd-string 0= if drop exit then to key-len to key-adr
+    vpd-string 0= if drop exit then    ( type value len )
+    rot 1 = if vpd-xt execute else 2drop then
+  repeat
+  drop
+;
+
+: in-key? ( str len -- flag )
+  key-len over - 1+ 0 max 0 ?do
+    2dup key-adr i + swap comp 0= if 2drop true unloop exit then
+  loop
+  2drop false
+;
+
+\ The secret of the machine and its registration codes are nobody's business
+: secret? ( -- flag )
+  " secret" in-key? if true exit then
+  " bind_attribute" in-key?
+;
+
+: text? ( addr len -- flag )
+  bounds ?do
+    i c@ h# 20 h# 7e between 0= if false unloop exit then
+  loop
+  true
+;
+
+: .vpd-entry ( value len -- )
+  2 spaces key-adr key-len 2dup text? if type else 2drop ." ?" then ."  = "
+  secret? if
+    ." (hidden, " base @ >r decimal (.) type r> base ! ."  bytes)" drop cr
+    exit
+  then
+  2dup text? if
+    type
+  else
+    base @ >r hex bounds ?do i c@ 0 <# # # #> type loop r> base !
+  then
+  cr
+;
+
+: .vpd-area ( name len -- )
+  2dup find-area if                    ( name len area )
+    -rot type ." :" cr
+    ['] .vpd-entry vpd-entries
+  else
+    2drop
+  then
+;
+
+: vpd-dump ( -- )
+  " RO_VPD" find-area dup if nip then
+  " RW_VPD" find-area dup if nip then
+  or 0= if ." This machine has no VPD" cr exit then
+  " RO_VPD" .vpd-area " RW_VPD" .vpd-area
+;
+
+0 value vpd-value
+0 value vpd-len
+
+: vpd-match ( value len -- )
+  vpd-value 0= key-len find-len = and if
+    key-adr find-name find-len comp 0=
+  else
+    false
+  then if
+    to vpd-len to vpd-value
+  else
+    2drop
+  then
+;
+
+: vpd-find ( name len -- value len true | false )
+  to find-len to find-name 0 to vpd-value
+  " RO_VPD" find-area if ['] vpd-match vpd-entries then
+  vpd-value dup if vpd-len true then
+;
+
+\ This is the number on the case. Take it if the tables have another one.
+: init-vpd ( -- )
+  " serial_number" vpd-find 0= if exit then
+  find-dev-xt 0= property-xt 0= or if 2drop exit then
+  encode-string                        ( prop len )
+  " /" find-dev-xt execute 0= if 2drop exit then
+  >r " serial-number" r> property-xt execute
+;
+
+\ =========================================================================
 \ Framebuffer child helpers
 \ =========================================================================
 
@@ -607,6 +748,9 @@ headerless
   " fmap" ['] fmap-dump (is-user-word)
   " cbfs" ['] cbfs-dump (is-user-word)
   " cbfs-file" ['] cbfs-find (is-user-word)
+  " vpd" ['] vpd-dump (is-user-word)
+  " vpd-find" ['] vpd-find (is-user-word)
+  init-vpd
   init-framebuffer-child
   init-cbmem-console-child
   init-timestamps-child
