@@ -368,6 +368,7 @@ create sbus-slot-buf d# 16 allot
 0 value ps-fcode-str
 0 value ps-fcode-len
 0 value ps-virt
+0 value sbus-last-key
 
 external
 
@@ -473,6 +474,15 @@ overload
   then
 
   ps-virt sbus-rom-size sbus-map-out
+;
+
+: probe-self ( arg-str arg-len reg-str reg-len fcode-str fcode-len -- )
+  probe-self-sbus
+;
+
+\ A number from 1 to h# ef for transparent bridges between two SBuses
+: unique-key ( -- byte )
+  sbus-last-key h# ef mod 1+ dup to sbus-last-key
 ;
 
 headerless
@@ -954,6 +964,17 @@ headerless
   then
 ;
 
+\ The user can probe a slot again, for example after inserting a card
+: probe-slot ( slot# -- )
+  1 over lshift invert sbus-probed-mask and to sbus-probed-mask
+  sbus-probe-slot
+;
+
+: sbus-install-commands ( -- )
+  ['] probe-slot       " probe-slot" install-user-word
+  ['] sbus-probe-slots " probe-sbus" install-user-word
+;
+
 : sbus-detect-machine ( -- )
   " machine-id" prop-int? if
     to sbus-mach-id
@@ -974,6 +995,7 @@ headerless
   sbus-detect-machine
   sbus-init-controller
   sbus-install-compat-words
+  sbus-install-commands
 
   sbus-probe-slots
   sbus-init-saved-pkg set-active-pkg

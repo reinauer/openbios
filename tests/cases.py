@@ -1028,3 +1028,21 @@ def test_clock(t):
         assert 2100 <= counted < 2200, counted
         assert 1.8 < long - short < 2.6, \
             '2 s took %.2f s' % (long - short)
+
+
+@case('sbus', 'sparc', unless=('pci',))
+def test_sbus(t):
+    """Methods and commands of the SBus binding."""
+    with t.boot() as c:
+        c.command('0 value sb " /iommu/sbus" open-dev to sb')
+        c.command(': key? " unique-key" sb $call-method ;')
+        out = c.command('hex key? key? swap - . key? 1 f0 within .')
+        equal(out.split()[:2], ['1', '-1'], 'keys')
+        # Nothing answers in slot 1
+        c.command('1 probe-slot')
+        c.command('0 0 " 1,0" 2dup " probe-self" sb $call-method')
+        equal(c.command('depth .').split()[0], '0', 'stack depth')
+        # The display is found once more
+        c.command('3 probe-slot')
+        out = c.command('dev /iommu/sbus ls')
+        assert out.count('@3,') == 2, out
