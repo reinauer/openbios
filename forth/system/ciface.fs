@@ -291,7 +291,7 @@ external
 
 : boot ( bootspec -- )
   dup 0= if drop exit then
-  dup cstrlen (find-bootdevice) $load go
+  dup cstrlen $boot
 ;
 
 : enter ( -- )

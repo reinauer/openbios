@@ -30,7 +30,7 @@
  * (it doesn't) or if the function is unimplemented.
  */
 
-#define PROM_MAX_CIF_ARGS	10
+#define PROM_MAX_CIF_ARGS	16	/* interpret: 7 arguments, 7 results */
 #define PROM_MAX_CB_ARGS	10
 #define PROM_MAX_CB_RET		6
 #define PROM_MAX_ARGS		(PROM_MAX_CB_ARGS + PROM_MAX_CB_RET)
@@ -270,17 +270,17 @@ handle_calls(prom_args_t *pb)
 	/* Ignore client-call-iface return */
 	POP();
 
-	/* If the catch result is non-zero, restore stack and exit */
+	/* The first result is the one of catch. If it is non-zero, restore
+	   the stack and exit */
 	val = POP();
+	if (pb->nret > 0)
+		pb->args[pb->nargs] = val;
 	if (val) {
 		printk("%s %s failed with error " FMT_ucellx "\n", get_service(pb), arg2pointer(pb->args[0]), val);
 		dstackcnt = dstacksave;
 		return 0;
 	}
 
-	/* Store catch result */
-	pb->args[pb->nargs] = val;
-	
 #ifdef DEBUG_CIF
 	j = dstackcnt;
 #endif
