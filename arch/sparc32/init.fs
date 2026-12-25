@@ -71,6 +71,13 @@ defer ignore-dfault
   device-end
 ;
 
+: sparc32-set-iommu ( base.lo base.hi size virt -- )
+  " /iommu" find-device
+  encode-int " address" property
+  -rot encode-int rot encode-int encode+
+  rot encode-int encode+ " reg" property
+;
+
 : sparc32-probe-obio ( mach-id -- )
   " /obio" find-device
   encode-int " machine-id" property
@@ -81,17 +88,4 @@ defer ignore-dfault
   " /iommu/sbus" find-device
   encode-int " machine-id" property
   " sbus" eval-fcode-module
-;
-
-: sparc32-set-options ( file-str file-len dev-str dev-len -- )
-  " /options" find-device
-  encode-string " boot-device" property
-  encode-string " boot-file" property
-  device-end
-;
-
-: sparc32-set-uuid ( addr len -- )
-  " /" find-device
-  encode-bytes " uuid" property
-  device-end
 ;

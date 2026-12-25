@@ -179,64 +179,6 @@ iommu_init(struct iommu *t, uint64_t base)
     return regs;
 }
 
-/* ( addr.lo addr.hi size -- virt ) */
-
-static void
-ob_iommu_map_in(void)
-{
-    phys_addr_t phys;
-    ucell size, virt;
-
-    size = POP();
-    phys = POP();
-    phys = (phys << 32) + POP();
-
-    virt = ofmem_map_io(phys, size);
-
-    PUSH(virt);
-}
-
-/* ( virt size ) */
-
-static void
-ob_iommu_map_out(void)
-{
-    ucell size = POP();
-    ucell virt = POP();
-
-    ofmem_release_io(virt, size);
-}
-
-static void
-ob_iommu_dma_alloc(void)
-{
-    call_parent_method("dma-alloc");
-}
-
-static void
-ob_iommu_dma_free(void)
-{
-    call_parent_method("dma-free");
-}
-
-static void
-ob_iommu_dma_map_in(void)
-{
-    call_parent_method("dma-map-in");
-}
-
-static void
-ob_iommu_dma_map_out(void)
-{
-    call_parent_method("dma-map-out");
-}
-
-static void
-ob_iommu_dma_sync(void)
-{
-    call_parent_method("dma-sync");
-}
-
 void
 ob_init_iommu(uint64_t base)
 {
@@ -244,29 +186,9 @@ ob_init_iommu(uint64_t base)
 
     regs = iommu_init(&ciommu, base);
 
-    push_str("/iommu");
-    fword("find-device");
-    PUSH((unsigned long)regs);
-    fword("encode-int");
-    push_str("address");
-    fword("property");
-
-    PUSH(base >> 32);
-    fword("encode-int");
     PUSH(base & 0xffffffff);
-    fword("encode-int");
-    fword("encode+");
+    PUSH(base >> 32);
     PUSH(IOMMU_REGS);
-    fword("encode-int");
-    fword("encode+");
-    push_str("reg");
-    fword("property");
-
-    bind_func("map-in", ob_iommu_map_in);
-    bind_func("map-out", ob_iommu_map_out);
-    bind_func("dma-alloc", ob_iommu_dma_alloc);
-    bind_func("dma-free", ob_iommu_dma_free);
-    bind_func("dma-map-in", ob_iommu_dma_map_in);
-    bind_func("dma-map-out", ob_iommu_dma_map_out);
-    bind_func("dma-sync", ob_iommu_dma_sync);
+    PUSH(pointer2cell(regs));
+    fword("sparc32-set-iommu");
 }

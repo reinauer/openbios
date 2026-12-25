@@ -17,9 +17,6 @@ uint32_t kernel_image;
 uint32_t kernel_size;
 uint32_t initrd_image;
 uint32_t initrd_size;
-uint32_t qemu_cmdline;
-uint32_t cmdline_size;
-char boot_device;
 const void *romvec;
 
 static struct linux_mlist_v0 *totphyslist, *availlist, *prommaplist;

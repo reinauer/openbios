@@ -25,7 +25,6 @@
 #endif
 
 char obp_stdin, obp_stdout;
-const char *obp_stdin_path, *obp_stdout_path;
 
 struct linux_arguments_v0 obp_arg;
 const char *bootpath;

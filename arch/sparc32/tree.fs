@@ -93,6 +93,13 @@ new-device
   : close ;
   : encode-unit encode-unit-sbus ;
   : decode-unit decode-unit-sbus ;
+  : map-in ( addr.lo addr.hi size -- virt ) " (ofmem-map-io)" evaluate ;
+  : map-out ( virt size -- ) " ofmem-release-io" evaluate ;
+  : dma-alloc " dma-alloc" $call-parent ;
+  : dma-free " dma-free" $call-parent ;
+  : dma-map-in " dma-map-in" $call-parent ;
+  : dma-map-out " dma-map-out" $call-parent ;
+  : dma-sync " dma-sync" $call-parent ;
 finish-device
 
 " /iommu" find-device
