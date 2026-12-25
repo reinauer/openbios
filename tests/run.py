@@ -13,6 +13,7 @@
 
 import argparse
 import concurrent.futures
+import functools
 import os
 import shutil
 import subprocess
@@ -41,6 +42,11 @@ class Test:
         return os.path.join(self.dir, name)
 
     def disk(self, kind, data, name='disk.img'):
+        if kind == 'emmc' and not has_device(self.machine, 'emmc'):
+            raise cases.Skip('this QEMU has no eMMC')
+        if kind in ('sd', 'emmc'):      # QEMU wants a power of two
+            size = 1 << max(20, (len(data) - 1).bit_length())
+            data = data + bytes(size - len(data))
         with open(self.path(name), 'wb') as f:
             f.write(data)
         return self.machine.disk_args(kind, self.path(name))
@@ -99,6 +105,16 @@ class Test:
             error += '\nlog: ' + log
         return (self, 'FAIL' if error else 'ok', error,
                 time.monotonic() - start)
+
+
+@functools.lru_cache(maxsize=None)
+def device_list(exe):
+    return subprocess.run([exe, '-device', 'help'], stdout=subprocess.PIPE,
+                          stderr=subprocess.STDOUT, text=True).stdout
+
+
+def has_device(machine, name):
+    return 'name "%s"' % name in device_list(machine.command('')[0])
 
 
 def has_qemu(machine):
