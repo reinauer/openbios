@@ -1355,6 +1355,44 @@ def screendump(monitor, name):
     raise ConsoleError('no picture of the display')
 
 
+@case('two-consoles', 'sound')
+def test_two_consoles(t):
+    """The screen and the serial port show the same, and both can be used."""
+    path = os.path.join(t.dir, 'mon')
+    with t.boot(['-monitor', 'unix:%s,server=on,wait=off' % path]) as c, \
+            socket.socket(socket.AF_UNIX) as monitor:
+        monitor.connect(path)
+        # A comma does not always start another device
+        for name, first in (('screen,ttya', 'screen'),
+                            ('ttya:9600,8,n,1', 'ttya:9600,8,n,1'),
+                            ('/pci/pci8086,9d10@1c', '/pci/pci8086,9d10@1c'),
+                            ('/pci8086,1/x,ttya', '/pci8086,1/x')):
+            equal(c.command('" %s" (split-consoles) type 2drop' % name)
+                  .replace(' ok', '').split()[-1], first, name)
+        c.command('" keyboard,ttya" input')
+        c.command('" screen,ttya" output')
+        c.command('d# 100 ms')
+        before = screendump(monitor, os.path.join(t.dir, 'before'))
+        assert '1234' in c.command('d# 1230 4 + .d'), c.text()
+        after = screendump(monitor, os.path.join(t.dir, 'after'))
+        assert before != after, 'nothing new on the screen'
+        # The first is the console for others
+        assert '-1' in c.command('(stdout-display?) .'), c.text()
+        # Type on the keyboard, and see it on the serial port
+        start = len(c.log)
+        for key in ('7', '7', 'spc', 'dot', 'ret'):
+            monitor.sendall(b'sendkey %s\n' % key.encode())
+            time.sleep(.2)
+        end = time.time() + 10
+        while '77 . 77' not in c.text(start) and time.time() < end:
+            c._fill(.2)
+        assert '77 . 77' in c.text(start), c.text(start)
+        c.command('" ttya" input " ttya" output')
+        equal(c.command('more-stdin @ more-stdout @ or .').split()[0], '0',
+              'closed')
+        equal(c.command('depth .').split()[0], '0', 'stack depth')
+
+
 @case('display')
 def test_display(t):
     """What is written to the display can be seen there."""
