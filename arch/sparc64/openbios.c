@@ -418,12 +418,12 @@ static void cpu_generic_init(const struct cpudef *cpu, uint32_t clock_frequency)
     push_str("icache-associativity");
     fword("property");
 
-    PUSH(cpu->ecache_line_size);
+    PUSH(cpu->icache_line_size);
     fword("encode-int");
     push_str("icache-line-size");
     fword("property");
 
-    PUSH(cpu->ecache_size);
+    PUSH(cpu->icache_size);
     fword("encode-int");
     push_str("icache-size");
     fword("property");
