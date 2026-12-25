@@ -1491,6 +1491,8 @@ d# 512 buffer: blk0-buf
 
 : probe-net-dev ( phandle -- )
   pkg-path-xt 0= if drop exit then
+  \ Without a driver, the card cannot be used
+  " read" 2 pick find-method if drop else drop exit then
   pkg-path-xt execute
   dup 0<= if 2drop exit then
   " Network Boot" " Netboot" ICON-NET BADGE-NONE FLAG-NET add-entry
