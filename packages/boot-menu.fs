@@ -146,6 +146,7 @@ d# 30 constant COL-LOCK-ERR    \ #e86060 error caption on wrong password
 d# 31 constant COL-PILL-OK     \ #74c476 subtle unlock confirmation ring
 
 d# 240 constant COL-PTR         \ three colors of the mouse pointer
+d# 243 constant COL-BATT-OK     \ #2e9e3c level of a full battery
 
 \ Icon IDs matching packages/boot-icons.bin (64x64 hardware media + overlays)
 0  constant ICON-HDD
@@ -181,6 +182,9 @@ create ui-theme-rgb
   d# 112 c, d# 112 c, d# 116 c,  \ 29 COL-LOCK-SUB
   d# 232 c, d# 96  c, d# 96  c,  \ 30 COL-LOCK-ERR
   d# 116 c, d# 196 c, d# 118 c,  \ 31 COL-PILL-OK
+
+create batt-ok-rgb
+  d# 46 c, d# 158 c, d# 60 c,
 
 \ Runtime graphics state (allocated on enter, freed on leave)
 0 value saved-pal       \ 768 bytes (256 * 3)
@@ -288,6 +292,9 @@ false value obic-ok?
   \ Install UI theme colors [16..31]
   ui-theme-rgb cur-pal d# 16 d# 3 * + d# 16 d# 3 * move
   ui-theme-rgb d# 16 d# 16 " set-colors" disp-ih $call-method
+
+  batt-ok-rgb cur-pal COL-BATT-OK d# 3 * + d# 3 move
+  batt-ok-rgb COL-BATT-OK 1 " set-colors" disp-ih $call-method
 
   \ Install OBIC icon palette [obic-base .. obic-base + obic-ncol - 1]
   obic-ok? if
@@ -1010,8 +1017,7 @@ d# 256 buffer: probe-buf
 
 : probe-cat-num ( n -- )
   dup d# 10 >= if
-    dup d# 10 / h# 30 + probe-buf probe-len + c!
-    probe-len 1+ to probe-len
+    dup d# 10 / recurse
     d# 10 mod
   then
   h# 30 + probe-buf probe-len + c!
@@ -1655,7 +1661,10 @@ d# 128 buffer: status-buf
   then
 ;
 
+-1 value batt-shown                    \ flags and percentage on the screen
+
 : draw-picker-screen ( -- )
+  -1 to batt-shown
   compute-layout
   COL-BG 0 0 screen-width screen-height ui-rect
   vis-cnt 0 ?do
@@ -1709,7 +1718,37 @@ create ptr-rgb
   h# 00 c, h# 00 c, h# 00 c,
   h# ee c, h# ee c, h# cc c,
 
-0 value ptr-ih
+\ The pointing devices that are open. The touch screen reports positions,
+\ the others movements.
+3 constant #PTRS
+2 constant PTR-TOUCH
+#PTRS cells buffer: ptr-ihs
+#PTRS cells buffer: ptr-buttons
+false value ptr-on?
+
+: ptr-ih ( slot -- addr ) cells ptr-ihs + ;
+
+: ptr-alias ( slot -- str len )
+  case
+    0 of " mouse" endof
+    1 of " touchpad" endof
+    >r " touchscreen" r>
+  endcase
+;
+
+: ptr-method ( slot -- str len )
+  PTR-TOUCH = if " get-touch" else " get-event" then
+;
+
+: ptr-open-slot ( slot -- )
+  dup ptr-alias safe-open-dev dup 0= if 2drop exit then
+  over ptr-method 2 pick ihandle>phandle find-method 0= if
+    safe-close-dev drop exit
+  then
+  drop swap ptr-ih !
+  true to ptr-on?
+;
+
 0 value ptr-save                       \ screen contents behind the pointer
 0 value ptr-pix
 0 value ptr-scale
@@ -1717,7 +1756,6 @@ create ptr-rgb
 0 value ptr-y
 0 value ptr-w                          \ visible part
 0 value ptr-h
-0 value ptr-buttons
 false value ptr-placed?
 false value ptr-shown?
 
@@ -1732,11 +1770,11 @@ false value ptr-shown?
 ;
 
 : ptr-open ( -- )
-  " mouse" safe-open-dev dup 0= if drop exit then
-  " get-event" 2 pick ihandle>phandle find-method 0= if
-    safe-close-dev exit
-  then
-  drop to ptr-ih
+  false to ptr-on?
+  ptr-ihs #PTRS cells erase
+  ptr-buttons #PTRS cells erase
+  #PTRS 0 do i ptr-open-slot loop
+  ptr-on? 0= if exit then
   PTR-BUF-SZ alloc-mem to ptr-save
   PTR-BUF-SZ alloc-mem to ptr-pix
   screen-width d# 640 < if 1 else screen-width d# 1920 < if 2 else 3 then then
@@ -1746,7 +1784,6 @@ false value ptr-shown?
     screen-height 3 * 4 / to ptr-y
     true to ptr-placed?
   then
-  0 to ptr-buttons
   false to ptr-shown?
   ptr-rgb cur-pal COL-PTR 3 * + 9 move
   ptr-rgb COL-PTR 3 " set-colors" disp-ih $call-method
@@ -1754,8 +1791,11 @@ false value ptr-shown?
 ;
 
 : ptr-close ( -- )
-  ptr-ih 0= if exit then
-  ptr-ih safe-close-dev 0 to ptr-ih
+  ptr-on? 0= if exit then
+  #PTRS 0 do
+    i ptr-ih @ ?dup if safe-close-dev then
+  loop
+  false to ptr-on?
   ptr-save PTR-BUF-SZ free-mem 0 to ptr-save
   ptr-pix  PTR-BUF-SZ free-mem 0 to ptr-pix
 ;
@@ -1830,20 +1870,117 @@ false value ptr-shown?
   ptr-show
 ;
 
-\ Handle the reports that are there, up to a click
-: ptr-poll ( -- kcode | 0 )
-  ptr-x to pm-x ptr-y to pm-y
-  4                                    ( ms )
-  begin " get-event" ptr-ih $call-method while
-                                       ( dx dy buttons )
-    ptr-buttons invert over and 1 and  ( dx dy buttons click? )
-    swap to ptr-buttons >r
-    pm-y + 0 max screen-height 1- min to pm-y
-    pm-x + 0 max screen-width 1- min to pm-x
+0 value ptr-slot
+
+: ptr-position ( x y | dx dy -- )
+  ptr-slot PTR-TOUCH = if
+    screen-height 1- * d# 16 rshift swap
+    screen-width  1- * d# 16 rshift
+  else
+    pm-y + swap pm-x +
+  then                                 ( y x )
+  0 max screen-width 1- min to pm-x
+  0 max screen-height 1- min to pm-y
+;
+
+\ Handle the reports that a device has, up to a click
+: ptr-poll-slot ( slot -- kcode | 0 )
+  to ptr-slot
+  2                                    ( ms )
+  begin ptr-slot ptr-method ptr-slot ptr-ih @ $call-method while
+    ptr-slot cells ptr-buttons + >r    ( x y buttons )
+    r@ @ invert over and 1 and         ( x y buttons click? )
+    swap r> ! >r
+    ptr-position
     r> if ptr-move ptr-click exit then
     1                                  \ 0 would wait for an event
   repeat
+  0
+;
+
+: ptr-poll ( -- kcode | 0 )
+  ptr-x to pm-x ptr-y to pm-y
+  #PTRS 0 do
+    i ptr-ih @ if
+      i ptr-poll-slot ?dup if unloop exit then
+    then
+  loop
   ptr-move 0
+;
+
+\ ---------------------------------------------------------------------------
+\ Battery
+\ ---------------------------------------------------------------------------
+
+: batt-charge ( -- percent flags true | false )
+  " battery" safe-open-dev dup 0= if exit then
+  >r
+  " get-charge" r@ ihandle>phandle find-method if
+    drop " get-charge" r@ $call-method
+  else
+    false
+  then
+  r> safe-close-dev
+;
+
+\ The symbol has 30 x 14 pixels, or twice as many on large screens
+d# 27 constant BATT-W                  \ without the contact
+d# 14 constant BATT-H
+d# 90 constant BATT-FULL               \ percent
+d# 15 constant BATT-LOW
+
+\ A lightning bolt, 7 pixels wide
+create batt-bolt
+  h# 06 c, h# 0c c, h# 18 c, h# 3e c, h# 0c c, h# 18 c, h# 30 c, h# 20 c,
+
+0 value batt-scale
+0 value batt-x
+0 value batt-y
+
+\ A rectangle in pixels of the symbol
+: batt-rect ( col x y w h -- )
+  batt-scale * >r batt-scale * >r
+  batt-scale * batt-y + >r batt-scale * batt-x +
+  r> r> r> ui-rect
+;
+
+: draw-bolt ( col x y -- )
+  8 0 do
+    7 0 do                             ( col x y )
+      batt-bolt j + c@ h# 40 i rshift and if
+        3dup j + swap i + swap 1 1 batt-rect
+      then
+    loop
+  loop
+  3drop
+;
+
+: batt-color ( percent flags -- col )
+  h# 10 and 0<> over BATT-LOW <= or if drop COL-PILL-ERR exit then
+  BATT-FULL >= if COL-BATT-OK else COL-SUBTEXT then
+;
+
+: draw-battery ( -- )
+  batt-charge 0= if exit then
+  2dup bwjoin batt-shown = if 2drop exit then
+  2dup bwjoin to batt-shown
+  ptr-hide
+  screen-width d# 1200 < if 1 else 2 then to batt-scale
+  screen-width d# 40 batt-scale * - to batt-x
+  d# 10 batt-scale * to batt-y
+  COL-BG 0 0 BATT-W 3 + BATT-H batt-rect
+  COL-SUBTEXT COL-BG batt-x batt-y BATT-W batt-scale * BATT-H batt-scale *
+  3 batt-scale * batt-scale ui-bordered-rrect
+  COL-SUBTEXT BATT-W 1+ 4 2 6 batt-rect
+  \ Something of the level is always visible
+  2dup batt-color 2 2                  ( percent flags col x y )
+  4 pick BATT-W 4 - * d# 99 + d# 100 / 1 max BATT-H 4 - batt-rect
+  nip 8 and if
+    \ The outline is visible on every color of the level, and without it
+    COL-TEXT  9 3 draw-bolt  COL-TEXT d# 11 3 draw-bolt
+    COL-TEXT d# 10 2 draw-bolt  COL-TEXT d# 10 4 draw-bolt
+    COL-BORDER d# 10 3 draw-bolt
+  then
 ;
 
 d# 1000 constant USB-POLL-MS
@@ -1852,6 +1989,7 @@ d# 1000 constant USB-POLL-MS
 \ Look for new USB devices from time to time
 : usb-changed? ( -- flag )
   usb-poll-at get-msecs - 0> if false exit then
+  draw-battery
   probe-usb-xt ?dup if execute else false then
   get-msecs USB-POLL-MS + to usb-poll-at
 ;
@@ -1859,11 +1997,12 @@ d# 1000 constant USB-POLL-MS
 \ Wait for a key, a click or a new device. The pointer is hidden outside of this word, so
 \ nothing else has to care about it.
 : read-ui-event ( -- kcode )
+  draw-battery
   get-msecs USB-POLL-MS + to usb-poll-at
   begin
-    ptr-ih if ptr-show then
+    ptr-on? if ptr-show then
     has-key? if ptr-hide read-ui-key exit then
-    ptr-ih if ptr-poll ?dup if ptr-hide exit then else 4 ms then
+    ptr-on? if ptr-poll ?dup if ptr-hide exit then else 4 ms then
     usb-changed? if ptr-hide KEY-RESCAN exit then
   again
 ;

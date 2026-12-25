@@ -564,6 +564,53 @@ def test_menu_uefi(t, kind):
             assert unwanted not in out and 'NO NAME' not in out, out
 
 
+def pointers(machine):
+    return ['mouse', 'touchpad', 'touchscreen']
+
+
+@case('menu-pointer', 'efi', params=pointers)
+def test_menu_pointer(t, kind):
+    """Two clicks on "OpenBIOS" in the boot menu go to the prompt. The
+    pointing device and the battery are not real: the device plays back a
+    list of events."""
+    if 'virt' in t.machine.name:
+        raise Skip('no screen')
+    esp = image.fat16({'EFI/BOOT/BOOTX64.EFI': b'x'}, label='FIRST')
+    # The screen has 800 x 600 pixels. There are two tiles, at half of its
+    # height, and the second one is 62 pixels to the right of the middle. The
+    # pointer starts in the middle of the lower half.
+    if kind == 'touchscreen':
+        method, first, others = 'get-touch', '93d7 7fff', '93d7 7fff'
+    else:
+        method, first, others = 'get-event', '3e -96', '0 0'
+    with t.boot(t.disk(first_disk(t.machine)[0],
+                       image.gpt([(image.ESP, esp)]))) as c:
+        for line in ('hex 0 value step 0 value charges',
+                     ': position step 1 = if %s else %s then ;' %
+                     (first, others),
+                     # The button is down in the third and fifth event
+                     ': event ( ms -- x y buttons true | false ) ms '
+                     'step 1+ to step step 7 < if position step 3 = '
+                     'step 5 = or 1 and true else false then ;',
+                     '" /" find-device',
+                     'new-device " pointer" device-name',
+                     ': open true ; : close ; : %s event ;' % method,
+                     'finish-device',
+                     'new-device " battery" device-name',
+                     ': open true ; : close ;',
+                     ': get-charge charges 1+ to charges d# 57 4 true ;',
+                     'finish-device device-end',
+                     '" /aliases" find-device',
+                     '" /pointer" encode-string " %s" property' % kind,
+                     '" /battery" encode-string " battery" property',
+                     'device-end'):
+            out = c.command(line)
+            assert not BAD.search(out), out
+        c.command('" screen" output boot-menu " ttya" output')
+        equal(number(c, 'step'), 5, 'events until the second click')
+        assert number(c, 'charges') > 0, 'the battery was not asked'
+
+
 @case('interrupt-map', 'mac', 'newworld')
 def test_interrupt_map(t):
     """Entries for other functions than 0 match under the mask."""
