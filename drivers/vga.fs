@@ -158,7 +158,12 @@ defer vbe-iow!
   then
 ;
 
+\ Only the card of QEMU has these registers. On other cards the BAR may be
+\ anything, for example the framebuffer.
+false value qemu-vga?
+
 : map-mmio ( -- )
+  qemu-vga? 0= if exit then
   cfg-bar2 pci-bar>pci-addr if   \ ( pci-addr.lo pci-addr.mid pci-addr.hi size )
     " pci-map-in" $call-parent
     to mmio-addr
@@ -312,7 +317,29 @@ headerless
   decode-int nip nip true
 ;
 
+: vga-id? ( -- flag )
+  " vendor-id" vga-prop-int? if h# 1234 = else false then
+  " device-id" vga-prop-int? if h# 1111 = else false then and
+;
+
+\ Is the BAR prefetchable? A framebuffer is, registers are not.
+: bar-prefetch? ( bar -- flag )
+  my-space + " config-l@" $call-parent 9 and 8 =
+;
+
+\ Which other cards can work: those that firmware or the emulator has set
+\ up with a framebuffer in the first BAR. When coreboot has passed on its
+\ framebuffer, that is used, and the card is not touched.
+: usable? ( -- flag )
+  qemu-vga? if true exit then
+  " /firmware/coreboot/framebuffer" find-package if drop false exit then
+  cfg-bar0 bar-prefetch?
+;
+
 : qemu-vga-driver-init
+  vga-id? to qemu-vga?
+  usable? 0= if exit then
+
   \ Enable PCI Bus Master (required by MacOS/PowerPC display drivers)
   my-space 4 + " config-w@" $call-parent
   4 or
@@ -323,8 +350,7 @@ headerless
   2drop                                ( lo mid )
   0<> swap 0= or if exit then
 
-  " vendor-id" vga-prop-int? if h# 1234 = else false then
-  " device-id" vga-prop-int? if h# 1111 = else false then and if
+  qemu-vga? if
     " QEMU,VGA" device-name
     " display" device-type
     " QEMU VGA" model
