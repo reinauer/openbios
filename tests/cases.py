@@ -1022,7 +1022,7 @@ def ulaw(sample):
     return ~(sign | exponent << 4 | n >> exponent + 3 & 15) & 0xff
 
 
-@case('sound', 'sound', params=lambda m: ['stereo', 'ulaw', 'stop'])
+@case('sound', 'sound', params=lambda m: ['stereo', 'ulaw', 'stop', 'mute'])
 def test_sound(t, kind):
     """Play a file, and compare it with what comes out of the sound card."""
     if kind == 'ulaw':
@@ -1040,13 +1040,18 @@ def test_sound(t, kind):
     with t.boot(disk + [
             '-audiodev', 'wav,id=a,path=%s,out.frequency=48000' % out,
             '-device', 'intel-hda', '-device', 'hda-output,audiodev=a']) as c:
-        assert 'no song' in c.command('ofw-song'), c.text()
+        for line in ('ofw-song', 'mitch', 'thank you, Mitch!', 'THANKS MITCH'):
+            assert 'no song' in c.command(line), c.text()
+        for line in ('thank you', 'thanks', 'thanks mit'):
+            assert 'welcome' in c.command(line), c.text()
         c.command('setenv sound-volume 100')
         before = c.command('depth .')
         answer = c.command('play disk:1,\\song.au', 20)
         assert not BAD.search(answer) and 'no' not in answer, answer
         if kind == 'stop':
             c.command('d# 1000 ms stop-sound')
+        if kind == 'mute':
+            c.command('d# 1000 ms sound-mute d# 1000 ms sound-mute')
         # The prompt can be used in the meantime
         for i in range(100):
             time.sleep(.1)
@@ -1093,6 +1098,18 @@ def test_sound(t, kind):
             at += 1
         assert at + 2048 > len(want), 'only %d frames' % at
         assert drops < 8, '%d drops' % drops
+    elif kind == 'mute':
+        # It is silent at once and not when the buffer is empty, and the file
+        # goes on in the meantime. The right side tells where we are in it.
+        # QEMU plays up to a third too fast when it has been late.
+        got = list(zip(sound[::2], sound[1::2]))[first // 2:last // 2 + 1]
+        at = next(i for i in range(len(got)) if not any(map(any, got[i:i + 9600])))
+        end = next(i for i in range(at, len(got)) if any(got[i]))
+        assert 36000 < at < 86000, 'silent after %d frames' % at
+        assert 36000 < end - at < 90000, 'silent for %d frames' % (end - at)
+        assert abs(len(got) - 240000) < 20000, '%d frames' % len(got)
+        moved = (got[end + 99][1] + 15000 - (end + 99)) % 30000
+        assert moved in [2048 * drops for drops in range(8)], moved
     else:
         seconds = (last - first) / 96000
         assert .5 < seconds < 6, 'stopped after %.1f s' % seconds

@@ -22,7 +22,11 @@ s" 50"       s" sound-volume"         int-config    \ percent
 0 value snd-rate                       \ in units of 4 Hz
 0 value snd-phase                      \ time since the last frame
 0 value snd-gain
+-1 value snd-volume                    \ set with the keys, -1 if not
+false value snd-mute?
 0 value snd-silence                    \ to write behind the end
+0 value snd-start                      \ first sample in memory
+0 value snd-out                        \ bytes the device took since then
 
 \ Two frames of the file, we are between them
 0 value left-0
@@ -33,6 +37,12 @@ s" 50"       s" sound-volume"         int-config    \ percent
 1000 constant /snd-buf
 create snd-buf /snd-buf allot
 0 value snd-left                       \ in snd-buf, not written yet
+
+: (snd-gain!) ( -- )
+  snd-mute? if 0 else
+    snd-volume dup 0< if drop sound-volume then 0 max d# 100 min
+  then to snd-gain
+;
 
 : (ulaw>) ( byte -- n )
   invert ff and
@@ -116,12 +126,35 @@ defer (snd-poll)
     snd-buf /snd-buf + snd-left - snd-left
     " write" snd-dev $call-method
     dup 0< if drop stop-sound leave then
+    dup snd-out + to snd-out
     snd-left swap - to snd-left
     snd-left if leave then
   loop
 ;
 
 :noname ( -- ) snd-dev if (snd-fill) then ; to (snd-poll)
+
+\ The device has the next seconds with the old volume. Take back what it has
+\ not played yet, and go to that place in the file.
+: (snd-again) ( -- )
+  snd-dev 0= if exit then
+  4000 " rewind" snd-dev $call-method
+  snd-out swap - 0 max to snd-out
+  snd-out 2 rshift snd-rate d# 12000 */ snd-width snd-channels * *
+  snd-start + snd-end min to snd-pos
+  0 to snd-phase 0 to snd-left 10 to snd-silence
+  (snd-next) (snd-next)
+  (snd-fill)
+;
+
+\ The keys change the volume until the next start, also while a file plays
+: sound-louder ( n -- )
+  false to snd-mute?
+  snd-volume dup 0< if drop sound-volume then
+  + 0 max d# 100 min to snd-volume (snd-gain!) (snd-again)
+;
+
+: sound-mute ( -- ) snd-mute? 0= to snd-mute? (snd-gain!) (snd-again) ;
 
 : (au-l@) ( addr -- u32 )
   dup c@ d# 24 lshift over 1+ c@ d# 16 lshift or
@@ -146,7 +179,8 @@ defer (snd-poll)
   8 + (au-l@) snd-end snd-pos - 2dup u> if swap then drop
   snd-pos + to snd-end
   snd-pos snd-end u>= if ." There is no sound in this file" cr exit then
-  sound-volume 0 max d# 100 min to snd-gain
+  (snd-gain!)
+  snd-pos to snd-start 0 to snd-out
   0 to left-1 0 to right-1 0 to snd-phase 0 to snd-left
   10 to snd-silence
   (snd-next) (snd-next)
@@ -176,5 +210,23 @@ defer (snd-poll)
   else 2drop then
   ." There is no song in this ROM" cr
 ;
+
+: mitch ( -- ) ofw-song ;
+
+: (mitch?) ( str len -- flag )
+  5 - 1+ 0 max bounds ?do
+    true 5 0 do
+      j i + c@ 20 or " mitch" drop i + c@ = and
+    loop
+    if true unloop exit then
+  loop
+  false
+;
+
+\ "thank you mitch", and other ways to say it
+: thank ( "text<cr>" -- )
+  linefeed parse (mitch?) if ofw-song else ." You are welcome." cr then
+;
+: thanks ( "text<cr>" -- ) thank ;
 
 [THEN]
