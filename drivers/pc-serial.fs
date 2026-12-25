@@ -2,7 +2,7 @@
 \
 \ Shared parameterized FCode driver for NS16550-compatible UARTs across
 \ x86, amd64, sparc64 (EBus su), and ppc (PReP). Parameterized via device
-\ properties (reg, reg-shift, io-base, address, mmio?, clock-frequency,
+\ properties (reg, reg-shift, reg-io-width, io-base, address, mmio?, clock-frequency,
 \ interrupts) for both PIO (ioc@/ioc!) and MMIO (rb@/rb!).
 \
 \ Copyright (C) 2026 Stefan Reinauer
@@ -76,6 +76,7 @@ headerless
 def-ser-iobase instance value uart-base
 false instance value uart-mmio?
 0 instance value uart-shift
+false instance value uart-32bit?       \ registers need 32-bit accesses
 def-ser-clock instance value uart-clk
 def-ser-baud instance value uart-baud
 false instance value uart-abort?
@@ -84,6 +85,7 @@ false instance value uart-abort?
 0 value abort-uart-base
 false value abort-uart-mmio?
 0 value abort-uart-shift
+false value abort-uart-32bit?
 
 \ -------------------------------------------------------------------------
 \ Property inspection helpers
@@ -158,13 +160,21 @@ false value pb-any?
 
 : uart-reg@ ( reg# -- val )
   uart-reg-addr
-  uart-mmio? if rb@ else do-ioc@ then
+  uart-mmio? if
+    uart-32bit? if rl@ else rb@ then
+  else
+    do-ioc@
+  then
   h# ff and
 ;
 
 : uart-reg! ( val reg# -- )
   uart-reg-addr
-  uart-mmio? if rb! else do-ioc! then
+  uart-mmio? if
+    uart-32bit? if swap h# ff and swap rl! else rb! then
+  else
+    do-ioc!
+  then
 ;
 
 : uart-charav? ( -- flag )
@@ -221,6 +231,7 @@ false value pb-any?
 
 : uart-configure ( -- )
   " reg-shift" prop-int? if to uart-shift else 0 to uart-shift then
+  " reg-io-width" prop-int? if 4 = else false then to uart-32bit?
   " clock-frequency" prop-int? if
     dup 0> if to uart-clk else drop def-ser-clock to uart-clk then
   else
@@ -270,15 +281,20 @@ false value pb-any?
   then
 ;
 
+: abort-uart-reg@ ( reg# -- val )
+  abort-uart-shift lshift abort-uart-base +
+  abort-uart-mmio? if
+    abort-uart-32bit? if rl@ else rb@ then
+  else
+    do-ioc@
+  then
+;
+
 \ Break-interrupt polling hook for install-abort
 : serial-abort-poll ( -- )
   abort-uart-base 0= if exit then
-  ser-lsr abort-uart-shift lshift abort-uart-base +
-  abort-uart-mmio? if rb@ else do-ioc@ then
-  lsr-bi and if
-    ser-rbr abort-uart-shift lshift abort-uart-base +
-    abort-uart-mmio? if rb@ else do-ioc@ then
-    drop
+  ser-lsr abort-uart-reg@ lsr-bi and if
+    ser-rbr abort-uart-reg@ drop
     user-abort
   then
 ;
@@ -326,6 +342,7 @@ external
   uart-base to abort-uart-base
   uart-mmio? to abort-uart-mmio?
   uart-shift to abort-uart-shift
+  uart-32bit? to abort-uart-32bit?
   true to uart-abort?
   ['] serial-abort-poll d# 100 alarm
 ;

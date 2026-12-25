@@ -539,6 +539,9 @@ void coreboot_dt_init(const struct sys_info *info)
 					 (ucell)cb->serial_base);
 		if (shift)
 			set_int_property(get_cur_dev(), "reg-shift", shift);
+		/* Such registers may not accept accesses of single bytes */
+		if (cb->serial_regwidth == 4)
+			set_int_property(get_cur_dev(), "reg-io-width", 4);
 		if (cb->serial_baud)
 			set_int_property(get_cur_dev(), "baud",
 					 cb->serial_baud);
