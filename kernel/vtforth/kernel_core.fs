@@ -52,7 +52,11 @@ DEFER M-ALLOT (: n:int -- )
 DEFER M-C,    (: c:int -- )
 DEFER M-VADDR (: a:addr -- a':addr )
 
-: B-ALIGN (: -- ) BEGIN B-HERE B-VADDR 7 AND 0<> WHILE 0 B-C, REPEAT ;
+\ The code of a word starts at a multiple of 8, unless B-PACKED is set for a
+\ jump in the middle of machine code.
+VARIABLE B-PACKED
+: B-ALIGN (: -- )
+  BEGIN B-HERE B-VADDR B-PACKED @ IF 3 ELSE 7 THEN AND 0<> WHILE 0 B-C, REPEAT ;
 \ Target data/meta align to 8 regardless of the host cell size, so a 32-bit
 \ host (e.g. the i386 build) emits the same image as a 64-bit host.
 : D-ALIGN (: -- ) BEGIN D-HERE D-VADDR 7 AND 0<> WHILE 0 D-C, REPEAT ;
@@ -206,7 +210,9 @@ VARIABLE LAST-HDR                 \ newest header in any word list
 : EMIT-IR-CALL (: hdr:addr -- )
   DUP CUR-HDR @ = IF 0 SWAP OP-RECURSE EMIT-IR ELSE 0 SWAP OP-CALL EMIT-IR THEN ;
 
+\ The word being compiled has no XT yet
 : COMPILE, (: fn:xt -- )
+  DUP 0= IF DROP FE-DO-RECURSE EXIT THEN
   DUP XT>HDR ?DUP IF NIP EMIT-IR-CALL EXIT THEN
   0 SWAP OP-LIT EMIT-IR
   S" EXECUTE" SYS-FIND-HDR EMIT-IR-CALL ;

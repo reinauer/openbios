@@ -18,6 +18,17 @@
   FORTH-WORDLIST CONTEXT !
   1 #ORDER ! ;
 
+\ The length of a jump through a cell
+VARIABLE OB-JUMP-LEN
+: OB-JUMP-LEN? (: slot:addr -- len:int )
+  JIT-DP @ SWAP HOOK-EMIT-DEFER DROP
+  JIT-DP @ OVER - SWAP JIT-DP ! ;
+
+\ Leave room for OB-REDIRECT to put a jump over the code of a word
+: OB-PAD-CODE (: len:int -- len':int )
+  OB-JUMP-LEN @ 0= IF HERE OB-JUMP-LEN? OB-JUMP-LEN ! THEN
+  BEGIN DUP OB-JUMP-LEN @ < WHILE 0 B-C, 1+ REPEAT ;
+
 \ Compile CUR-IR into native machine code for CUR-HDR and reveal it.
 : OB-FINISH-WORD (: -- fn:xt )
   M-ALIGN M-HERE M-VADDR >R
@@ -26,7 +37,7 @@
   CUR-IRLEN @ CUR-HDR @ HDR-IRLEN + !
   0 HOOK-JIT-PROTECT
   B-HERE >R
-  CUR-IR CUR-IRLEN @ CUR-HDR @ HOOK-COMPILE-IR
+  CUR-IR CUR-IRLEN @ CUR-HDR @ HOOK-COMPILE-IR OB-PAD-CODE
   R> KC-JIT-FLUSH-FROM
   1 HOOK-JIT-PROTECT
   CUR-HDR @ HDR-CLEN + !
@@ -74,6 +85,48 @@
   R> KC-JIT-FLUSH-FROM 1 HOOK-JIT-PROTECT
   R@ HDR-XT + !
   R> ;
+
+\ Code for the word of a header becomes a jump through a new cell. False: the
+\ code is too short for that.
+: OB-REDIRECT (: fn:xt hdr:addr -- done?:bool )
+  >R
+  ALIGN HERE SWAP ,
+  0 HOOK-JIT-PROTECT
+  DUP OB-JUMP-LEN?
+  R@ HDR-CLEN + @ > IF
+    DROP 1 HOOK-JIT-PROTECT R> DROP FALSE EXIT
+  THEN
+  JIT-DP @ SWAP
+  R> HDR-XT + @ B-V>H DUP JIT-DP ! >R
+  HOOK-EMIT-DEFER DROP
+  R> KC-JIT-FLUSH-FROM
+  JIT-DP !
+  1 HOOK-JIT-PROTECT TRUE ;
+
+\ Machine code at HERE that continues with the word in a cell
+: OB-CODE-JUMP, (: slot:addr -- )
+  JIT-DP @ >R HERE JIT-DP !
+  TRUE B-PACKED ! HOOK-EMIT-DEFER DROP FALSE B-PACKED !
+  JIT-DP @ DP ! ALIGN R> JIT-DP ! ;
+
+\ Drop a word and all words after it
+: OB-FORGET (: hdr:addr -- )
+  DP !
+  CURRENT @ HERE U< 0= IF LATEST-VAR CURRENT ! THEN
+  0 #ORDER @ 0 ?DO                      \ drop new word lists from the order
+    I CELLS CONTEXT + @ DUP HERE U< IF
+      OVER CELLS CONTEXT + ! 1+
+    ELSE DROP THEN
+  LOOP
+  DUP 0= IF LATEST-VAR CONTEXT ! 1+ THEN #ORDER !
+  BEGIN VOC-LINK @ DUP 0<> SWAP HERE U< 0= AND WHILE
+    VOC-LINK @ CELL+ @ VOC-LINK !
+  REPEAT
+  LATEST-VAR HERE MK-PRUNE
+  VOC-LINK @ BEGIN ?DUP WHILE DUP HERE MK-PRUNE CELL+ @ REPEAT
+  LATEST-VAR @ LAST-HDR !
+  NAME-INDEX INDEX-RESET
+  XT-CACHE-RESET ;
 
 \ Bind a named C function ( void (*fn)(void) ) as a native Forth word.
 : IS-CFUNC (: cfn:addr na:addr nu:int -- )

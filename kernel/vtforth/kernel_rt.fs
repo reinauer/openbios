@@ -22,6 +22,8 @@
 64  CONSTANT FLG-CONST
 128 CONSTANT FLG-CREATE
 256 CONSTANT FLG-DOES
+\ 512 and 1024 are used by OpenBIOS
+2048 CONSTANT FLG-ALIAS             \ a second name for the XT of another word
 
 0 CELLS CONSTANT IR-OP
 1 CELLS CONSTANT IR-ARG1
@@ -324,7 +326,9 @@ VARIABLE >NUM-DIG
 : HDR-OF-XT (: fn:xt head:any -- hdr:addr | 0 )
   SWAP >R
   BEGIN ?DUP WHILE
-    DUP HDR-XT + @ R@ = IF R> DROP EXIT THEN
+    DUP HDR-XT + @ R@ = IF
+      DUP HDR-FLAGS + @ FLG-ALIAS AND 0= IF R> DROP EXIT THEN
+    THEN
     HDR-LINK + @
   REPEAT R> DROP 0 ;
 
