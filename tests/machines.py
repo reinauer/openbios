@@ -35,6 +35,12 @@ class Machine:
         if model == 'sungem':           # on the board
             return ['-nic', user + ',model=sungem']
         bus = ',bus=' + self.pci_bus if self.pci_bus else ''
+        if model.startswith('usb-net'):
+            hub = model == 'usb-net-hub'
+            return (['-netdev', user, '-device', 'qemu-xhci,id=x' + bus] +
+                    (['-device', 'usb-hub,bus=x.0,port=1'] if hub else []) +
+                    ['-device', 'usb-net,netdev=n,bus=x.0,port=' +
+                     ('1.2' if hub else '1')])
         return ['-netdev', user, '-device', model + ',netdev=n' + bus]
 
     def command(self, objdir, extra=()):

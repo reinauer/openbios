@@ -71,6 +71,7 @@ drv-fcode-$(CONFIG_DRIVER_PCI)        += usbhid.fs:usbhid
 drv-fcode-$(CONFIG_DRIVER_PCI)        += usbmouse.fs:usbmouse
 drv-fcode-$(CONFIG_DRIVER_PCI)        += usbhub.fs:usbhub
 drv-fcode-$(CONFIG_DRIVER_PCI)        += usbmsc.fs:usbmsc
+drv-fcode-$(CONFIG_DRIVER_PCI)        += usbecm.fs:usbecm
 drv-fcode-$(CONFIG_DRIVER_PCI)        += usbohci.fs:pciclass,0c0310:pci106b,3f
 drv-fcode-$(CONFIG_DRIVER_PCI)        += usbuhci.fs:pciclass,0c0300
 drv-fcode-$(CONFIG_DRIVER_PCI)        += usbehci.fs:pciclass,0c0320

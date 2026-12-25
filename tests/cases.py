@@ -321,7 +321,8 @@ def test_usb_list(t, kind):
         port = 5 if kind == 'xhci' else 1
         wanted = [(port, 'hub', '0409:55aa'), (1, 'keyboard', '0627:0001'),
                   (2, 'input', '0627:0001'),
-                  (3 if kind == 'ohci' else port + 1, 'communications',
+                  (3 if kind == 'ohci' else port + 1,
+                   'ethernet' if kind == 'xhci' else 'communications',
                    '0525:a4a2')]
     with t.boot(['-device', name + ',id=x'] + args) as c:
         out = c.command('lsusb', 60)
@@ -550,7 +551,12 @@ def test_gpt(t, kind):
         assert 'EFI PART' in out, out
 
 
-@case('net', params=lambda m: m.nics)
+def nics(machine):
+    usb = ['usb-net', 'usb-net-hub'] if 'usb' in machine.traits else []
+    return list(machine.nics) + usb
+
+
+@case('net', params=nics)
 def test_net(t, model):
     """Get an address with DHCP and load files with TFTP."""
     # Many blocks, and a size that is a multiple of the block size

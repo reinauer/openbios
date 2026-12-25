@@ -134,6 +134,7 @@ headerless
 " $eval-fcode-module" (find-xt) value eval-mod-xt
 " usb-properties"    (find-xt) value usb-properties-xt
 " usb-node-name"     (find-xt) value usb-node-name-xt
+" usb-other-driver"  (find-xt) value usb-other-driver-xt
 " pci-bar>pci-addr"   (find-xt) value pci-bar-xt
 " parent"             (find-xt) value parent-xt
 " QUIESCE-add"        (find-xt) value quiesce-add-xt
@@ -1026,6 +1027,7 @@ d# 14 cells constant intrq-struct-sz
   enum-class usb-node-name-xt ?dup if execute else drop " device" then
   device-name
   set-common-child-props
+  usb-other-driver-xt ?dup if execute then
   finish-device
 ;
 

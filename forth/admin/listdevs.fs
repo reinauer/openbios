@@ -120,6 +120,15 @@
   s" control-transfer" $call-parent 0=
 ;
 
+\ Call this before and after asking a device
+: (usb-begin) ( id speed mps -- )
+  to uq-mps to uq-speed to uq-id
+  210 alloc-mem to uq-buf
+  uq-buf 210 0 fill
+;
+
+: (usb-end) ( -- ) uq-buf 210 free-mem ;
+
 \ Ask for the length first, some devices do not like to be asked for more
 : (usb-string-descriptor) ( index language -- ok? )
   over 0= if 2drop false exit then
@@ -150,9 +159,7 @@
 
 \ Add what the device says about itself to its new node
 : usb-properties ( id speed mps -- )
-  to uq-mps to uq-speed to uq-id
-  110 alloc-mem to uq-buf
-  uq-buf 110 0 fill
+  (usb-begin)
   0 1 0 12 (usb-descriptor) if
     8 (uq-w@) encode-int s" vendor-id" property
     a (uq-w@) encode-int s" device-id" property
@@ -166,7 +173,58 @@
       2drop
     then
   then
-  uq-buf 110 free-mem
+  (usb-end)
+;
+
+\ Does the configuration have an interface with this class and subclass?
+: (usb-config-has?) ( class+subclass index -- flag )
+  dup 2 0 9 (usb-descriptor) 0= if 2drop false exit then
+  2 (uq-w@) 200 min dup >r
+  2 0 rot (usb-descriptor) 0= if r> 2drop false exit then
+  0                                    ( class offset  R: len )
+  begin dup r@ < over (uq-data) c@ 2 >= and while
+    dup 1+ (uq-data) c@ 4 = if
+      dup 6 + (uq-data) c@ over 5 + (uq-data) c@ bwjoin
+      2 pick = if r> 3drop true exit then
+    then
+    dup (uq-data) c@ +
+  repeat
+  r> 3drop false
+;
+
+: (usb-has?) ( class+subclass -- flag )
+  0 1 0 12 (usb-descriptor) 0= if drop false exit then
+  11 (uq-data) c@ 0 ?do
+    dup i (usb-config-has?) if drop true unloop exit then
+  loop
+  drop false
+;
+
+\ Can the controller receive packets at any time? The hubs in between only
+\ pass that on.
+: (usb-queues?) ( phandle -- flag )
+  begin
+    s" control-transfer" 2 pick find-method
+  while
+    drop
+    s" create-bulk-queue" 2 pick find-method 0= if drop false exit then
+    drop parent
+    dup 0= if drop true exit then
+  repeat
+  drop true
+;
+
+\ Drivers that look for their interface in all configurations. The new node
+\ has the properties of the device already.
+: usb-other-driver ( -- )
+  my-parent ihandle>phandle (usb-queues?) 0= if exit then
+  s" assigned-address" get-my-property if exit then decode-int nip nip
+  s" usb-speed" get-my-property if drop exit then decode-int nip nip
+  s" max-packet-size" get-my-property if 2drop exit then decode-int nip nip
+  (usb-begin)
+  0206 (usb-has?)                      ( ethernet? )
+  (usb-end)
+  if s" usbecm" $eval-fcode-module drop then
 ;
 
 \ The name of a node without a driver
