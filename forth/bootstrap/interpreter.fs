@@ -102,6 +102,7 @@ defer status
 
 defer outer-interpreter
 :noname
+  (fence) 0= if here to (fence) then
   cr
   begin
     print-prompt

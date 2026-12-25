@@ -113,6 +113,7 @@ variable locals-dict-buf
 : 2rot ( d1 d2 d3 -- d2 d3 d1 )
   2>r 2swap 2r> 2swap ;
 
+: u* ( u1 u2 -- uprod ) * ;
 : 2+ ( n -- n+2 ) 2 + ;
 : 2- ( n -- n-2 ) 2 - ;
 : 4+ ( n -- n+4 ) 4 + ;
@@ -316,6 +317,8 @@ false value capital-hex?
 : .d   ( n -- ) base @ swap decimal . base ! ;
 : .h   ( n -- ) base @ swap hex . base ! ;
 
+: ? ( a-addr -- ) @ . ;
+
 : .s ( -- )
   3c emit depth dup (.) type 3e emit space
   0 ?do depth i - 1- pick . loop cr ;
@@ -496,6 +499,9 @@ false value capital-hex?
   then
   compile, ; immediate
 
+: ?leave ( exit? -- )
+  postpone if postpone leave postpone then ; immediate
+
 \ Instance-specific defining words (IEEE 1275 §5.3.3.1)
 variable #instance
 variable #overload
@@ -635,16 +641,48 @@ variable (in-noname)
     drop
   then ; immediate
 
+\ The new name shares everything else with the old word, also its xt
 : alias ( <new> <old> -- )
-  parse-word parse-word $find if
-    -rot
-    flg-smudge mk-hdr cur-hdr !
-    0 cur-irlen !
-    compile,
-    ob-finish-word drop
-  else
-    s" undefined word " type type cr 2drop
-  then ;
+  parse-word parse-word 2dup find-hdr ?dup 0= if
+    s" undefined word " type type cr 2drop exit
+  then
+  nip nip >r
+  r@ hdr-flags + @ flg-alias or mk-hdr r>       ( new old )
+  hdr-nlen hdr-xt do
+    2dup i + @ swap i + !
+  /n +loop
+  dup hdr-body + @ rot hdr-body + ! drop ;
+
+\ Words from before the first prompt stay
+0 value (fence)
+
+: forget ( "old-name< >" -- )
+  parse-word 2dup find-hdr ?dup 0= if
+    type s" : undefined word" type cr -1 throw
+  then
+  dup (fence) u< if
+    drop type s"  is a part of the firmware" type cr -1 throw
+  then
+  nip nip ob-forget ;
+
+\ Machine code (IEEE 1275 7.3.9.2.2). There is no assembler: the code has to
+\ be entered with c, w, l, and so on. The cell in front of it has the word
+\ that c; continues with.
+: code ( "new-name< >" -- code-sys )
+  parse-word flg-smudge 2 or mk-hdr             \ 2: a primitive, without IR
+  align here ['] noop ,
+  here rot hdr-xt + ! ;
+
+: label ( "new-name< >" -- code-sys )
+  align here ['] noop ,
+  parse-word $create                            \ the code follows the header
+;
+
+: end-code ( code-sys -- )
+  cell+ here over - ob-jit-flush reveal ;
+
+: c; ( code-sys -- )
+  dup ob-code-jump, end-code ;
 
 \ Struct & field (IEEE 1275 §5.3.3.1 / OpenBIOS)
 0 constant struct
