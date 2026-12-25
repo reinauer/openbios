@@ -25,8 +25,6 @@ active-package to ciface-ph
 private
 
 variable callback-function
-variable sym-to-value-cb
-variable value-to-sym-cb
 
 : ?phandle ( phandle -- phandle )
   dup 0= if ." NULL phandle" -1 throw then
@@ -380,17 +378,46 @@ external
   callback-function @
 ;
 
+\ Call the client with one argument, and leave its first two results
+: symbol-callback ( arg name len fn -- ret2 ret1 true | false )
+  >r 1 -rot r>
+  ['] ($callback) catch if 3drop 2drop false exit then
+  dup 2 < if 0 ?do drop loop false exit then
+  -rot 2>r                              ( ret.n .. ret3 n R: ret2 ret1 )
+  2 ?do drop loop
+  2r> true
+;
+
+0 value sym-to-value-cb
+0 value value-to-sym-cb
+
+: client-sym>value ( addr len -- addr len false | n true )
+  dup 1+ dup alloc-mem swap over -rot 2>r       ( addr len buf R: buf size )
+  >r 2dup r@ swap move
+  0 over r@ + c!
+  r> " sym-to-value" sym-to-value-cb symbol-callback if
+    0= if nip nip true else drop false then
+  else
+    false
+  then
+  2r> free-mem
+;
+
+: client-value>sym ( n1 -- n1 false | n2 addr len true )
+  dup " value-to-sym" value-to-sym-cb symbol-callback if
+    ( n1 symname offset )
+    dup 0< 2 pick 0= or if 2drop false exit then
+    rot drop swap dup cstrlen true
+  else
+    false
+  then
+;
+
 : set-symbol-lookup ( value-to-sym sym-to-value -- )
-  sym-to-value-cb !
-  value-to-sym-cb !
-;
-
-: (sym-to-value@) ( -- func )
-  sym-to-value-cb @
-;
-
-: (value-to-sym@) ( -- func )
-  value-to-sym-cb @
+  dup to sym-to-value-cb
+  if ['] client-sym>value else ['] false then to sym>value
+  dup to value-to-sym-cb
+  if ['] client-value>sym else ['] false then to value>sym
 ;
 
 

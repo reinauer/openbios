@@ -40,6 +40,13 @@
 defer sys-debug
 ' drop is sys-debug
 
+\ 7.6.6 Symbolic debugging. A program can install its own words here.
+defer sym>value ( addr len -- addr len false | n true )
+' false is sym>value
+
+defer value>sym ( n1 -- n1 false | n2 addr len true )
+' false is value>sym
+
 : interpret ( -- )
   begin
     parse-word dup 0>
@@ -52,9 +59,13 @@ defer sys-debug
       then
     else
       2dup $number if
-        source nip >in !
-        type 3a emit
-        -13 throw
+        sym>value if
+          1 handle-lit
+        else
+          source nip >in !
+          type 3a emit
+          -13 throw
+        then
       else
         -rot 2drop 1 handle-lit
       then

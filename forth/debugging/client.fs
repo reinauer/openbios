@@ -456,7 +456,7 @@ variable loader-list
 
 : (v2s-scan-wordlist) ( target wid -- )
   begin @ ?dup while
-    dup cell+ ( target lfa xt )
+    dup hdr-xt + @ ( target lfa xt )
     dup 3 pick u<= if
       dup (v2s-best-xt) u> if
         over lfa2name nip 0> if
@@ -470,63 +470,8 @@ variable loader-list
   drop
   ;
 
-: (cif-sym-to-value) ( -- cb|0 )
-  s" (sym-to-value@)" $find if execute else 2drop 0 then
-  ;
-
-: (cif-value-to-sym) ( -- cb|0 )
-  s" (value-to-sym@)" $find if execute else 2drop 0 then
-  ;
-
-: sym>value    ( addr len -- addr len false | n true )
-  (cif-sym-to-value) ?dup if
-    >r 2dup pocket tmpstrcpy 0 swap c! drop
-    1 s" sym-to-value" r>
-    s" ($callback)" $find if
-      ['] execute catch if
-        2drop 2drop 2drop 0
-      then
-      dup 2 >= if
-        2 - 0 ?do nip loop
-        0= if
-          >r 2drop r> true exit
-        then
-        drop
-      else
-        0 max 0 ?do drop loop
-      then
-    else
-      2drop 2drop 2drop drop
-    then
-  then
-  2dup $find if
-    -rot 2drop true
-  else
-    false
-  then
-  ;
-
-: value>sym    ( n1 -- n1 false | n2 addr len true )
-  (cif-value-to-sym) ?dup if
-    >r dup 1 s" value-to-sym" r>
-    s" ($callback)" $find if
-      ['] execute catch if
-        2drop 2drop 2drop 0
-      then
-      dup 2 >= if
-        2 - 0 ?do nip loop
-        \ stack: n1 cstr offset
-        dup 0>= over 0<> and if
-          rot drop swap dup cstrlen true exit
-        then
-        2drop
-      else
-        0 max 0 ?do drop loop
-      then
-    else
-      2drop 2drop drop
-    then
-  then
+\ Look for a word of our own
+: (addr>name) ( n1 -- n1 false | n2 addr len true )
   dup here u< if
     0 to (v2s-best-xt)
     0 to (v2s-best-lfa)
@@ -548,13 +493,13 @@ variable loader-list
 : sym    ( "name< >" -- n )
   parse-word dup 0= if 2drop 0 exit then
   sym>value 0= if
-    type ."  not found" cr -13 throw
+    type ."  not found" cr -1 throw
   then
   ;
 
 : .adr    ( addr -- )
   base @ >r hex
-  value>sym if
+  value>sym dup 0= if drop (addr>name) then if
     rot >r type r> ?dup if
       ." +" (u.) type
     then
