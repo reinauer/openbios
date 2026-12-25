@@ -16,6 +16,8 @@ struct ( config )
   /n field >cf.exec-xt
   /n field >cf.next
   /n field >cf.flags                   \ bit 0: raw binary bytes (no trailing NUL)
+                                       \ bit 1: not changed by set-defaults
+                                       \ bit 2: default found by the firmware
   /n field >cf.maxlen                  \ maximum byte length for nodefault-bytes
 constant config-info.size
 
@@ -299,6 +301,16 @@ constant config-info.size
   (flush-nvram)
 ;
 
+\ Set what the firmware found out itself, such as the console of this machine.
+\ It becomes the default, and is not stored unless the user changes it.
+: $set-detected    ( data-addr data-len name-str name-len -- )
+  2dup find-config ?dup if
+    >r 2over r@ config-default
+    r@ >cf.flags @ 4 or r> >cf.flags !
+  then
+  $setenv
+;
+
 : (nvram-trim) ( str len -- str' len' )
   begin dup 0> if over c@ bl <= else false then while 1 /string repeat
   begin dup 0> if 2dup + 1- c@ bl <= else false then while 1- repeat
@@ -487,7 +499,16 @@ constant config-info.size
   2dup + >r move r> r> true
 ;
 
+: (detected?) ( configptr ph -- flag )
+  over >cf.flags @ 4 and 0= if 2drop false exit then
+  >r dup >cf.default 2@ rot >cf.name 2@ r>
+  get-package-property if 2drop false exit then
+  dup if 1- then
+  strcmp 0=
+;
+
 : (make-configstr) ( configptr ph -- str len )
+  2dup (detected?) if 2drop 0 0 exit then
   >r
   dup >cf.flags @ 1 and if
     r> 2drop 0 0 exit

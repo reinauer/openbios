@@ -61,19 +61,19 @@ s" 82000000" s" load-base" hex-config
   " memory" " /memory" preopen
   " /serial" find-dev if
     drop
-    " /serial" " input-device" $setenv
-    " /serial" " output-device" $setenv
+    " /serial" " input-device" $set-detected
+    " /serial" " output-device" $set-detected
   then
   0 " display" iterate-device-type ?dup if
     get-package-path
     " /aliases" find-device
     encode-string " screen" property
     device-end
-    " screen" " output-device" $setenv
+    " screen" " output-device" $set-detected
   then
   " keyboard" find-dev if
     drop
-    " keyboard" " input-device" $setenv
+    " keyboard" " input-device" $set-detected
   then
 ; SYSTEM-initializer
 

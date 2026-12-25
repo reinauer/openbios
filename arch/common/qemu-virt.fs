@@ -119,8 +119,8 @@ include config.fs
   " memory" " /memory" preopen
   " /serial" find-dev if
     drop
-    " /serial" " input-device" $setenv
-    " /serial" " output-device" $setenv
+    " /serial" " input-device" $set-detected
+    " /serial" " output-device" $set-detected
   then
   " /ramfb" find-dev if
     drop
@@ -134,7 +134,7 @@ include config.fs
       2drop
     then
     0= if
-      " screen" " output-device" $setenv
+      " screen" " output-device" $set-detected
     then
   then
 ; SYSTEM-initializer

@@ -654,6 +654,15 @@ def test_flash(t):
     slots = [data[i:i + 8] for i in range(0, len(data), 0x2000)]
     equal([int.from_bytes(s[4:], 'little') if s[:4] == b'OBNV' else 0
            for s in slots], list(range(1, 41)) + [0] * 24, 'slots')
+    # The console that the firmware has found is not a setting of the user
+    assert b'boot-file=setting-39' in data, 'boot-file is not in the flash'
+    assert b'output-device=' not in data and b'input-device=' not in data, \
+        'the console was stored'
+    with t.boot(flash) as c:
+        c.command('setenv input-device keyboard')
+    with open(t.path('flash.img'), 'rb') as f:
+        assert b'input-device=keyboard' in f.read(3 << 18)[1 << 18:], \
+            'a console set by the user was not stored'
 
 
 @case('varlog', 'flash', 'efi')

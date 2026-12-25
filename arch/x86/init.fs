@@ -215,17 +215,17 @@ false value screen-console?            \ no serial port, but a framebuffer
 \ use ttya (FCode pc-serial) if available, else fall back to /builtin/console
 :noname
   screen-console? if
-    " keyboard" " input-device" $setenv
-    " screen" " output-device" $setenv
+    " keyboard" " input-device" $set-detected
+    " screen" " output-device" $set-detected
     exit
   then
   " ttya" find-dev if drop
-    " ttya" " input-device" $setenv
-    " ttya" " output-device" $setenv
+    " ttya" " input-device" $set-detected
+    " ttya" " output-device" $set-detected
   else
     " /builtin/console" find-dev if drop
-      " /builtin/console" " input-device" $setenv
-      " /builtin/console" " output-device" $setenv
+      " /builtin/console" " input-device" $set-detected
+      " /builtin/console" " output-device" $set-detected
     then
   then
 ; SYSTEM-initializer
