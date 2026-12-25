@@ -104,6 +104,7 @@ headerless
 
 d# 32       value sbus-mach-id
 0           value sbus-probe-fcode?
+0           value sbus-slot-answers?
 h# fea00000 value sbus-iova-cursor
 
 create sbus-unit-buf d# 32 allot
@@ -457,10 +458,11 @@ overload
   to ps-arg-len  to ps-arg-str
 
   false to sbus-probe-fcode?
+  false to sbus-slot-answers?
   ps-fcode-str ps-fcode-len decode-unit ( off slot )
   sbus-rom-size sbus-map-in to ps-virt
 
-  ps-virt cpeek if
+  ps-virt cpeek dup to sbus-slot-answers? if
     dup h# f0 >= over h# f3 <= and swap h# fd = or if
       new-device
       ps-arg-str ps-arg-len ps-reg-str ps-reg-len set-args
@@ -621,6 +623,7 @@ headerless
   fw-cfg-i16-xt ?dup if
     fw-cfg-nographic swap execute 0<> if drop exit then
   then
+  sbus-slot-answers? 0= if drop exit then
   sbus-has-display? if drop exit then
   >r
   push-sbus-context

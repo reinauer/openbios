@@ -54,12 +54,13 @@ class Test:
                 f.write(data)
         return self.machine.nic_args(model, root, bootfile)
 
-    def boot(self, extra=(), reset=False):
+    def boot(self, extra=(), reset=False, without=()):
         extra = list(extra)
         if not reset:
             extra.append('-no-reboot')
-        console = Console(self.machine.command(self.objdir, extra),
-                          self.options.timeout)
+        command = [word for word in self.machine.command(self.objdir, extra)
+                   if word not in without]
+        console = Console(command, self.options.timeout)
         self.consoles.append(console)
         try:
             console.boot()

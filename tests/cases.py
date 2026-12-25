@@ -540,3 +540,12 @@ def test_mac_numbers(t):
         equal(number(c, 'load-base'), 0x4000000, 'load-base')
         c.command('setenv load-base 4194304')
         equal(number(c, 'load-base'), 0x400000, 'load-base')
+
+
+@case('no-display', 'sparc')
+def test_no_display(t):
+    """Without a display the console is on the serial port."""
+    with t.boot(['-vga', 'none', '-display', 'none'],
+                without=['-nographic']) as c:
+        out = c.command('printenv output-device')
+        assert 'ttya' in out, out
