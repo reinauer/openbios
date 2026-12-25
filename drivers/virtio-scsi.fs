@@ -346,16 +346,19 @@ false value sc-write?                   \ the data goes to the device
   then
 
   \ Publish chain head (0) into avail ring and notify VQ 2
-  rq-avail 2 + buf-le-w@
+  rq-avail 2 + le-rw@
   dup rq-num mod 2* rq-avail 4 + + 0 swap buf-le-w!
-  1+ h# ffff and rq-avail 2 + buf-le-w!
+  \ The device may look at any time, so the index has to come last,
+  \ and with a single store
+  rq-ring-mem rq-ring-iova rq-ring-sz vring-align - do-dma-sync
+  1+ h# ffff and rq-avail 2 + le-rw!
   rq-ring-mem rq-ring-iova rq-ring-sz vring-align - do-dma-sync
   rq-notify
 
   get-msecs vscsi-timeout-ms +
   begin
     rq-ring-mem rq-ring-iova rq-ring-sz vring-align - do-dma-sync
-    rq-used 2 + buf-le-w@ rq-used-idx <> if
+    rq-used 2 + le-rw@ rq-used-idx <> if
       drop
       rq-used-idx 1+ h# ffff and to rq-used-idx
       v-scratch v-scratch-iova vscsi-scratch-sz do-dma-sync

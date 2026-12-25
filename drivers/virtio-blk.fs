@@ -330,10 +330,14 @@ vblk-sector-size value v-blk-size
   0 swap le-rw!
 ;
 
+: vq-sync ( -- )
+  vq-ring-mem vq-ring-iova vq-ring-sz vring-align - do-dma-sync
+;
+
 : vq-send-buf ( iova.lo iova.hi len flags -- )
   to sb-flags
   sb-flags vring-hidden-chain and 0= if
-    vq-avail 2 + buf-le-w@             ( ... avail-idx )
+    vq-avail 2 + le-rw@                ( ... avail-idx )
     vq-num mod 2* vq-avail 4 + +
     vq-next-idx swap buf-le-w!
   then
@@ -348,16 +352,18 @@ vblk-sector-size value v-blk-size
   sb-desc d# 14 + buf-le-w!
 
   sb-flags vring-desc-f-next and 0= if
-    vq-avail 2 + buf-le-w@ 1+ h# ffff and
-    vq-avail 2 + buf-le-w!
+    \ The device may look at any time, so the index has to come last,
+    \ and with a single store
+    vq-sync
+    vq-avail 2 + le-rw@ 1+ h# ffff and
+    vq-avail 2 + le-rw!
+    vq-sync
   then
 ;
 
 : vq-poll? ( -- done? )
-  vq-ring-mem vq-ring-iova vq-ring-sz vring-align - do-dma-sync
-  vq-used 2 + buf-le-w@ dup vq-used-idx = if
-    drop vq-notify false exit
-  then
+  vq-sync
+  vq-used 2 + le-rw@ dup vq-used-idx = if drop false exit then
   to vq-used-idx
   0 to vq-next-idx
   0 vq-desc 8 + buf-le-l!

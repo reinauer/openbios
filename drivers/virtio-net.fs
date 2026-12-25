@@ -272,10 +272,13 @@ false value v-configured?
   vring-desc-f-write r@ d# 12 + buf-le-w!
   0 r> d# 14 + buf-le-w!
 
-  rx-avail 2 + buf-le-w@               ( slot avail-idx )
+  rx-avail 2 + le-rw@                  ( slot avail-idx )
   dup rx-num mod 2* rx-avail 4 + +     ( slot avail-idx aent )
   rot swap buf-le-w!
-  1+ h# ffff and rx-avail 2 + buf-le-w!
+  \ The device may look at any time, so the index has to come last,
+  \ and with a single store
+  rx-ring-mem rx-ring-iova rx-ring-sz vring-align - do-dma-sync
+  1+ h# ffff and rx-avail 2 + le-rw!
 ;
 
 : vnet-free-all ( -- )
@@ -400,7 +403,7 @@ overload
 : read ( addr len -- actual )
   v-configured? 0= if 2drop -1 exit then
   rx-ring-mem rx-ring-iova rx-ring-sz vring-align - do-dma-sync
-  rx-used 2 + buf-le-w@ rx-used-idx = if
+  rx-used 2 + le-rw@ rx-used-idx = if
     2drop -2 exit
   then
 
@@ -445,16 +448,19 @@ overload
   0 tx-desc d# 12 + buf-le-w!
   0 tx-desc d# 14 + buf-le-w!
 
-  tx-avail 2 + buf-le-w@
+  tx-avail 2 + le-rw@
   dup tx-num mod 2* tx-avail 4 + + 0 swap buf-le-w!
-  1+ h# ffff and tx-avail 2 + buf-le-w!
+  \ The device may look at any time, so the index has to come last,
+  \ and with a single store
+  tx-ring-mem tx-ring-iova tx-ring-sz vring-align - do-dma-sync
+  1+ h# ffff and tx-avail 2 + le-rw!
   tx-ring-mem tx-ring-iova tx-ring-sz vring-align - do-dma-sync
   1 tx-noff vnet-notify-q
 
   get-msecs vnet-tx-timeout-ms +       ( len deadline )
   begin
     tx-ring-mem tx-ring-iova tx-ring-sz vring-align - do-dma-sync
-    tx-used 2 + buf-le-w@ tx-used-idx <> if
+    tx-used 2 + le-rw@ tx-used-idx <> if
       drop
       tx-used-idx 1+ h# ffff and to tx-used-idx
       exit

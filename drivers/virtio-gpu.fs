@@ -298,16 +298,19 @@ false value v-configured?
   vring-desc-f-write cq-desc d# 16 + d# 12 + buf-le-w!
   0 cq-desc d# 16 + d# 14 + buf-le-w!
 
-  cq-avail 2 + buf-le-w@
+  cq-avail 2 + le-rw@
   dup cq-num mod 2* cq-avail 4 + + 0 swap buf-le-w!
-  1+ h# ffff and cq-avail 2 + buf-le-w!
+  \ The device may look at any time, so the index has to come last,
+  \ and with a single store
+  cq-ring-mem cq-ring-iova cq-ring-sz vring-align - do-dma-sync
+  1+ h# ffff and cq-avail 2 + le-rw!
   cq-ring-mem cq-ring-iova cq-ring-sz vring-align - do-dma-sync
   cq-notify
 
   get-msecs vgpu-timeout-ms +
   begin
     cq-ring-mem cq-ring-iova cq-ring-sz vring-align - do-dma-sync
-    cq-used 2 + buf-le-w@ cq-used-idx <> if
+    cq-used 2 + le-rw@ cq-used-idx <> if
       drop
       cq-used-idx 1+ h# ffff and to cq-used-idx
       v-cmd-buf v-cmd-iova vgpu-cmd-buf-sz do-dma-sync

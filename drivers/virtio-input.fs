@@ -276,10 +276,13 @@ false value ms-dirty?
   vring-desc-f-write r@ d# 12 + buf-le-w!
   0 r> d# 14 + buf-le-w!
 
-  eq-avail 2 + buf-le-w@
+  eq-avail 2 + le-rw@
   dup eq-num mod 2* eq-avail 4 + +
   rot swap buf-le-w!
-  1+ h# ffff and eq-avail 2 + buf-le-w!
+  \ The device may look at any time, so the index has to come last,
+  \ and with a single store
+  eq-ring-mem eq-ring-iova eq-ring-sz vring-align - do-dma-sync
+  1+ h# ffff and eq-avail 2 + le-rw!
 ;
 
 : vinp-setup-eq ( -- ok? )
@@ -471,7 +474,7 @@ false value ms-dirty?
   v-configured? 0= if exit then
   eq-ring-mem eq-ring-iova eq-ring-sz vring-align - do-dma-sync
   begin
-    eq-used 2 + buf-le-w@ eq-used-idx <>
+    eq-used 2 + le-rw@ eq-used-idx <>
   while
     eq-used-idx eq-num mod 8 * eq-used 4 + + buf-le-l@ to ev-slot
     eq-used-idx 1+ h# ffff and to eq-used-idx

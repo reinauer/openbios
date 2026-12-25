@@ -275,9 +275,12 @@ false value v-iommu?
   0 vq-desc d# 14 + buf-le-w!
 
   \ Publish descriptor 0 into avail ring
-  vq-avail 2 + buf-le-w@               ( req-len avail-idx )
+  vq-avail 2 + le-rw@                  ( req-len avail-idx )
   dup vq-num mod 2* vq-avail 4 + + 0 swap buf-le-w!
-  1+ h# ffff and vq-avail 2 + buf-le-w!
+  \ The device may look at any time, so the index has to come last,
+  \ and with a single store
+  vq-ring-mem vq-ring-iova vq-ring-sz vring-align - do-dma-sync
+  1+ h# ffff and vq-avail 2 + le-rw!
   vq-ring-mem vq-ring-iova vq-ring-sz vring-align - do-dma-sync
   vq-notify
 
@@ -285,7 +288,7 @@ false value v-iommu?
   get-msecs vrng-timeout-ms +          ( req-len deadline )
   begin
     vq-ring-mem vq-ring-iova vq-ring-sz vring-align - do-dma-sync
-    vq-used 2 + buf-le-w@ vq-used-idx <> if
+    vq-used 2 + le-rw@ vq-used-idx <> if
       drop
       vq-used-idx vq-num mod 8 * vq-used 4 + + 4 + buf-le-l@
       min                              ( got )
