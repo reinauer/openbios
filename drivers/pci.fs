@@ -840,6 +840,7 @@ h# fe800000 value pci-iova-cursor
 ;
 
 defer probe-pci-vec
+defer assign-package-vec
 
 \ -------------------------------------------------------------------------
 \ Public IEEE 1275 PCI Bus Binding Rev 2.1 methods
@@ -879,6 +880,31 @@ external
 
 : map-out ( virt size -- )
   2drop
+;
+
+\ Device 31, function 7 and register 0 of a bus stand for these cycles
+: intr-ack ( -- )              h# ff00 cfg-l@ drop ;
+: special-! ( data bus# -- )   d# 16 lshift h# ff00 or cfg-l! ;
+
+: assign-package-addresses ( phandle -- )
+  assign-package-vec
+;
+
+\ Evaluate the FCode program at the address fcode-str
+: probe-self ( arg-str arg-len reg-str reg-len fcode-str fcode-len -- )
+  decode-unit h# 10000 map-in          ( arg-str arg-len reg-str reg-len virt )
+  dup cpeek if
+    dup h# f0 h# f4 within swap h# fd = or
+  else
+    false
+  then
+  if
+    >r new-device set-args
+    r> 1 byte-load
+    finish-device
+  else
+    drop 2drop 2drop
+  then
 ;
 
 : pci-map-out ( virt size -- )
@@ -1004,7 +1030,7 @@ headerless
     drop 0 pci-space-io 1
   else
     dup 4 and if
-      pci-space-mem64 pci-flag-nonreloc
+      pci-space-mem64 0
     else
       pci-space-mem32 0
     then
@@ -2089,8 +2115,28 @@ create pci-compat-buf d# 64 allot
 \ -------------------------------------------------------------------------
 
 0 value sr-bdf
+0 value sc-rom             \ register of the expansion ROM
 0 value sr-nbars
 0 value bm-mask
+
+\ The register of a BAR, or of the expansion ROM (6)
+: bar>reg ( bar# -- reg )
+  dup 6 = if drop sc-rom else 4 * pci-reg-bar0 + then
+;
+
+: append-region ( sz flags space bar# addr -- )
+  >r bar>reg sr-bdf swap r> encode-pci-phys
+  rot encode-pci-size64 encode+
+  append-prop
+;
+
+\ Addresses that a device without base registers for them answers to
+: append-legacy ( addr sz space -- )
+  >r swap pci-flag-nonreloc pci-flag-aliased or r> ( sz addr flags space )
+  sr-bdf 0 4 roll encode-pci-phys
+  rot encode-pci-size64 encode+
+  append-prop
+;
 
 : build-device-reg ( cfg-bdf num-bars -- )
   to sr-nbars to sr-bdf
@@ -2099,30 +2145,35 @@ create pci-compat-buf d# 64 allot
   0 encode-pci-size64 encode+
   append-prop
 
-  sr-nbars 0 ?do
-    dev-sizes i cells + @ ?dup if
-      dev-regions i cells + @ decode-bar-raw       ( sz flags space mask )
-      to bm-mask sr-bdf i 4 * pci-reg-bar0 +
-      dev-regions i cells + @ bm-mask invert and
-      encode-pci-phys
-      rot encode-pci-size64 encode+
-      append-prop
+  \ Relocatable regions, which begin at offset 0
+  7 0 do
+    i sr-nbars < i 6 = or if
+      dev-sizes i cells + @ ?dup if
+        dev-regions i cells + @ decode-bar-raw drop ( sz flags space )
+        i 0 append-region
+      then
     then
   loop
+  cur-cls pci-cls-display = cur-sub 0= and cur-if 0= and if
+    h# 3b0 h# c pci-space-io append-legacy
+    h# 3c0 h# 20 pci-space-io append-legacy
+    h# a0000 h# 20000 pci-space-mem32 append-legacy
+  then
   prop-acc-addr prop-acc-len " reg" property
 ;
 
 : build-assigned-addresses ( cfg-bdf num-bars -- )
   to sr-nbars to sr-bdf
   0 to prop-acc-len
-  sr-nbars 0 ?do
-    i assigned-size ?dup if
-      dev-assigned i cells + @ decode-bar-raw       ( sz flags space mask )
-      to bm-mask sr-bdf i 4 * pci-reg-bar0 +
-      dev-assigned i cells + @ bm-mask invert and
-      encode-pci-phys
-      rot encode-pci-size64 encode+
-      append-prop
+  7 0 do
+    i sr-nbars < i 6 = or if
+      i assigned-size ?dup if
+        dev-assigned i cells + @ i 6 = if h# 7ff invert and then
+        decode-bar-raw to bm-mask swap pci-flag-nonreloc or swap
+        i dev-assigned over cells + @ bm-mask invert and
+        i 6 = if h# 7ff invert and then
+        append-region
+      then
     then
   loop
   prop-acc-len if
@@ -2296,7 +2347,6 @@ create pci-compat-buf d# 64 allot
 0 value sc-fn
 0 value sc-multi
 0 value sc-nbars
-0 value sc-rom
 0 value sc-host?
 0 value sc-rom-ok
 
@@ -2473,7 +2523,7 @@ defer scan-pci-bus-vec
   then
 
   dup pci-reg-status + cfg-w@
-  dup d# 10 rshift 3 and encode-int " devsel-speed" property
+  dup 9 rshift 3 and encode-int " devsel-speed" property
   dup pci-sts-fast-back and if 0 0 " fast-back-to-back" property then
   dup pci-sts-66mhz     and if 0 0 " 66mhz-capable" property then
   pci-sts-udf           and if 0 0 " udf-supported" property then
@@ -2499,6 +2549,10 @@ defer scan-pci-bus-vec
     " map-in"      2 pick execute
     " pci-map-out" 2 pick execute
     " map-out"     2 pick execute
+    " intr-ack"    2 pick execute
+    " special-!"   2 pick execute
+    " probe-self"  2 pick execute
+    " assign-package-addresses" 2 pick execute
     drop
   then
   install-dma-relays
@@ -2514,6 +2568,51 @@ defer scan-pci-bus-vec
   " #size-cells" root-int?
   pci-cfg-len swap encode-host-cell encode+
   " reg" property
+;
+
+\ What the registers say about the kind of device
+: read-class ( cfg-bdf -- )
+  dup pci-reg-class-device + cfg-w@
+  dup 8 rshift to cur-cls
+  h# ff and to cur-sub
+  dup pci-reg-class-prog + cfg-b@ to cur-if
+
+  \ Legacy VGA class 0x0001 -> 0x0300
+  cur-cls 0= cur-sub 1 = and if
+    pci-cls-display to cur-cls 0 to cur-sub
+  then
+
+  pci-reg-header-type + cfg-b@ to sc-htype
+;
+
+: rom-reg ( -- reg )
+  sc-htype h# 7f and 1 = if pci-reg-bridge-rom else pci-reg-rom-addr then
+;
+
+\ For debugging FCode between begin-package and end-package
+: make-properties ( -- )
+  my-space h# ffff00 and
+  dup pci-reg-vendor-id + cfg-w@ to cur-vid
+  dup pci-reg-device-id + cfg-w@ to cur-did
+  dup read-class
+  dup pci-reg-intr-pin + cfg-b@ to cur-irq-pin
+  add-pci-std-props
+;
+
+: (assign-package-addresses) ( phandle -- )
+  " reg" 2 pick get-package-property if drop exit then
+  decode-int nip nip h# ffff00 and     ( phandle cfg-bdf )
+  dup read-class rom-reg to sc-rom
+  dup get-bars
+  active-pkg-xt ?dup if execute else 0 then >r
+  swap active-pkg!-xt ?dup if execute else drop then
+  sc-htype h# 7f and 1 = if 2 else 6 then build-assigned-addresses
+  r> active-pkg!-xt ?dup if execute else drop then
+;
+' (assign-package-addresses) to assign-package-vec
+
+: assign-addresses ( -- )
+  my-self ihandle>phandle (assign-package-addresses)
 ;
 
 0 value cd-bus
@@ -2535,17 +2634,7 @@ defer scan-pci-bus-vec
   cur-vid h# ffff = cur-vid 0= or if
     false
   else
-    sc-bdf pci-reg-class-device + cfg-w@
-    dup 8 rshift to cur-cls
-    h# ff and to cur-sub
-    sc-bdf pci-reg-class-prog + cfg-b@ to cur-if
-
-    \ Legacy VGA class 0x0001 -> 0x0300
-    cur-cls 0= cur-sub 1 = and if
-      pci-cls-display to cur-cls 0 to cur-sub
-    then
-
-    sc-bdf pci-reg-header-type + cfg-b@ to sc-htype
+    sc-bdf read-class
     sc-fn 0= if
       sc-htype h# 80 and 0<> to sc-multi
     else
@@ -2746,6 +2835,14 @@ defer scan-pci-bus-vec
 ;
 
 ' (probe-pci) to probe-pci-vec
+
+: publish-pci-commands ( -- )
+  is-user-word-xt ?dup if
+    " make-properties"  ['] make-properties  3 pick execute
+    " assign-addresses" ['] assign-addresses 3 pick execute
+    drop
+  then
+;
 
 \ -------------------------------------------------------------------------
 \ Host bridge setup, ranges, available, and interrupt-map
@@ -3226,6 +3323,7 @@ defer scan-pci-bus-vec
   configure-pci-platform-params
   install-dma-relays
   publish-pci-helpers
+  publish-pci-commands
 
   " name" has-prop? 0= if " pci" device-name then
   " device_type" has-prop? 0= if " pci" device-type then

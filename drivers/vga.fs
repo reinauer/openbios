@@ -328,7 +328,9 @@ headerless
     " QEMU,VGA" device-name
     " display" device-type
     " QEMU VGA" model
-    " VGA" encode-string " compatible" property
+    " VGA" encode-string
+    " compatible" get-my-property 0= if encode-bytes encode+ then
+    " compatible" property
   then
 
   openbios-video-width 0= if
