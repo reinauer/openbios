@@ -71,6 +71,8 @@ h# 600 constant /air
   " air" open-dev-xt execute dup to ether 0<>
 ;
 
+: radio-address ( -- ) nic-mac 6 h# 02 fill publish-address ;
+
 : never ( -- flag ) false ;
 : radio-scan ( -- ok? ) ['] never d# 400 wait-for drop true ;
 : radio-join ( -- ok? ) true to joined? true ;

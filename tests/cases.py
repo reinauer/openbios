@@ -807,6 +807,13 @@ def test_wifi_wpa2(t):
     secret = wifiap.Network('Hidden', b'\2\0\0\0\1\4', hidden=True)
     with wifiap.AccessPoint([far, old, net, secret]) as ap:
         with boot_wifi(t, ap) as c:
+            # The banner asks a card that has not told its address yet
+            equal(prop(c, '/wireless', 'local-mac-address'), None, 'address')
+            out = c.command('" /wireless" find-dev drop (net-address) . '
+                            '(.bn-mac)')
+            assert '-1 02:02:02:02:02:02' in out, out
+            equal(prop(c, '/wireless', 'local-mac-address'), b'\2' * 6,
+                  'address')
             out = choose_wifi(c, SSID, 'wrong horse')
             assert 'does not accept the password' in out, out
             equal(len(re.findall(SSID, out.split('for none')[0])), 1,
