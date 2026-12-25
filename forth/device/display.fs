@@ -49,12 +49,31 @@ ff value default-fg-color
 create color-palette 100 cells allot
 
 2 value font-spacing
-0 value depth-bits
-0 value line-bytes
+
+[IFDEF] CONFIG_SPARC32
+\ The display ROMs that come with QEMU for the TCX and the CG3 find these values
+\ by name, and expect the data in the cell after the execution token. So the
+\ code starts with a branch over that cell.
+: rom-value ( x "name< >" -- )
+  parse-word 0 mk-hdr >r
+  align here dup r@ hdr-xt + !
+  30800002 ,                            \ ba,a .+8
+  here dup r> hdr-body + ! rot ,        ( xt body )
+  jit-dp @ here jit-dp !                ( xt body jit-dp )
+  true b-packed ! swap hook-emit-value drop false b-packed !
+  jit-dp @ dp ! align jit-dp !
+  here over - ob-jit-flush
+;
+[ELSE]
+: rom-value ( x "name< >" -- ) value ;
+[THEN]
+
+0 rom-value depth-bits
+0 rom-value line-bytes
 0 value display-ih
 
-0 value openbios-video-height
-0 value openbios-video-width
+0 rom-value openbios-video-height
+0 rom-value openbios-video-width
 
 \ The following wordset is called the "defer word interface" of the 
 \ terminal-emulator support package. It gets overloaded by fb1-install
