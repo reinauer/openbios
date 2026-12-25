@@ -156,6 +156,7 @@ headerless
 " $eval-fcode-module" (find-xt) value eval-mod-xt
 " usb-properties"    (find-xt) value usb-properties-xt
 " usb-node-name"     (find-xt) value usb-node-name-xt
+" usb-other-driver"  (find-xt) value usb-other-driver-xt
 " active-package!"   (find-xt) value active-pkg!-xt
 " remove-unit"       (find-xt) value remove-unit-xt
 " parent"             (find-xt) value parent-xt
@@ -1214,6 +1215,7 @@ false value bk-final?
   enum-class usb-node-name-xt ?dup if execute else drop " device" then
   device-name
   set-common-child-props
+  usb-other-driver-xt ?dup if execute then
   finish-device
 ;
 

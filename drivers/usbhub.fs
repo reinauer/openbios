@@ -95,6 +95,7 @@ headerless
 " remove-unit"        (find-xt) value remove-unit-xt
 " usb-properties"     (find-xt) value usb-properties-xt
 " usb-node-name"      (find-xt) value usb-node-name-xt
+" usb-other-driver"   (find-xt) value usb-other-driver-xt
 " parent"             (find-xt) value parent-xt
 
 : buf-le-w@ ( addr -- u16 )
@@ -473,6 +474,7 @@ d# 64 value en-bulkout-mps
   en-class usb-node-name-xt ?dup if execute else drop " device" then
   device-name
   set-common-child-props
+  usb-other-driver-xt ?dup if execute then
   finish-device
 ;
 
