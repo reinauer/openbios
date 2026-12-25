@@ -3,7 +3,7 @@
 \ The I2C controllers of Intel chips since the 100 series. The firmware has
 \ set up the bus timing. The ACPI tables tell which devices are on a bus; we
 \ make a node for those that speak HID over I2C, such as touch screens and
-\ touchpads. The method for them is
+\ touchpads, and for amplifiers. The method for them is
 \
 \   i2c-transfer ( waddr wlen raddr rlen target -- ok? )
 \
@@ -212,16 +212,35 @@ headerless
   swap 4 - " I2C" comp 0= and
 ;
 
-0 value hid-target
-0 value hid-reg
+0 value res                            \ the resource with the address
 
-: make-hid-node ( -- )
-  eval-module-xt 0= if exit then
+: dev-has? ( str len -- flag )
+  dev-start dev-end over - 2swap $search dup if nip then
+;
+
+\ The node of a device with a number that its driver has to know
+: make-node ( driver-name len value property-name len -- )
+  eval-module-xt 0= if 2drop drop 2drop exit then
   new-device
-    hid-target encode-int " reg" property
-    hid-reg encode-int " hid-descr-addr" property
-    " i2c-hid" eval-module-xt execute
+    rot encode-int 2swap property
+    res h# 10 + le-w@ encode-int " reg" property
+    eval-module-xt execute
   finish-device
+;
+
+\ The name for people tells which side an amplifier is for: 2 is both
+: amp-channel ( -- n )
+  " Left" dev-has? if 0 exit then
+  " Right" dev-has? if 1 else 2 then
+;
+
+: make-i2c-node ( -- )
+  " PNP0C50" dev-has? if
+    " i2c-hid" hid-register " hid-descr-addr" make-node exit
+  then
+  " MX98927" dev-has? if
+    " max98927" amp-channel " channel" make-node
+  then
 ;
 
 : scan-table ( addr -- )
@@ -231,12 +250,7 @@ headerless
       i 5 + c@ 1 = i 1+ le-w@ h# 13 h# 60 within and if
         i h# 12 + our-bus? if
           i over enclosing-device if
-            dev-start dev-end over - " PNP0C50" $search if
-              drop
-              i h# 10 + le-w@ to hid-target
-              hid-register to hid-reg
-              make-hid-node
-            then
+            i to res make-i2c-node
           then
         then
       then
