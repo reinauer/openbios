@@ -661,6 +661,66 @@ def test_menu_pointer(t, kind):
         assert number(c, 'charges') > 0, 'the battery was not asked'
 
 
+@case('wifi-crypto', 'wifi')
+def test_wifi_crypto(t):
+    """The cryptography for wireless networks, with examples from the
+    standards."""
+    def s(data):
+        return '" "(%s)"' % (data if isinstance(data, str) else
+                             data.encode().hex())
+
+    key = '2b7e151628aed2a6abf7158809cf4f3c'
+    text = '6bc1bee22e409f96e93d7e117393172aae2d8a57'
+    ccm = 'c0c1c2c3c4c5c6c7c8c9cacbcccdcecf'
+    nonce = '00000003020100a0a1a2a3a4a5'
+    plain = bytes(range(8, 31)).hex()
+    cipher = '588c979a61c663d2f066d0c2c0f989806d5f6b61dac38417e8d12cfdf926e0'
+    tests = [
+        # IEEE 802.11, J.4
+        (32, '%s %s out (wifi-psk)' % (s(b'password'.hex()),
+                                       s(b'IEEE'.hex())),
+         'f42c6fc52df0ebef9ebb4b90b38a5f902e83fe1b135a70e23aed762e9710a12e'),
+        # RFC 2202 and RFC 4231, test case 2
+        (20, '%s %s out false (hmac)' % (
+            s(b'Jefe'.hex()), s(b'what do ya want for nothing?'.hex())),
+         'effcdf6ae5eb2fa2d27416d5f184df9c259a7c79'),
+        (32, '%s %s out true (hmac)' % (
+            s(b'Jefe'.hex()), s(b'what do ya want for nothing?'.hex())),
+         '5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843'),
+        # IEEE 802.11, J.3.2, test case 2
+        (24, '%s " prefix" %s out d# 24 false (wifi-prf)' % (
+            s(b'Jefe'.hex()), s(b'what do ya want for nothing?'.hex())),
+         '51f4de5b33f249adf81aeb713a3c20f4fe631446fabdfa58'),
+        # RFC 4493, examples 2 and 3 in one length each
+        (16, '%s drop %s out (aes-cmac)' % (s(key), s(text[:32])),
+         '070a16b46b4d4144f79bdd9dd04a287c'),
+        # RFC 3394, 4.1
+        (16, '%s drop %s out (aes-unwrap) 0= abort" unwrap"' % (
+            s(bytes(range(16)).hex()),
+            s('1fa68b0a8112b447aef34bd8fb5a7b829d3e862371d2cfe5')),
+         '00112233445566778899aabbccddeeff'),
+        # RFC 3610, packet vector 1
+        (31, '%s out swap move %s drop %s drop %s out d# 23 (ccm-encrypt)' % (
+            s(plain), s(ccm), s(nonce), s(bytes(range(8)).hex())), cipher),
+        (23, '%s out swap move %s drop %s drop %s out d# 31 (ccm-decrypt) '
+         '0= abort" ccm"' % (s(cipher), s(ccm), s(nonce),
+                             s(bytes(range(8)).hex())), plain),
+    ]
+    with t.boot() as c:
+        c.command('hex create out 100 allot')
+        for size, line, want in tests:
+            answer = c.command('out 100 erase ' + line)
+            assert not BAD.search(answer), answer
+            answer = c.command('out d# %d bounds ?do i c@ 100 or u. loop' %
+                               size)
+            got = ''.join(re.findall(r'\b1([0-9A-Fa-f]{2})\b', answer))
+            equal(got.lower(), want, line)
+        answer = c.command('out 7 + dup c@ 1 xor swap c! %s drop %s drop %s '
+                           'out d# 31 (ccm-decrypt) .' %
+                           (s(ccm), s(nonce), s(bytes(range(8)).hex())))
+        assert ' 0  ok' in answer, 'damaged data: ' + answer
+
+
 @case('interrupt-map', 'mac', 'newworld')
 def test_interrupt_map(t):
     """Entries for other functions than 0 match under the mask."""

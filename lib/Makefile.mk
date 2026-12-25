@@ -15,6 +15,7 @@ lib-y := \
 
 lib-$(CONFIG_DRIVER_FW_CFG) += fw_cfg.o
 lib-$(CONFIG_OFMEM)         += ofmem_common.o
+lib-$(CONFIG_WIFI)          += $(addprefix wifi/,aes.o hash.o words.o)
 ifneq ($(filter y,$(CONFIG_ARM) $(CONFIG_ARM64) $(CONFIG_RISCV64)),)
 lib-$(if $(CONFIG_HOST_UNIX),,y) += fdt.o startup.o
 endif

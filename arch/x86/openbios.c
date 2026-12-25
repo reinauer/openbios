@@ -13,6 +13,7 @@
 #include "libopenbios/console.h"
 #include "libopenbios/efi.h"
 #include "libopenbios/heap.h"
+#include "libopenbios/wifi.h"
 #include "asm/types.h"
 #include "kernel/kernel.h"
 #include "kernel/stack.h"
@@ -129,6 +130,32 @@ static void x86_pci_map_io(void)
 #endif
 }
 
+#ifdef CONFIG_WIFI
+/* ( adr len -- ok? ) random numbers of the processor */
+static void x86_random(void)
+{
+	int len = POP(), i, tries;
+	uint8_t *p = cell2pointer(POP());
+	uint32_t eax = 0, ebx = 0, ecx = 0, edx = 0, value;
+	uint8_t ok = 0;
+
+	if (x86_has_cpuid())
+		x86_cpuid(1, &eax, &ebx, &ecx, &edx);
+	if (!(ecx & 1U << 30))
+		RET(0);
+	for (i = 0; i < len; i++) {
+		for (tries = 0, ok = 0; !(i & 3) && !ok; tries++) {
+			__asm__ __volatile__(".byte 0x0f, 0xc7, 0xf0\n\tsetc %1"
+					     : "=a"(value), "=qm"(ok) : : "cc");
+			if (!ok && tries == 100)
+				RET(0);
+		}
+		p[i] = value >> 8 * (i & 3);
+	}
+	PUSH(-1);
+}
+#endif
+
 #ifdef CONFIG_DRIVER_I2C_HID
 /* ( -- addr | 0 ) */
 static void x86_acpi_rsdp(void)
@@ -184,6 +211,10 @@ arch_init( void )
 #endif
 #ifdef CONFIG_DRIVER_I2C_HID
 	bind_func("(acpi-rsdp)", x86_acpi_rsdp);
+#endif
+#ifdef CONFIG_WIFI
+	wifi_init();
+	bind_func("(cpu-random)", x86_random);
 #endif
 	bind_func("(port-insw)", x86_port_insw);
 	bind_func("(port-outsw)", x86_port_outsw);
