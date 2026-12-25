@@ -328,6 +328,14 @@ aux-ring ring-reset
   h# 7e kbd-fifo-push
 ;
 
+: kbd-fifo-push-f4 ( -- )
+  h# 1b kbd-fifo-push
+  h# 5b kbd-fifo-push
+  h# 31 kbd-fifo-push
+  h# 34 kbd-fifo-push
+  h# 7e kbd-fifo-push
+;
+
 : kbd-handle-ext ( set1 -- )
   false to key-ext?
   dup h# 80 and if drop exit then
@@ -342,6 +350,8 @@ aux-ring ring-reset
     h# 47 of h# 48 kbd-fifo-push-csi endof   \ Home:   ESC [ H
     h# 4f of h# 46 kbd-fifo-push-csi endof   \ End:    ESC [ F
     h# 53 of kbd-fifo-push-del endof         \ Delete: ESC [ 3 ~
+    \ Chromebooks have a key for the overview of the windows in place of F4
+    h# 12 of kbd-fifo-push-f4 endof
   endcase
 ;
 
@@ -361,6 +371,7 @@ aux-ring ring-reset
     h# b6 of false to key-rshift? exit endof
     h# 1d of true  to key-ctrl?   exit endof
     h# 9d of false to key-ctrl?   exit endof
+    h# 3e of kbd-fifo-push-f4     exit endof     \ F4: ESC [ 1 4 ~
     h# 3a of
       key-caps? if
         false to key-caps?

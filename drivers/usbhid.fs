@@ -284,6 +284,17 @@ false instance value hid-abort?
   true
 ;
 
+: hid-queue-ansi-f4 ( -- queued? )
+  hid-keybuf 0= if false exit then
+  kbd-buf-size hid-keycount - 5 < if false exit then
+  h# 1b hid-queue-key
+  h# 5b hid-queue-key
+  h# 31 hid-queue-key
+  h# 34 hid-queue-key
+  h# 7e hid-queue-key
+  true
+;
+
 : hid-emit-usage ( usage mods -- queued? )
   over case
     h# 52 of 2drop h# 41 hid-queue-ansi exit endof     \ Up    -> ESC [ A
@@ -293,6 +304,7 @@ false instance value hid-abort?
     h# 4a of 2drop h# 48 hid-queue-ansi exit endof     \ Home  -> ESC [ H
     h# 4d of 2drop h# 46 hid-queue-ansi exit endof     \ End   -> ESC [ F
     h# 4c of 2drop hid-queue-ansi-del   exit endof     \ Del   -> ESC [ 3 ~
+    h# 3d of 2drop hid-queue-ansi-f4    exit endof     \ F4    -> ESC [ 1 4 ~
   endcase
   hid-xlate-usage ?dup if
     hid-queue-key true
