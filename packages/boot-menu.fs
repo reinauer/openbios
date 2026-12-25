@@ -47,6 +47,7 @@ fcode-version3
 " turn-screen"        find-xt value turn-screen-xt
 " (turn-sideways?)"   find-xt value turn-sideways-xt
 " (follow-direction)" find-xt value follow-xt
+" tablet-mode?"      find-xt value tablet-xt
 " (to)"               find-xt value to-xt
 " line#"              find-xt value line#-xt
 " column#"            find-xt value col#-xt
@@ -1856,6 +1857,7 @@ create ptr-rgb
 \ The pointing devices that are open. The touch screen reports positions,
 \ the others movements.
 3 constant #PTRS
+1 constant PTR-PAD
 2 constant PTR-TOUCH
 #PTRS cells buffer: ptr-ihs
 #PTRS cells buffer: ptr-buttons
@@ -2040,13 +2042,27 @@ false value ptr-shown?
 ;
 
 \ Handle the reports that a device has, up to a click
+\ The touchpad of a tablet is on the back, below the fingers
+false value pad-off?
+0 value pad-poll-at
+
+: ptr-ignored? ( -- flag )
+  ptr-slot PTR-PAD <> tablet-xt 0= or if false exit then
+  pad-poll-at get-msecs - 0<= if
+    get-msecs d# 300 + to pad-poll-at
+    tablet-xt execute to pad-off?
+  then
+  pad-off?
+;
+
 : ptr-poll-slot ( slot -- kcode | 0 )
   to ptr-slot
   2                                    ( ms )
   begin ptr-slot ptr-method ptr-slot ptr-ih @ $call-method while
     ptr-slot cells ptr-buttons + >r    ( x y buttons )
     r@ @ invert over and 1 and         ( x y buttons click? )
-    swap r> ! >r
+    swap r> !                          ( x y click? )
+    ptr-ignored? if 3drop 0 0 0 then >r
     ptr-position
     r> if ptr-move ptr-click-xt execute exit then
     1                                  \ 0 would wait for an event
@@ -2766,7 +2782,7 @@ false value wn-looking?
     i to ptr-slot
     ptr-slot ptr-ih @ if
       begin 1 ptr-slot ptr-method ptr-slot ptr-ih @ $call-method while
-        nip nip 1 and if true unloop exit then
+        nip nip 1 and ptr-ignored? 0= and if true unloop exit then
       repeat
     then
   loop
