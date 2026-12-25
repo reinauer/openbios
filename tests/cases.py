@@ -855,6 +855,38 @@ def test_wifi_open(t):
         equal(ap.errors, [], 'errors of the access point')
 
 
+@case('wifi-picker', 'wifi')
+def test_wifi_picker(t):
+    """Choose a network in the graphical boot menu."""
+    net = wifiap.Network(SSID, b'\2\0\0\0\1\1', password=PASSWORD)
+    near = wifiap.Network('Old', b'\2\0\0\0\1\2', 1, 40, PASSWORD, group=2)
+    with wifiap.AccessPoint([near, net]) as ap, boot_wifi(t, ap) as c:
+        def key(text, wanted, what):
+            start = time.monotonic()
+            c.proc.stdin.write(text.encode())
+            while not wanted():
+                assert time.monotonic() < start + 15, what
+                time.sleep(0.05)
+
+        start = len(c.log)
+        c.send('" screen" output boot-menu " ttya" output')
+        time.sleep(3)
+        # The network that is not supported has the best signal, so it is
+        # the first one. Enter on it does nothing.
+        c.proc.stdin.write(b'w')
+        time.sleep(1)
+        key('\r\x1b[B\rwrong horse\r', lambda: 'wrong MIC' in ap.errors,
+            'no connection with a wrong password')
+        time.sleep(1)
+        key(PASSWORD + '\r', lambda: net.state == 'connected',
+            'no connection with the password')
+        time.sleep(1)
+        c.send('\x1b')
+        c.wait(PROMPT, 10, start)
+        out = c.command('printenv wifi-network')
+        assert '= ' + SSID in out, out
+
+
 @case('interrupt-map', 'mac', 'newworld')
 def test_interrupt_map(t):
     """Entries for other functions than 0 match under the mask."""

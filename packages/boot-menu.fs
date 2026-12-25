@@ -56,6 +56,14 @@ fcode-version3
 " (boot-default)"     find-xt value boot-default-xt
 " auto-boot-timeout"  find-xt value boot-timeout-xt
 " boot-device"        find-xt value boot-device-xt
+" (attended)"         find-xt value attended-xt
+" wifi-network"       find-xt value wifi-network-xt
+" wifi-count"         find-xt value wifi-count-xt
+" (wifi-look)"        find-xt value wifi-look-xt
+" (wifi-row)"         find-xt value wifi-row-xt
+" (wifi-usable?)"     find-xt value wifi-usable-xt
+" (wifi-join)"        find-xt value wifi-join-xt
+" (wifi-error$)"      find-xt value wifi-error-xt
 
 : disp-ih ( -- ih )
   display-ih-xt ?dup if execute else 0 then
@@ -167,6 +175,7 @@ d# 243 constant COL-BATT-OK     \ #2e9e3c level of a full battery
 8  constant BADGE-MACOS
 9  constant BADGE-BSD
 10 constant BADGE-WIN
+11 constant ICON-WIFI
 
 \ 16 UI palette entries (R, G, B triples for indices 16..31)
 create ui-theme-rgb
@@ -703,6 +712,7 @@ h# 106 constant KEY-ESC
 h# 107 constant KEY-ENTER
 h# 108 constant KEY-BS
 h# 109 constant KEY-PICK       \ mouse click on another entry
+h# 10b constant KEY-NETWORKS   \ click on the button for networks
 h# 10a constant KEY-RESCAN     \ a USB device was plugged in or removed
 
 : wait-next-key? ( -- flag )
@@ -929,6 +939,7 @@ d# 24  constant ENT-SUB-MAX
 4 constant FLAG-NET
 8 constant FLAG-EFI
 h# 10 constant FLAG-ROOT                \ holds a system, but no boot loader for UEFI
+h# 40 constant FLAG-WIFI
 h# 20 constant FLAG-RAW                 \ no file system that we know
 
 0 constant MEDIA-HDD
@@ -969,6 +980,10 @@ d# 256 buffer: probe-buf
 
 : ent-flags ( idx -- flags )
   ent-addr E-FLAGS + @
+;
+
+: set-label ( str len idx -- )
+  ent-addr >r ENT-LBL-MAX 1- min dup r@ E-LLEN + ! r> E-LBL + swap move
 ;
 
 : trim-str ( str len -- str' len' )
@@ -1504,13 +1519,29 @@ d# 512 buffer: blk0-buf
   add-entry
 ;
 
+: wifi-node? ( phandle -- flag )
+  " connect-stored" rot find-method dup if nip then
+  wifi-join-xt 0<> and
+;
+
+: wifi-name ( -- str len )
+  wifi-network-xt ?dup if execute else 0 0 then
+  dup 0= if 2drop " Wireless" then
+;
+
 : probe-net-dev ( phandle -- )
   pkg-path-xt 0= if drop exit then
   \ Without a driver, the card cannot be used
   " read" 2 pick find-method if drop else drop exit then
-  pkg-path-xt execute
-  dup 0<= if 2drop exit then
-  " Network Boot" " Netboot" ICON-NET BADGE-NONE FLAG-NET add-entry
+  dup pkg-path-xt execute              ( phandle path len )
+  dup 0<= if 3drop exit then
+  \ A wireless card has the name of its network
+  2 pick wifi-node? if
+    wifi-name " Wi-Fi Boot" ICON-WIFI BADGE-NONE FLAG-NET FLAG-WIFI or
+  else
+    " Network Boot" " Netboot" ICON-NET BADGE-NONE FLAG-NET
+  then
+  add-entry drop
 ;
 
 : scan-tree-node ( phandle -- )
@@ -1580,6 +1611,17 @@ d# 2   constant CARD-THICK
 0 value dt-x
 0 value dt-cx
 
+\ Three dots in the corner of the tile open the list of networks
+d# 24 constant NET-BTN-SZ
+: draw-net-button ( -- )
+  COL-SHADOW COL-SHADOW dt-x CARD-SZ + NET-BTN-SZ - d# 3 - card-y d# 3 +
+  NET-BTN-SZ d# 16 d# 8 1 ui-bordered-rrect
+  3 0 do
+    COL-TEXT dt-x CARD-SZ + NET-BTN-SZ - d# 3 + i d# 6 * + card-y d# 11 + 2
+    ui-fill-circle
+  loop
+;
+
 : draw-tile ( slot-idx entry-idx -- )
   to dt-ent
   TILE-STEP * row-x0 + to dt-x
@@ -1600,6 +1642,8 @@ d# 2   constant CARD-THICK
     dt-ent ent-icon dt-ent ent-badge dt-x d# 16 + card-y d# 16 + COL-BG
     ui-draw-icon
   then
+
+  dt-ent ent-flags FLAG-WIFI and if draw-net-button then
 
   \ Centered volume label (clamped to 14 chars so adjacent labels never overlap)
   dt-ent ent-label d# 14 min
@@ -1639,6 +1683,11 @@ d# 128 buffer: status-buf
   status-buf status-len
 ;
 
+: wifi-entry? ( -- flag )              \ is there one?
+  num-entries 0 ?do i ent-flags FLAG-WIFI and if true unloop exit then loop
+  false
+;
+
 : draw-footer ( -- )
   \ Clear bottom info/hint strip
   COL-BG 0 screen-height ui-fh d# 2 * - d# 18 -
@@ -1650,7 +1699,10 @@ d# 128 buffer: status-buf
   COL-SUBTEXT COL-BG ui-draw-text-center
 
   \ Subtle keyboard shortcut bar
-  " <-/-> Select   Enter Boot   R Rescan   E Eject   Esc Prompt"
+  " <-/-> Select   Enter Boot   R Rescan   E Eject   W Wi-Fi   Esc Prompt"
+  wifi-entry? 0= if
+    2drop " <-/-> Select   Enter Boot   R Rescan   E Eject   Esc Prompt"
+  then
   screen-width 2/ screen-height ui-fh - d# 8 -
   COL-HINT COL-BG ui-draw-text-center
 ;
@@ -1857,6 +1909,12 @@ false value ptr-shown?
 \ A click on the selected tile boots it, one on another tile selects that
 : ptr-click ( -- kcode | 0 )
   ptr-tile? if
+    dup ent-flags FLAG-WIFI and if
+      ptr-y card-y NET-BTN-SZ + <
+      over scroll-off - TILE-STEP * row-x0 + CARD-SZ + d# 32 - ptr-x < and if
+        to click-sel KEY-NETWORKS exit
+      then
+    then
     dup cur-sel = if drop KEY-ENTER else to click-sel KEY-PICK then exit
   then
   ptr-y card-y card-y CARD-SZ + between 0= if 0 exit then
@@ -1868,6 +1926,9 @@ false value ptr-shown?
   then
   0
 ;
+
+\ What a click means on the screen that is shown
+' ptr-click value ptr-click-xt
 
 0 value pm-x
 0 value pm-y
@@ -1901,7 +1962,7 @@ false value ptr-shown?
     r@ @ invert over and 1 and         ( x y buttons click? )
     swap r> ! >r
     ptr-position
-    r> if ptr-move ptr-click exit then
+    r> if ptr-move ptr-click-xt execute exit then
     1                                  \ 0 would wait for an event
   repeat
   0
@@ -2094,10 +2155,268 @@ false value boot-quiet?
 ;
 
 \ ---------------------------------------------------------------------------
+\ Wireless Networks
+\ ---------------------------------------------------------------------------
+
+0 value wn-ih                          \ the card
+0 value wn-sel
+0 value wn-top                         \ first one that is shown
+0 value wn-rows
+0 value wn-x
+0 value wn-y
+0 value wn-w
+0 value wn-h                           \ height of a line
+false value wn-pass?                   \ is a password being entered?
+
+: wn-count ( -- n ) wifi-count-xt execute ;
+: wn-row ( i -- name len channel signal security ) wifi-row-xt execute ;
+: wn-usable? ( i -- flag ) wn-row >r 2drop 2drop r> wifi-usable-xt execute ;
+
+: wn-layout ( -- )
+  screen-width d# 40 - ui-fw d# 44 * d# 60 + min to wn-w
+  screen-width wn-w - 2/ to wn-x
+  ui-fh d# 14 + to wn-h
+  screen-height d# 280 - wn-h / 1 max d# 12 min to wn-rows
+  screen-height wn-rows wn-h * - 2/ to wn-y
+  screen-width PILL-W - 2/ to pill-x
+  wn-y wn-rows wn-h * + d# 18 + to pill-y
+;
+
+: wn-message ( str len col -- )
+  >r
+  COL-LOCK-BG 0 pill-y PILL-H + d# 8 + screen-width ui-fh d# 6 + ui-rect
+  screen-width 2/ pill-y PILL-H + d# 10 + r> COL-LOCK-BG
+  ui-draw-text-center
+;
+
+: wn-bars ( x y signal -- )            \ four of them for a strong signal
+  dup d# 56 < if drop 4 else
+    dup d# 68 < if drop 3 else d# 80 < if 2 else 1 then then
+  then
+  4 0 do                               ( x y level )
+    dup i > if COL-BULLET else COL-PILL-RIM then
+    3 pick i d# 7 * +  3 pick ui-fh + i 1+ ui-fh * 4 / -
+    5 i 1+ ui-fh * 4 / ui-rect
+  loop
+  3drop
+;
+
+: wn-lock ( x y -- )
+  COL-LOCK-SUB 2 pick 6 + 2 pick ui-fh 2/ + 1- 5 2 ui-stroke-circle
+  COL-LOCK-SUB -rot ui-fh 2/ + d# 12 ui-fh 2/ 2 - ui-rect
+;
+
+: wn-draw-row ( slot -- )
+  dup wn-h * wn-y +                    ( slot y )
+  swap wn-top + swap                   ( i y )
+  over wn-sel = if
+    COL-LOCK-BG wn-x 2 pick wn-w wn-h ui-rect
+    COL-PILL-RIM COL-PILL-BG wn-x 3 pick 1+ wn-w wn-h 2 - 6 1 ui-bordered-rrect
+    COL-PILL-BG
+  else
+    COL-LOCK-BG wn-x 2 pick wn-w wn-h ui-rect
+    COL-LOCK-BG
+  then to dt-x                         ( i y )
+  over wn-count >= if 2drop exit then
+  d# 7 +                               ( i y )
+  over wn-row                          ( i y name len channel signal security )
+  swap >r nip                          ( i y name len security  R: signal )
+  wn-x wn-w + d# 48 - 4 pick r> wn-bars          ( i y name len security )
+  if wn-x wn-w + d# 76 - 3 pick wn-lock then     ( i y name len )
+  d# 32 min wn-x d# 14 + 3 pick        ( i y name len x y )
+  5 pick wn-usable? if COL-BULLET else COL-LOCK-SUB then
+  dt-x ui-draw-text                    ( i y )
+  2drop
+;
+
+: wn-draw-list ( -- )
+  wn-sel wn-top < if wn-sel to wn-top then
+  wn-sel wn-top wn-rows + >= if wn-sel wn-rows - 1+ to wn-top then
+  wn-rows 0 ?do i wn-draw-row loop
+;
+
+: wn-draw-pill ( -- )
+  wn-pass? if 0 COL-PILL-RIM draw-pw-pill else
+    COL-LOCK-BG pill-x d# 10 - pill-y d# 2 - PILL-W d# 20 + PILL-H d# 4 + ui-rect
+  then
+;
+
+: wn-draw-hint ( -- )
+  COL-LOCK-BG 0 screen-height ui-fh - d# 14 - screen-width ui-fh d# 14 + ui-rect
+  wn-pass? if
+    " Enter Connect   Esc Back to the list"
+  else
+    " Up/Down Select   Enter Connect   R Rescan   Esc Back"
+  then
+  screen-width 2/ screen-height ui-fh - d# 8 - COL-LOCK-SUB COL-LOCK-BG
+  ui-draw-text-center
+;
+
+: wn-forget ( -- ) gui-pw-buf PW-MAX 0 fill 0 to gui-pw-len ;
+
+\ Look for networks, and begin with the stored one
+: wn-look ( -- )
+  false to wn-pass? wn-forget 0 to wn-sel 0 to wn-top
+  COL-LOCK-BG 0 0 screen-width screen-height ui-rect
+  ICON-WIFI BADGE-NONE screen-width 2/ d# 32 - wn-y d# 64 - ui-fh - d# 18 -
+  COL-LOCK-BG ui-draw-icon
+  " Looking for wireless networks" screen-width 2/ wn-y ui-fh - d# 10 -
+  COL-BULLET COL-LOCK-BG ui-draw-text-center
+  wn-ih wifi-look-xt execute
+  wn-count 0 ?do
+    i wn-row 3drop wifi-name $= if i to wn-sel then
+  loop
+  COL-LOCK-BG 0 wn-y ui-fh - d# 10 - screen-width ui-fh ui-rect
+  wn-count if " Choose a wireless network" else " No wireless networks found" then
+  screen-width 2/ wn-y ui-fh - d# 10 - COL-BULLET COL-LOCK-BG
+  ui-draw-text-center
+  wn-draw-list wn-draw-hint
+;
+
+: wn-click ( -- kcode | 0 )
+  ptr-y screen-height ui-fh - d# 14 - >= if KEY-ESC exit then
+  wn-pass? ptr-y pill-y pill-y PILL-H + between and
+  ptr-x pill-x PILL-W + d# 34 - pill-x PILL-W + between and if
+    KEY-ENTER exit
+  then
+  ptr-x wn-x wn-x wn-w + between 0=  ptr-y wn-y < or if 0 exit then
+  ptr-y wn-y - wn-h / dup wn-rows < if
+    wn-top + dup wn-count < if to click-sel KEY-PICK exit then
+  then
+  drop 0
+;
+
+: wn-key ( -- kcode )
+  begin
+    ptr-on? if ptr-show then
+    has-key? if ptr-hide read-ui-key exit then
+    ptr-on? if ptr-poll ?dup if ptr-hide exit then else 4 ms then
+  again
+;
+
+\ Connect to the selected network, with the password that was entered
+: wn-connect ( -- ok? )
+  " Connecting..." COL-BULLET wn-message
+  wn-sel gui-pw-buf gui-pw-len wifi-join-xt execute
+  wn-forget
+  dup 0= if drop true exit then
+  wn-pass? if shake-pw-pill then
+  wifi-error-xt execute COL-LOCK-ERR wn-message
+  false
+;
+
+\ A network was chosen from the list
+: wn-choose ( -- ok? )
+  wn-count 0= if false exit then
+  wn-sel wn-usable? 0= if
+    " This kind of security is not supported" COL-LOCK-ERR wn-message
+    false exit
+  then
+  wn-sel wn-row >r 2drop 2drop r> 0= if wn-connect exit then
+  true to wn-pass? wn-forget wn-draw-pill wn-draw-hint
+  " Password" COL-LOCK-SUB wn-message
+  false
+;
+
+: wn-leave-pass ( -- )
+  false to wn-pass? wn-forget wn-draw-pill wn-draw-hint
+  " " COL-LOCK-SUB wn-message
+;
+
+: wn-move ( n -- )
+  wn-pass? wn-count 0= or if drop exit then
+  wn-sel + 0 max wn-count 1- min to wn-sel wn-draw-list
+;
+
+\ Characters of a password, and commands while there is no password field
+: wn-char ( char -- )
+  wn-pass? if
+    gui-pw-len PW-MAX < if
+      gui-pw-buf gui-pw-len + c!  gui-pw-len 1+ to gui-pw-len
+      0 COL-PILL-RIM draw-pw-pill
+    else drop then
+    exit
+  then
+  dup h# 72 = swap h# 52 = or if wn-look then    \ r, R
+;
+
+: wn-loop ( -- connected? )
+  begin
+    wn-key case
+      KEY-UP   of -1 wn-move endof
+      KEY-DOWN of 1 wn-move endof
+      KEY-PICK of
+        wn-pass? if wn-leave-pass then
+        click-sel to wn-sel wn-draw-list
+        wn-choose if true exit then
+      endof
+      KEY-ENTER of
+        wn-pass? if gui-pw-len if wn-connect else false then else wn-choose then
+        if true exit then
+      endof
+      KEY-ESC of
+        wn-pass? 0= if false exit then
+        wn-leave-pass
+      endof
+      KEY-BS of
+        gui-pw-len if
+          gui-pw-len 1- to gui-pw-len
+          0 gui-pw-buf gui-pw-len + c!
+          0 COL-PILL-RIM draw-pw-pill
+        then
+      endof
+      dup bl h# 7e between if dup wn-char then
+    endcase
+  again
+;
+
+\ Let the user choose a network for the card
+: run-wifi-screen ( ih -- connected? )
+  to wn-ih wn-layout
+  ['] wn-click to ptr-click-xt
+  wn-look wn-loop
+  wn-forget
+  ['] ptr-click to ptr-click-xt
+;
+
+\ The card of the selected entry, only for looking around
+: wifi-open ( -- ih | 0 )
+  probe-reset
+  cur-sel ent-path probe-cat " :scan" probe-cat
+  probe-buf probe-len safe-open-dev
+;
+
+0 value wifi-held                      \ keeps the connection for booting
+
+: wifi-release ( -- )
+  wifi-held ?dup if safe-close-dev 0 to wifi-held then
+;
+
+\ Connect before we boot. Without a network, or if that does not work, there
+\ is the list.
+: wifi-connect ( -- ok? )
+  wifi-open dup to wifi-held 0= if false exit then
+  " connect-stored" wifi-held $call-method 0= if true exit then
+  wifi-held run-wifi-screen
+  dup 0= if wifi-release then
+;
+
+\ The button and the key for the list
+: choose-network ( -- )
+  cur-sel ent-flags FLAG-WIFI and 0= if
+    num-entries 0 ?do i ent-flags FLAG-WIFI and if i to cur-sel leave then loop
+  then
+  cur-sel ent-flags FLAG-WIFI and 0= if exit then
+  wifi-open ?dup if dup run-wifi-screen drop safe-close-dev then
+  wifi-name cur-sel set-label
+;
+
+\ ---------------------------------------------------------------------------
 \ Text-Mode Fallback Boot Picker (for -nographic serial consoles)
 \ ---------------------------------------------------------------------------
 
 : run-text-picker ( -- )
+  attended-xt ?dup if execute then
   begin
     scan-boot-entries
     cr ." === OpenBIOS Boot Menu ===" cr
@@ -2167,11 +2486,17 @@ false value boot-quiet?
   cur-sel ent-flags FLAG-SHELL and cur-sel ent-path nip 0<= or if
     picker-leave false exit
   then
+  cur-sel ent-flags FLAG-WIFI and if
+    cur-sel ent-label draw-starting
+    wifi-connect 0= if draw-picker-screen true exit then
+    wifi-name cur-sel set-label
+  then
   cur-sel ent-label draw-starting
   ptr-close ui-free-gui
   true to boot-quiet?
   boot-selected
   false to boot-quiet?
+  wifi-release
   boot-failed
   picker-enter dup if draw-picker-screen then
 ;
@@ -2193,6 +2518,11 @@ false value boot-quiet?
 
   begin
     read-ui-event case
+      KEY-NETWORKS of
+        click-sel to cur-sel choose-network draw-picker-screen
+      endof
+      h# 77 of choose-network draw-picker-screen endof         \ w
+      h# 57 of choose-network draw-picker-screen endof         \ W
       KEY-PICK of
         cur-sel scroll-off
         click-sel to cur-sel

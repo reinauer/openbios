@@ -16,13 +16,14 @@ Icons (64x64):
   8: b_macos - 24x24 corner circular Mac OS badge overlay
   9: b_bsd   - 24x24 corner circular BSD badge overlay
  10: b_win   - 24x24 corner circular Windows badge overlay
+ 11: wifi    - Network boot over a wireless card
 
 Binary "OBIC" format:
   Header (12 bytes):
     [0..3]  "OBIC"
     [4..5]  width      (BE u16, 64)
     [6..7]  height     (BE u16, 64)
-    [8]     icon_count (u8, 11)
+    [8]     icon_count (u8, 12)
     [9]     ncolors    (u8, 160)
     [10]    base_idx   (u8, 32)   -- palette indices [32..191]
     [11]    reserved   (u8, 0)
@@ -62,6 +63,7 @@ ICON_NAMES = [
     "b_macos",
     "b_bsd",
     "b_win",
+    "wifi",
 ]
 
 
@@ -293,6 +295,18 @@ def make_net():
     return add_shadow(img, dy=8, blur=9, opacity=95)
 
 
+def make_wifi():
+    """Network boot over a wireless card: the same tile, with waves."""
+    img = make_rounded_tile((72, 164, 242), (34, 96, 188), (24, 72, 148, 255))
+    d = ImageDraw.Draw(img)
+    white = (244, 248, 255, 245)
+    d.ellipse((114, 170, 142, 198), fill=white)
+    for r in (46, 82, 118):
+        d.arc((128 - r, 184 - r, 128 + r, 184 + r), start=225, end=315,
+              fill=white, width=16)
+    return add_shadow(img, dy=8, blur=9, opacity=95)
+
+
 def make_shell():
     """OpenBIOS Prompt / Firmware Console dark terminal icon."""
     img = make_rounded_tile((54, 58, 66), (30, 32, 38), (22, 24, 28, 255))
@@ -469,6 +483,7 @@ def main():
         make_badge_macos,
         make_badge_bsd,
         make_badge_win,
+        make_wifi,
     ]
     raw_icons = [fn().resize((W, H), Image.Resampling.LANCZOS) for fn in makers]
 
@@ -478,7 +493,7 @@ def main():
         if idx == 5:  # padlock on pure black
             rgb_list.append(im.convert("RGB"))
             mask_list.append([[True] * W for _ in range(H)])
-        elif idx >= 6:  # crisp corner badges
+        elif 6 <= idx <= 10:  # crisp corner badges
             rgb, opq = composite_for_picker(im, bg=(220, 220, 224), alpha_thresh=96)
             rgb_list.append(rgb)
             mask_list.append(opq)
@@ -556,7 +571,7 @@ def main():
         print(f"  {name:8s}: {len(blob):4d} bytes")
 
     if len(sys.argv) > 1:
-        # Render realistic composited preview (HDD+Linux, CD+MacOS, USB+EFI, HDD+BSD, USB+Win, Net, Shell, Lock)
+        # Render realistic composited preview (HDD+Linux, CD+MacOS, USB+EFI, HDD+BSD, USB+Win, Net, Wi-Fi, Shell, Lock)
         combos = [
             (0, 7),   # HDD + Linux
             (1, 8),   # CD + Mac OS
@@ -564,6 +579,7 @@ def main():
             (0, 9),   # HDD + BSD
             (2, 10),  # USB stick + Windows
             (3, -1),  # Net
+            (11, -1), # Wi-Fi
             (4, -1),  # OpenBIOS shell
             (5, -1),  # Lock on black
         ]
