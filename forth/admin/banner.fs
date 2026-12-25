@@ -151,11 +151,18 @@ create (builtin-banner-buf) d# 128 allot
   false
 ;
 
+\ What is in the sockets, if the firmware can tell. Some of it is not in "reg".
+: (memory-property) ( str len -- addr len true | false )
+  " /memory" find-dev 0= if 2drop false exit then
+  get-package-property 0=
+;
+
 0 value (bn-acells)
 0 value (bn-scells)
 0 value (bn-mem-mib)
 
 : (banner-memory-mib) ( -- mib )
+  " installed-size" (memory-property) if decode-int nip nip exit then
   " /" find-dev 0= if 0 exit then
   dup " #address-cells" rot get-package-property 0= if
     decode-int nip nip
@@ -186,6 +193,14 @@ create (builtin-banner-buf) d# 128 allot
   repeat
   2drop
   (bn-mem-mib)
+;
+
+: (banner-memory) ( mib -- )
+  dup h# 3ff and if (.bn-dec) ." MB" else d# 10 rshift (.bn-dec) ." GB" then
+  " memory-type" (memory-property) if
+    decode-string 2swap 2drop ."  (" type ." )"
+  then
+  ."  memory installed"
 ;
 
 : (bn-idprom) ( -- addr true | false )
@@ -345,12 +360,12 @@ create (net-path) d# 128 allot
     ." No Keyboard"
   then
 
-  \ Line 2: <oem-banner | OpenBIOS v<ver> (<date>)>, <N> MB memory installed[, Serial #<n>]
+  \ Line 2: <oem-banner | OpenBIOS v<ver> (<date>)>, <N>GB (<type>) memory installed[, Serial #<n>]
   (bn-cr) dup spaces
   oem-banner? if oem-banner else builtin-banner then
   type
   (banner-memory-mib) ?dup if
-    ." , " (.bn-dec) ."  MB memory installed"
+    ." , " (banner-memory)
   then
   (bn-idprom) if
     ." , Serial #"

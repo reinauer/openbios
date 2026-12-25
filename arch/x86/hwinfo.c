@@ -67,6 +67,9 @@ struct x86_hwinfo {
 	char cpuid_brand[64];
 	uint32_t cpu_mhz;
 	uint32_t cpu_count;
+	uint32_t mem_mib;
+	uint8_t mem_type;
+	uint16_t mem_speed;
 };
 
 static uint8_t byte_checksum(const uint8_t *buf, size_t len)
@@ -115,6 +118,68 @@ static const char *smbios_get_string(const uint8_t *strtab, const uint8_t *end,
 		cur++;
 	}
 	return NULL;
+}
+
+static uint16_t get_le16(const uint8_t *p)
+{
+	return p[0] | (p[1] << 8);
+}
+
+/* Type 17: Memory Device, one for each socket */
+static void parse_memory_device(const uint8_t *p, size_t len,
+				struct x86_hwinfo *hw)
+{
+	uint32_t size = get_le16(p + 0x0c);
+	uint16_t speed = 0;
+
+	if (!size || size == 0xffff)	/* empty, or unknown */
+		return;
+	if (size == 0x7fff && len >= 0x20)
+		size = (get_le16(p + 0x1c) | ((uint32_t)get_le16(p + 0x1e) << 16)) &
+		       0x7fffffff;
+	else if (size & 0x8000)
+		size = (size & 0x7fff) / 1024;
+	hw->mem_mib += size;
+
+	if (hw->mem_type)
+		return;
+	hw->mem_type = p[0x12];
+	/* The speed it runs at, or else the one it is made for */
+	if (len >= 0x22)
+		speed = get_le16(p + 0x20);
+	if ((!speed || speed == 0xffff) && len >= 0x17)
+		speed = get_le16(p + 0x15);
+	hw->mem_speed = speed == 0xffff ? 0 : speed;
+}
+
+static const char *memory_type_name(uint8_t type)
+{
+	switch (type) {
+	case 0x0f: return "SDRAM";
+	case 0x11: return "RDRAM";
+	case 0x12: return "DDR";
+	case 0x13: return "DDR2";
+	case 0x14: return "DDR2 FB-DIMM";
+	case 0x18: return "DDR3";
+	case 0x1a: return "DDR4";
+	case 0x1b: return "LPDDR";
+	case 0x1c: return "LPDDR2";
+	case 0x1d: return "LPDDR3";
+	case 0x1e: return "LPDDR4";
+	case 0x20: return "HBM";
+	case 0x21: return "HBM2";
+	case 0x22: return "DDR5";
+	case 0x23: return "LPDDR5";
+	default: return NULL;
+	}
+}
+
+/* Speeds are multiples of 133 1/3, and their names are rounded down */
+static unsigned int memory_speed_name(unsigned int speed)
+{
+	unsigned int name = (speed * 3 + 200) / 400 * 400 / 3;
+
+	return speed == name + 1 ? name : speed;
 }
 
 static void parse_smbios_table(const uint8_t *table, size_t len,
@@ -170,6 +235,8 @@ static void parse_smbios_table(const uint8_t *table, size_t len,
 				trim_copy(hw->smbios_cpu, sizeof(hw->smbios_cpu), ver);
 			if (!hw->cpu_mhz)
 				hw->cpu_mhz = cur_mhz ? cur_mhz : max_mhz;
+		} else if (h->type == 17 && h->length >= 0x15) {
+			parse_memory_device(p, h->length, hw);
 		} else if (h->type == 127) {
 			break;
 		}
@@ -351,6 +418,38 @@ static void format_board_name(char *out, size_t outlen,
 	}
 }
 
+static void memory_dt_init(const struct x86_hwinfo *hw,
+			   const struct sys_info *info)
+{
+	phandle_t memory = find_dev("/memory");
+	const char *type = memory_type_name(hw->mem_type);
+	uint32_t mib = hw->mem_mib;
+	char name[32];
+
+	if (!memory)
+		return;
+	if (!mib && info) {
+		/* The firmware keeps a little of it for itself */
+		unsigned long long bytes = 0;
+		int i;
+
+		for (i = 0; i < info->n_memranges; i++)
+			if (info->memrange[i].type <= MEMRANGE_ACPI_NVS)
+				bytes += info->memrange[i].size;
+		mib = ((bytes >> 20) + 31) & ~31;
+	}
+	if (mib)
+		set_int_property(memory, "installed-size", mib);
+	if (type) {
+		if (hw->mem_speed)
+			snprintf(name, sizeof(name), "%s-%u", type,
+				 memory_speed_name(hw->mem_speed));
+		else
+			snprintf(name, sizeof(name), "%s", type);
+		set_property(memory, "memory-type", name, strlen(name) + 1);
+	}
+}
+
 void x86_hwinfo_dt_init(const struct sys_info *info)
 {
 	struct x86_hwinfo hw;
@@ -380,6 +479,8 @@ void x86_hwinfo_dt_init(const struct sys_info *info)
 			set_property(root, "serial-number", hw.sys_serial,
 				     strlen(hw.sys_serial) + 1);
 	}
+
+	memory_dt_init(&hw, info);
 
 	/* Prefer CPUID brand string, fall back to SMBIOS Type 4 processor version */
 	cpu_name = hw.cpuid_brand[0] ? hw.cpuid_brand :
