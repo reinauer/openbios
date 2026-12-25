@@ -69,6 +69,32 @@ static int to_ascii(efi_char16_t c)
 	return -1;
 }
 
+/* Boot loaders clear the screen and set colors although they only use
+ * graphics. That would show an empty text screen, or a cursor, for a moment,
+ * so nothing happens until there is something to read. */
+static int screen_pending, colors_pending;
+
+static void set_colors(void)
+{
+	/* UEFI counts blue, green, red and ANSI red, green, blue */
+	static const uint8_t ansi[8] = { 0, 4, 2, 6, 1, 5, 3, 7 };
+	int attribute = mode.attribute;
+
+	colors_pending = 0;
+	escape(attribute & 8 ? 1 : 0, 30 + ansi[attribute & 7], 'm');
+	escape(40 + ansi[attribute >> 4], -1, 'm');
+}
+
+static void show_screen(void)
+{
+	if (!screen_pending)
+		return;
+	screen_pending = 0;
+	set_colors();
+	escape(2, -1, 'J');
+	escape(mode.cursor_row + 1, mode.cursor_column + 1, 'H');
+}
+
 static efi_status_t EFIAPI out_output_string(efi_text_output_t *this,
 					     const efi_char16_t *s)
 {
@@ -83,7 +109,13 @@ static efi_status_t EFIAPI out_output_string(efi_text_output_t *this,
 			c = '?';
 			status = EFI_WARN_UNKNOWN_GLYPH;
 		}
-		efi_putchar(c);
+		if (c > ' ')
+			show_screen();
+		if (!screen_pending) {
+			if (colors_pending)
+				set_colors();
+			efi_putchar(c);
+		}
 		switch (c) {
 		case '\b':
 			if (mode.cursor_column)
@@ -129,14 +161,10 @@ static efi_status_t EFIAPI out_query_mode(efi_text_output_t *this, efi_uintn_t n
 static efi_status_t EFIAPI out_set_attribute(efi_text_output_t *this,
 					     efi_uintn_t attribute)
 {
-	/* UEFI counts blue, green, red and ANSI red, green, blue */
-	static const uint8_t ansi[8] = { 0, 4, 2, 6, 1, 5, 3, 7 };
-
 	if (efi_exited || attribute > 0x7f)
 		return EFI_UNSUPPORTED;
-	escape(attribute & 8 ? 1 : 0, 30 + ansi[attribute & 7], 'm');
-	escape(40 + ansi[attribute >> 4], -1, 'm');
 	mode.attribute = attribute;
+	colors_pending = 1;
 	return EFI_SUCCESS;
 }
 
@@ -145,7 +173,8 @@ static efi_status_t EFIAPI out_set_cursor(efi_text_output_t *this,
 {
 	if (efi_exited || column >= COLUMNS || row >= ROWS)
 		return EFI_UNSUPPORTED;
-	escape(row + 1, column + 1, 'H');
+	if (!screen_pending)
+		escape(row + 1, column + 1, 'H');
 	mode.cursor_column = column;
 	mode.cursor_row = row;
 	return EFI_SUCCESS;
@@ -155,7 +184,7 @@ static efi_status_t EFIAPI out_clear_screen(efi_text_output_t *this)
 {
 	if (efi_exited)
 		return EFI_UNSUPPORTED;
-	escape(2, -1, 'J');
+	screen_pending = 1;
 	return out_set_cursor(this, 0, 0);
 }
 
