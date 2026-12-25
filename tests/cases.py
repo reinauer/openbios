@@ -670,6 +670,65 @@ def test_menu_pointer(t, kind):
         assert number(c, 'charges') > 0, 'the battery was not asked'
 
 
+@case('menu-turned', 'sound', params=lambda m: ('small', 'large'))
+def test_menu_turned(t, size):
+    """The boot menu follows a laptop that is held like a sheet of paper, and
+    a finger still hits what is below it. The sensor, the chip that turns the
+    picture and the touch screen are not real. With many pixels, the menu is
+    twice as large."""
+    if t.machine.name.split('-')[0] not in ('amd64', 'x86'):
+        raise Skip('needs a PC')
+    width, height = (1600, 1200) if size == 'large' else (800, 600)
+    path = os.path.join(t.dir, 'mon')
+    with t.boot(['-monitor', 'unix:%s,server=on,wait=off' % path]) as c, \
+            socket.socket(socket.AF_UNIX) as monitor:
+        monitor.connect(path)
+        # In portrait, the menu has one tile in the middle. The finger is on
+        # the arrow below it. The touch screen has not been turned: what is x
+        # there is y here.
+        for line in ('hex 0 value step 0 value turned 0 value back',
+                     '0 value w 0 value v 0 value corner',
+                     ': vbe! ( n reg -- ) 1ce iow! 1cf iow! ;',
+                     ': size 0 4 vbe! d# %d 1 vbe! d# %d 2 vbe! 41 4 vbe! '
+                     'frame-buffer-adr d# %d d# %d line-bytes screen-width / '
+                     'd# %d * (picture!) ;' %
+                     (width, height, width, height * 2 // 3, width),
+                     '" /" find-device',
+                     'new-device " screen" device-name',
+                     ': open true ; : close ;',
+                     ': portrait ( direction -- ) to turned '
+                     'frame-buffer-adr d# %d d# %d line-bytes true ;' %
+                     (height * 3 // 4, height),
+                     ': landscape drop 1 back + to back ;',
+                     'finish-device',
+                     'new-device " sensor" device-name',
+                     ': open true ; : close ; : switches 3 ;',
+                     ': gravity -4000 0 0 true ;',
+                     'finish-device',
+                     'new-device " touch" device-name',
+                     ': open true ; : close ;',
+                     ': get-touch ( ms -- x y buttons true | false ) ms '
+                     'step 1+ to step step 4 < if false exit then '
+                     'step 4 = if screen-width to w frame-buffer-adr '
+                     'line-bytes screen-height 1- * + c@ to corner then '
+                     'a3d7 7fff step 5 = 1 and true ;',
+                     'finish-device device-end',
+                     '" /aliases" find-device',
+                     '" /screen" encode-string " screen-rotation" property',
+                     '" /sensor" encode-string " keyboard-light" property',
+                     '" /touch" encode-string " touchscreen" property',
+                     'device-end'):
+            out = c.command(line)
+            assert not BAD.search(out), out
+        c.command('" screen" output size boot-menu screen-width to v '
+                  '" ttya" output')
+        equal(number(c, 'turned'), 3, 'direction')
+        equal(number(c, 'w'), height * 3 // 4, 'width in the menu')
+        equal(number(c, 'corner'), 16, 'colour in the corner')
+        equal(number(c, 'v'), width, 'width afterwards')
+        assert number(c, 'back') > 0, 'the picture was not turned back'
+
+
 @case('wifi-crypto', 'wifi')
 def test_wifi_crypto(t):
     """The cryptography for wireless networks, with examples from the
@@ -971,9 +1030,10 @@ def test_wifi_wpa3(t, variant):
         equal(ap.errors, [], 'errors of the access point')
 
 
-@case('wifi-picker', 'wifi')
-def test_wifi_picker(t):
-    """Choose a network in the graphical boot menu."""
+@case('wifi-picker', 'wifi', params=lambda m: ('still', 'turning'))
+def test_wifi_picker(t, kind):
+    """Choose a network in the graphical boot menu, also while somebody turns
+    the screen all the time."""
     net = wifiap.Network(SSID, b'\2\0\0\0\1\1', password=PASSWORD)
     near = wifiap.Network('Old', b'\2\0\0\0\1\2', 1, 40, PASSWORD, group=2)
     with wifiap.AccessPoint([near, net]) as ap, boot_wifi(t, ap) as c:
@@ -984,6 +1044,21 @@ def test_wifi_picker(t):
                 assert time.monotonic() < start + 15, what
                 time.sleep(0.05)
 
+        if kind == 'turning':
+            for line in ('hex 0 value polls 0 value turns',
+                         '" /" find-device new-device " sensor" device-name',
+                         ': open true ; : close ; : switches 3 ;',
+                         ': gravity polls 1+ to polls '
+                         'polls 2 and if -4000 0 else 0 4000 then 0 true ;',
+                         ': portrait drop turns 1+ to turns '
+                         'frame-buffer-adr d# 450 d# 600 line-bytes true ;',
+                         ': landscape drop ;',
+                         'finish-device device-end " /aliases" find-device',
+                         '" /sensor" encode-string " screen-rotation" property',
+                         '" /sensor" encode-string " keyboard-light" property',
+                         'device-end'):
+                out = c.command(line)
+                assert not BAD.search(out), out
         start = len(c.log)
         c.send('" screen" output boot-menu " ttya" output')
         time.sleep(3)
@@ -994,13 +1069,21 @@ def test_wifi_picker(t):
         key('\r\x1b[B\rwrong horse\r', lambda: 'wrong MIC' in ap.errors,
             'no connection with a wrong password')
         time.sleep(1)
-        key(PASSWORD + '\r', lambda: net.connections,
+        if kind == 'turning':          # some of it before, some after
+            for char in PASSWORD:
+                key(char, lambda: True, '')
+                time.sleep(0.3)
+            key('\r', lambda: net.connections, 'no connection')
+        key('' if net.connections else PASSWORD + '\r', lambda: net.connections,
             'no connection with the password')
         time.sleep(1)
-        c.send('\x1b')
+        c.proc.stdin.write(b'\x1b')
         c.wait(PROMPT, 10, start)
         out = c.command('printenv wifi-network')
         assert '= ' + SSID in out, out
+        if kind == 'turning':
+            assert number(c, 'turns') > 3, 'the screen was not turned'
+            equal(number(c, 'screen-width'), 800, 'width afterwards')
 
 
 def sun_audio(coding, rate, channels, data):
