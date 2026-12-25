@@ -48,8 +48,6 @@ ff value default-fg-color
 1 value logo-color
 create color-palette 100 cells allot
 
-2 value font-spacing
-
 [IFDEF] CONFIG_SPARC32
 \ The display ROMs that come with QEMU for the TCX and the CG3 find these values
 \ by name, and expect the data in the cell after the execution token. So the
@@ -114,24 +112,26 @@ defer fb-emit ( x -- )
   then
   ;
 
+\ The last scan line of a character is always empty and not a part of the
+\ font, so the height is one more than the number of lines in the font.
 : default-font ( -- addr width height advance min-char #glyphs )
   (select-romfont)
-  (romfont) (romfont-width) (romfont-height) (romfont-height) 0 100
+  (romfont) (romfont-width) (romfont-height) 1+ 1 0 100
   ;
 
 : set-font ( addr width height advance min-char #glyphs -- )
   to char-num
   to char-min
   to fontbytes
-  font-spacing + to char-height
+  to char-height
   to char-width
   to font
   ;
 
 : >font ( char -- addr )
-  char-min - 
-  char-num min
-  fontbytes *
+  char-min -
+  dup char-num u< 0= if drop 0 then
+  char-height 1- * fontbytes *
   font +
   ;
 
@@ -615,7 +615,7 @@ defer fb8-invertrect
 ;
 
 : fb8-clear-lines ( count line -- )
-  background-color window-left
+  inverse-screen? if foreground-color else background-color then window-left
   2 pick window-top +
   #columns char-width *
   5 pick
@@ -623,26 +623,30 @@ defer fb8-invertrect
   2drop
 ;
   
+0 value dc-fg
+0 value dc-bg
+
 : fb8-draw-character ( char -- )
-  \ erase the font-spacing rows below the glyph
-  font-spacing 0> if
-    background-color
-    column# char-width * window-left +
-    line# char-height * window-top + char-height + font-spacing -
-    char-width font-spacing fb8-fillrect
+  foreground-color background-color inverse? if swap then
+  to dc-bg to dc-fg
+
+  \ erase the line below the glyph
+  dc-bg
+  column# char-width * window-left +
+  line# 1+ char-height * window-top + 1-
+  char-width 1 fb8-fillrect
+
+  >font column# line# fb8-curpos2addr swap      ( addr glyph )
+  char-width 7 + 8 / fontbytes = if
+    char-width char-height 1- dc-fg dc-bg fb8-blitmask
+  else
+    \ The lines of the font have padding
+    char-height 1- 0 ?do
+      2dup char-width 1 dc-fg dc-bg fb8-blitmask
+      fontbytes + swap line-bytes + swap
+    loop
+    2drop
   then
-  \ draw the character:
-  >font  
-  line# char-height * window-top + line-bytes *
-  column# char-width * depth-bytes *
-  window-left depth-bytes * + + frame-buffer-adr +
-  swap char-width char-height font-spacing -
-  \ normal or inverse?
-  foreground-color background-color
-  inverse? if
-    swap
-  then
-  fb8-blitmask
   ;
 
 : fb8-reset-screen ( -- )
@@ -655,7 +659,7 @@ defer fb8-invertrect
 : fb8-toggle-cursor ( -- )
   column# char-width * window-left +
   line# char-height * window-top +
-  char-width char-height font-spacing -
+  char-width char-height 1-
   foreground-color background-color
   fb8-invertrect
   ;
@@ -901,6 +905,15 @@ create iso6429-palette
   to #columns
   to screen-height
   to screen-width
+
+  \ Our own drivers set these for other depths. The standard only knows 8 bits
+  \ and lines without padding.
+  screen-width openbios-video-width <> if
+    screen-width to openbios-video-width
+    screen-height to openbios-video-height
+    screen-width to line-bytes
+    d# 8 to depth-bits
+  then
 
   \ Leave a clean workstation-style border margin if caller filled the full screen
   #columns char-width * d# 32 + screen-width > #columns d# 40 > and if
