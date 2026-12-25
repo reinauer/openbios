@@ -519,10 +519,32 @@ create slots max-slots 1+ cells allot
 0 value cmd-code
 0 value cmd-slot
 
+: q>ep     ( q -- addr ) ;             \ 0 when the device is gone
+: q>dci    ( q -- addr )  1 cells + ;
+: q>id     ( q -- addr )  2 cells + ;
+: q>size   ( q -- addr )  3 cells + ;
+: q>count  ( q -- addr )  4 cells + ;
+: q>index  ( q -- addr )  5 cells + ;  \ buffer that gets data next
+: q>event  ( q -- addr )  6 cells + ;  \ ... and the next one for an event
+: q>copy   ( q -- addr )  7 cells + ;
+: q>blks   ( q -- addr )  8 cells + ;  \ pages with the buffers
+: q>lens   ( q -- addr )  d# 24 cells + ;  \ how much is in the buffers
+d# 16 constant max-buffers
+d# 40 cells constant /queue
+
+\ An event has the number of bytes that are missing in the buffer
+: queue-event ( q -- )
+  >r
+  r@ q>size @ ev-trb 8 + dl@ h# ffffff and - 0 max
+  r@ q>event @ cells r@ q>lens + !
+  r@ q>event @ 1+ r@ q>count @ mod r> q>event !
+;
+
 : transfer-event ( control -- )
   dup d# 24 rshift id>slot ?dup 0= if drop exit then
   swap d# 16 rshift h# 1f and swap slot-ep ?dup 0= if exit then
   ev-trb 8 + dl@ d# 24 rshift over ep>code !
+  dup ep>queue @ ?dup if queue-event then
   1 swap ep>done +!
 ;
 
@@ -818,18 +840,9 @@ false value bk-final?
 \ Interrupt queues
 \ -------------------------------------------------------------------------
 
-: q>ep     ( q -- addr ) ;             \ 0 when the device is gone
-: q>dci    ( q -- addr )  1 cells + ;
-: q>id     ( q -- addr )  2 cells + ;
-: q>size   ( q -- addr )  3 cells + ;
-: q>count  ( q -- addr )  4 cells + ;
-: q>index  ( q -- addr )  5 cells + ;  \ buffer that gets data next
-: q>blk    ( q -- addr )  6 cells + ;
-: q>copy   ( q -- addr )  7 cells + ;
-8 cells constant /queue
-
 0 value iq
 0 value iq-ival
+0 value iq-type
 0 value iq-mps
 
 \ In steps of 125 us, as a power of two (6.2.3.6)
@@ -839,64 +852,102 @@ false value bk-final?
   d# 10 min
 ;
 
+\ A buffer is never in two pages
+: buffer>blk ( index q -- offset blk )
+  >r
+  /page r@ q>size @ / /mod             ( index-in-page page )
+  cells r@ q>blks + @
+  swap r> q>size @ * swap
+;
+
 : arm-buffer ( index q -- )
   >r
-  r@ q>size @ * r@ q>blk @ blk>phys + lohi
+  r@ buffer>blk blk>phys + lohi
   r@ q>size @ trb-normal trb-ioc or trb-isp or r> q>ep @ ring-add
 ;
 
 : arm-queue ( q -- )
   0 over q>index !
+  0 over q>event !
   0 over q>ep @ ep>done !
   dup q>count @ 0 ?do i over arm-buffer loop
   dup q>dci @ swap q>id @ doorbell
 ;
 
-: xhci-create-intrq ( id ep speed mps reqsize reqcount reqtiming -- queue | 0 )
-  to iq-ival
+: free-queue ( -- )
+  max-buffers 0 do
+    i cells iq q>blks + @ ?dup if /page free-block then
+  loop
+  iq q>copy @ ?dup if iq q>size @ free-mem then
+  iq /queue free-mem
+;
+
+: create-queue ( id ep speed mps size count interval type -- queue | 0 )
+  to iq-type to iq-ival
   /queue alloc-mem to iq
+  iq /queue 0 fill
   iq q>count ! iq q>size ! to iq-mps
-  iq-ival swap interval to iq-ival
+  iq-type ep-intr-in = if iq-ival swap interval else drop 0 then to iq-ival
   true ep>dci iq q>dci ! iq q>id !
   x-running? 0= iq q>id @ id>slot 0= or
-  iq q>count @ iq q>size @ * /page > or
-  iq q>count @ 1 #trbs 2/ between 0= or if
-    iq /queue free-mem 0 exit
+  iq q>size @ 1 /page between 0= or
+  iq q>count @ 1 max-buffers between 0= or if
+    free-queue 0 exit
   then
 
   iq q>dci @ iq q>id @ id>slot need-ep iq q>ep !
   iq-mps iq q>ep @ ep>mps !
-  ep-intr-in iq q>ep @ ep>type !
+  iq-type iq q>ep @ ep>type !
   iq-ival iq q>ep @ ep>ival !
   iq q>dci @ iq q>id @ configure-ep 0= if
-    iq /queue free-mem 0 exit
+    free-queue 0 exit
   then
-  iq iq q>ep @ ep>queue !
 
-  new-page iq q>blk !
+  /page iq q>size @ /                  ( buffers-in-a-page )
+  iq q>count @ 1- swap / 1+ 0 do new-page i cells iq q>blks + ! loop
+  iq iq q>ep @ ep>queue !
   iq q>size @ alloc-mem iq q>copy !
   iq arm-queue
   iq
 ;
 
-: xhci-poll-intrq ( queue -- buf len | 0 )
-  ?dup 0= if 0 exit then
-  to iq
-  x-running? 0= iq q>ep @ 0= or if 0 exit then
+: xhci-create-intrq ( id ep speed mps reqsize reqcount reqtiming -- queue | 0 )
+  ep-intr-in create-queue
+;
+
+\ The next buffer with data. A queue that had an error starts over.
+: queue-ready? ( queue -- flag )
+  dup to iq 0= if false exit then
+  x-running? 0= iq q>ep @ 0= or if false exit then
   poll-events
-  iq q>ep @ ep>done @ 0= if 0 exit then
+  iq q>ep @ ep>done @ 0= if false exit then
   iq q>ep @ ep>code @ dup cc-success = swap cc-short-packet = or 0= if
     iq q>dci @ iq q>id @ recover-ep
-    iq arm-queue 0 exit
+    iq arm-queue false exit
   then
+  true
+;
+
+\ Copy the data, and give the buffer back to the controller
+: take-buffer ( addr len -- )
   -1 iq q>ep @ ep>done +!
-  iq q>blk @ sync-page
-  iq q>index @ iq q>size @ * iq q>blk @ blk>virt +
-  iq q>copy @ iq q>size @ move
+  iq q>index @ iq buffer>blk dup sync-page
+  blk>virt + -rot move
   iq q>index @ iq arm-buffer
   iq q>dci @ iq q>id @ doorbell
   iq q>index @ 1+ iq q>count @ mod iq q>index !
+;
+
+: xhci-poll-intrq ( queue -- buf len | 0 )
+  queue-ready? 0= if 0 exit then
+  iq q>copy @ iq q>size @ take-buffer
   iq q>copy @ iq q>size @
+;
+
+: xhci-poll-bulkq ( addr len queue -- actual | -2 )
+  queue-ready? 0= if 2drop -2 exit then
+  iq q>index @ cells iq q>lens + @ min
+  tuck take-buffer
 ;
 
 : xhci-destroy-intrq ( queue -- )
@@ -906,9 +957,7 @@ false value bk-final?
     0 swap ep>queue !
     x-running? if iq q>dci @ iq q>id @ drop-ep then
   then
-  iq q>blk @ /page free-block
-  iq q>copy @ iq q>size @ free-mem
-  iq /queue free-mem
+  free-queue
 ;
 
 \ -------------------------------------------------------------------------
@@ -1387,6 +1436,15 @@ external
 
 : destroy-intr-queue ( queue -- )
   xhci-destroy-intrq
+;
+
+\ Queues for packets that arrive at any time. destroy-intr-queue frees them.
+: create-bulk-queue ( id ep speed mps size count -- queue | 0 )
+  0 ep-bulk-in create-queue
+;
+
+: poll-bulk-queue ( addr len queue -- actual | -2 )
+  xhci-poll-bulkq
 ;
 
 : alloc-usb-addr ( -- id | -1 )
