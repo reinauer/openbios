@@ -335,6 +335,56 @@ def test_usb_list(t, kind):
         equal(c.command('depth .').split()[0], '0', 'stack depth')
 
 
+@case('banner')
+def test_banner(t):
+    """The banner tells the version, the date and how much memory there is."""
+    with open(os.path.join(ROOT, 'VERSION')) as f:
+        version = f.read().strip()
+    size = re.search(r'-m (\d+)', t.machine.args).group(1)
+    with t.boot() as c:
+        out = c.command('banner')
+        assert re.search(r'OpenBIOS v%s(?:-[0-9a-f]+)? '
+                         r'\(\d{4}-\d\d-\d\d \d\d:\d\d\), '
+                         r'%sMB memory installed' % (re.escape(version), size),
+                         out), out
+        out = c.command('.version')
+        assert 'OpenBIOS v' + version in out, out
+        equal(c.command('depth .').split()[0], '0', 'stack depth')
+
+
+def memory_device(handle, mib, kind, speed, configured):
+    """An SMBIOS structure for a socket."""
+    extended = 0
+    if mib >= 0x7fff:
+        mib, extended = 0x7fff, mib
+    data = struct.pack('<HHHHHBBBBBHHBBBBBIHHHH', 0x1000, 0xfffe, 64, 64, mib,
+                       9, 0, 0, 0, kind, 0, speed, 0, 0, 0, 0, 0, extended,
+                       configured, 0, 0, 0)
+    return struct.pack('<BBH', 17, len(data) + 4, handle) + data + bytes(2)
+
+
+@case('banner-memory', 'smbios', params=lambda m: [
+    'DDR3-1066', 'LPDDR3-1866', 'DDR4-2400', 'DDR5', 'empty'])
+def test_banner_memory(t, name):
+    """The banner tells the kind and the speed of the memory."""
+    sockets, wanted = {
+        'DDR3-1066': ([(8192, 0x18, 1333, 1067)] * 2, '16GB (DDR3-1066)'),
+        'LPDDR3-1866': ([(4096, 0x1d, 1867, 1867)] * 2, '8GB (LPDDR3-1866)'),
+        'DDR4-2400': ([(65536, 0x1a, 2400, 0)], '64GB (DDR4-2400)'),
+        'DDR5': ([(1536, 0x22, 0, 0)], '1536MB (DDR5)'),
+        'empty': ([(0, 2, 0, 0), (2048, 0x13, 800, 800)], '2GB (DDR2-800)'),
+    }[name]
+    args = []
+    for i, socket_ in enumerate(sockets):
+        path = t.path('socket%d.bin' % i)
+        with open(path, 'wb') as f:
+            f.write(memory_device(0x1100 + i, *socket_))
+        args += ['-smbios', 'file=' + path]
+    with t.boot(args) as c:
+        out = c.command('banner')
+        assert '), %s memory installed' % wanted in out, out
+
+
 @case('lspci', 'pci')
 def test_lspci(t):
     """lspci lists the devices that have a node."""
