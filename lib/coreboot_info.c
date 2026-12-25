@@ -558,7 +558,10 @@ void coreboot_dt_init(const struct sys_info *info)
 			POP();
 			POP();
 		}
-		fword("finish-device");
+		/* This makes it the console */
+		feval("active-package get-package-path finish-device "
+		      "\" /aliases\" find-device "
+		      "encode-string \" ttya\" property");
 	}
 #endif
 
