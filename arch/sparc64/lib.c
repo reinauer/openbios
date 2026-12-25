@@ -9,6 +9,7 @@
 
 #include "config.h"
 #include "libc/vsprintf.h"
+#include "libopenbios/arch.h"
 #include "libopenbios/bindings.h"
 #include "spitfire.h"
 #include "libopenbios/sys_info.h"
@@ -316,4 +317,11 @@ void ob_mmu_init(void)
     /* Find address of va2ttedata defer word contents for MMU miss handlers */
     feval("['] va>tte-data >body");
     va2ttedata = (ucell *)cell2pointer(POP());
+}
+
+void arch_halt(void)
+{
+    __asm__ __volatile__("wrpr %g0, 15, %pil");
+    for (;;)
+        ;
 }

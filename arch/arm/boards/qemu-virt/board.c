@@ -10,6 +10,7 @@
 #include "config.h"
 #include "asm/types.h"
 #include "asm/io.h"
+#include "libopenbios/arch.h"
 #include "libopenbios/bindings.h"
 #include "libopenbios/console.h"
 #include "libopenbios/fdt.h"
@@ -74,15 +75,13 @@ static void psci_call(unsigned long fn)
 void board_power_off(void)
 {
 	psci_call(PSCI_SYSTEM_OFF);
-	for (;;)
-		__asm__ __volatile__("wfe");
+	arch_halt();
 }
 
 void board_reset_all(void)
 {
 	psci_call(PSCI_SYSTEM_RESET);
-	for (;;)
-		__asm__ __volatile__("wfe");
+	arch_halt();
 }
 
 void board_init(struct sys_info *info)

@@ -32,6 +32,13 @@ void arch_start_program(uintptr_t entry)
 	arm64_start_program(boot_arg, entry);
 }
 
+void arch_halt(void)
+{
+	__asm__ __volatile__("msr daifset, #0xf");
+	for (;;)
+		__asm__ __volatile__("wfi");
+}
+
 const struct arch_hooks arch_hooks = {
 	.msecs = arm64_msecs,
 	.power_off = board_power_off,

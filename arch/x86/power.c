@@ -495,8 +495,7 @@ static void x86_reset(void)
 
 	/* An exception without an interrupt table resets the CPU */
 	__asm__ __volatile__("lidt %0\n\tint3" : : "m"(no_idt));
-	for (;;)
-		;
+	arch_halt();
 }
 
 /* clock.c or the PIT driver provide get-msecs */

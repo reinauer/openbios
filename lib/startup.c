@@ -37,8 +37,7 @@ void __divide_error(void);
 void __divide_error(void)
 {
 	printk("panic: division by zero\n");
-	for (;;)
-		;
+	arch_halt();
 }
 
 int arch_init_program(void)

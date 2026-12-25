@@ -59,8 +59,7 @@ void
 unexpected_excep(int vector)
 {
     printk("openbios panic: Unexpected exception %x\n", vector);
-    for (;;) {
-    }
+    arch_halt();
 }
 
 extern void __divide_error(void);
@@ -235,8 +234,7 @@ entry(void)
 
     if (temp != 1) {
         printk("Incompatible configuration device version, freezing\n");
-        for (;;) {
-        }
+        arch_halt();
     }
 
     ofmem_init();
@@ -244,8 +242,7 @@ entry(void)
     /* won't return */
 
     printk("of_startup returned!\n");
-    for (;;) {
-    }
+    arch_halt();
 }
 
 /* Minimal delay shim for remaining C drivers */
@@ -709,8 +706,7 @@ id_cpu(void)
             return &ppc_defs[i];
     }
     printk("Unknown cpu (pvr %x), freezing!\n", iu_version);
-    for (;;) {
-    }
+    arch_halt();
 }
 
 static void arch_go(void);

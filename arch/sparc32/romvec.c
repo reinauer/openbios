@@ -11,6 +11,7 @@
 
 #include "openprom.h"
 #include "config.h"
+#include "libopenbios/arch.h"
 #include "libopenbios/bindings.h"
 #include "drivers/drivers.h"
 #include "libopenbios/sys_info.h"
@@ -257,7 +258,7 @@ void obp_reboot(char *str)
     printk("rebooting (%s)\n", str);
     *reset_reg = 1;
     printk("reboot failed\n");
-    for (;;) {}
+    arch_halt();
 }
 
 void obp_abort(void)
@@ -265,7 +266,7 @@ void obp_abort(void)
     printk("abort, power off\n");
     *power_reg = 1;
     printk("power off failed\n");
-    for (;;) {}
+    arch_halt();
 }
 
 void obp_halt(void)
@@ -273,7 +274,7 @@ void obp_halt(void)
     printk("halt, power off\n");
     *power_reg = 1;
     printk("power off failed\n");
-    for (;;) {}
+    arch_halt();
 }
 
 int obp_devopen(char *str)

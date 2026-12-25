@@ -5,7 +5,7 @@
 #define ASI_BP ASI_M_BYPASS
 #define REGWIN_SZ   0x40
 
-        .globl    __switch_context, __switch_context_nosave, __exit_context, halt
+        .globl    __switch_context, __switch_context_nosave, __exit_context
 
         .text
         .align 4

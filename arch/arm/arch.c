@@ -65,6 +65,13 @@ void arch_start_program(uintptr_t entry)
 		(0, ~0UL, boot_arg);
 }
 
+void arch_halt(void)
+{
+	__asm__ __volatile__("cpsid if");
+	for (;;)
+		__asm__ __volatile__("wfi");
+}
+
 const struct arch_hooks arch_hooks = {
 	.msecs = arm_msecs,
 	.power_off = board_power_off,

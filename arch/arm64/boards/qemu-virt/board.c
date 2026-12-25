@@ -11,6 +11,7 @@
 #include "asm/types.h"
 #include "asm/io.h"
 #include "libc/string.h"
+#include "libopenbios/arch.h"
 #include "libopenbios/bindings.h"
 #include "libopenbios/console.h"
 #include "libopenbios/fdt.h"
@@ -103,15 +104,13 @@ int arm64_psci_smc(void)
 void board_power_off(void)
 {
 	psci_call(arm64_psci_smc(), PSCI_SYSTEM_OFF);
-	for (;;)
-		__asm__ __volatile__("wfe");
+	arch_halt();
 }
 
 void board_reset_all(void)
 {
 	psci_call(arm64_psci_smc(), PSCI_SYSTEM_RESET);
-	for (;;)
-		__asm__ __volatile__("wfe");
+	arch_halt();
 }
 
 /* ( virt devaddr size -- ) Order memory and device accesses */

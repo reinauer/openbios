@@ -8,6 +8,7 @@
  */
 
 #include "libc/vsprintf.h"
+#include "libopenbios/arch.h"
 #include "libopenbios/bindings.h"
 #include "arch/sparc32/ofmem_sparc32.h"
 #include "asm/asi.h"
@@ -16,6 +17,7 @@
 #include "libopenbios/sys_info.h"
 #include "boot.h"
 #include "romvec.h"
+#include "psr.h"
 
 #define NCTX_SWIFT  0x100
 #define LOWMEMSZ 32 * 1024 * 1024
@@ -386,4 +388,11 @@ init_mmu_swift(void)
     srmmu_set_context(0);
     srmmu_set_ctable_ptr(va2pa((unsigned long)context_table));
     srmmu_flush_whole_tlb();
+}
+
+void arch_halt(void)
+{
+    put_psr(get_psr() | PSR_PIL);
+    for (;;)
+        ;
 }

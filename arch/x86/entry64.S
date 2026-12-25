@@ -151,10 +151,10 @@ amd64_restart:
 	xorl	%ebp, %ebp
 	call	amd64_start
 
-	.globl	halt
-halt:	cli
+	.globl	arch_halt
+arch_halt:	cli
 	hlt
-	jmp	halt
+	jmp	arch_halt
 
 /*
  * Save the registers on the current stack and continue with the context in

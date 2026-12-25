@@ -5,6 +5,7 @@
  ** This code is licensed under GNU General Public License.
  **/
 #include "config.h"
+#include "libopenbios/arch.h"
 #include "libopenbios/bindings.h"
 #include "libopenbios/ofmem.h"
 #include "drivers/drivers.h"
@@ -131,7 +132,7 @@ iommu_init(struct iommu *t, uint64_t base)
     regs = (struct iommu_regs *)ofmem_map_io(base, IOMMU_REGS);
     if (regs == NULL) {
         DPRINTF("Cannot map IOMMU\n");
-        for (;;) { }
+        arch_halt();
     }
     t->regs = regs;
 #ifdef CONFIG_DEBUG_IOMMU
@@ -156,7 +157,7 @@ iommu_init(struct iommu *t, uint64_t base)
     ret = ofmem_posix_memalign((void *)&ptab, ptsize, ptsize);
     if (ret != 0) {
         DPRINTF("Cannot allocate IOMMU table [0x%x]\n", ptsize);
-        for (;;) { }
+        arch_halt();
     }
     t->page_table = ptab;
 
@@ -173,7 +174,7 @@ iommu_init(struct iommu *t, uint64_t base)
     ret = ofmem_posix_memalign((void *)&pva, PAGE_SIZE, DVMA_SIZE);
     if (ret != 0) {
         DPRINTF("Cannot allocate IOMMU phys size [0x%x]\n", DVMA_SIZE);
-        for (;;) { }
+        arch_halt();
     }
     t->pphys = va2pa(pva);
     return regs;

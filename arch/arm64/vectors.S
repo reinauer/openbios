@@ -79,8 +79,7 @@ save_regs:
 	add	x3, x3, :lo12:exception_stack_top
 	mov	sp, x3
 	bl	arm64_exception
-1:	wfe
-	b	1b
+	b	arch_halt
 
 	.globl	arch_probe_read
 	.globl	arch_probe_write

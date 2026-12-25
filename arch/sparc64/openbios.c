@@ -293,7 +293,7 @@ static void sparc64_boot_config_init(void)
 
     if (temp != 1) {
         printk("Incompatible configuration device version, freezing\n");
-        for(;;);
+        arch_halt();
     }
 
     kernel_size = fw_cfg_read_i32(FW_CFG_KERNEL_SIZE);

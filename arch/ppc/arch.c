@@ -12,6 +12,7 @@
 #include "config.h"
 #include "asm/io.h"
 #include "kernel/kernel.h"
+#include "libopenbios/arch.h"
 #include "libopenbios/bindings.h"
 #include "libopenbios/console.h"
 #include "libopenbios/ofmem.h"
@@ -29,11 +30,63 @@
 
 unsigned long virt_offset = 0;
 
+/* Does HID0 select the nap mode? With AltiVec, data streams must be stopped */
+static int
+can_nap(int *altivec)
+{
+	*altivec = 0;
+	switch (mfpvr() >> 16) {
+	case 0x0008: /* 750 */
+	case 0x7000: /* 750FX */
+	case 0x7002: /* 750GX */
+		return 1;
+	case 0x000c: /* 7400 */
+	case 0x800c: /* 7410 */
+	case 0x8000: /* 7450 */
+	case 0x8001: /* 7455 */
+	case 0x8002: /* 7457 */
+	case 0x8003: /* 7447A */
+	case 0x8004: /* 7448 */
+		*altivec = 1;
+		return 1;
+	}
+	return 0;
+}
+
+/*
+ * Early UniNorth bridges cannot wake the CPU from nap. That does not matter
+ * here, because it is not supposed to wake up.
+ */
+void
+arch_halt(void)
+{
+	unsigned long msr = mfmsr() & ~MSR_EE;
+	int altivec;
+
+	mtmsr(msr);
+	if (can_nap(&altivec)) {
+		unsigned long hid0;
+
+		asm volatile("mfspr %0,1008" : "=r" (hid0));
+		hid0 &= ~(HID0_DOZE | HID0_SLEEP);
+		hid0 |= HID0_NAP | HID0_DPM;
+		asm volatile("sync; isync; mtspr 1008,%0; sync; isync" :: "r" (hid0));
+		if (altivec)
+			asm volatile(".long 0x7e00066c"); /* dssall */
+		for (;;) {
+			asm volatile("sync");
+			mtmsr(msr | MSR_POW);
+			asm volatile("isync");
+		}
+	}
+	for (;;)
+		;
+}
+
 void
 exit(int status __attribute__((unused)))
 {
-	for (;;)
-		;
+	arch_halt();
 }
 
 void

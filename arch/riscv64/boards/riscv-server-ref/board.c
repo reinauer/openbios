@@ -10,6 +10,7 @@
 #include "config.h"
 #include "asm/types.h"
 #include "asm/io.h"
+#include "libopenbios/arch.h"
 #include "libopenbios/bindings.h"
 #include "libopenbios/console.h"
 #include "libopenbios/startup.h"
@@ -67,15 +68,13 @@ void board_memmap_init(struct sys_info *info)
 void board_power_off(void)
 {
 	*(volatile u32 *)RVSP_SYSCON_BASE = RVSP_SYSCON_POWEROFF;
-	for (;;)
-		__asm__ __volatile__("wfi");
+	arch_halt();
 }
 
 void board_reset_all(void)
 {
 	*(volatile u32 *)RVSP_SYSCON_BASE = RVSP_SYSCON_REBOOT;
-	for (;;)
-		__asm__ __volatile__("wfi");
+	arch_halt();
 }
 
 const unsigned long board_timebase = RVSP_TIMEBASE_HZ;

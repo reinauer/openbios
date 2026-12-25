@@ -238,7 +238,7 @@ arch_init( void )
 
         if (temp != 1) {
             printk("Incompatible configuration device version, freezing\n");
-            for(;;);
+            arch_halt();
         }
 
 	openbios_init();
@@ -364,7 +364,7 @@ int openbios(void)
             }
         }
         if (!hwdef)
-            for(;;); // Internal inconsistency, hang
+            arch_halt(); // Internal inconsistency, hang
 
 #ifdef CONFIG_DEBUG_CONSOLE
         init_console(arch_console_ops);

@@ -232,3 +232,13 @@ void riscv64_identify_cpu(void)
 	set_int_property(ph, "marchid", (u32)marchid);
 	set_int_property(ph, "mimpid", (u32)mimpid);
 }
+
+void arch_halt(void)
+{
+	if (riscv64_smode)
+		__asm__ __volatile__("csrw sie, zero");
+	else
+		__asm__ __volatile__("csrw mie, zero");
+	for (;;)
+		__asm__ __volatile__("wfi");
+}

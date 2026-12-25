@@ -11,6 +11,7 @@
 #include "asm/types.h"
 #include "asm/io.h"
 #include "kernel/stack.h"
+#include "libopenbios/arch.h"
 #include "libopenbios/bindings.h"
 #include "libopenbios/console.h"
 #include "libopenbios/startup.h"
@@ -66,15 +67,13 @@ void board_memmap_init(struct sys_info *info)
 void board_power_off(void)
 {
 	*(volatile u32 *)QEMU_VIRT_TEST_BASE = SIFIVE_TEST_FINISHER_PASS;
-	for (;;)
-		__asm__ __volatile__("wfi");
+	arch_halt();
 }
 
 void board_reset_all(void)
 {
 	*(volatile u32 *)QEMU_VIRT_TEST_BASE = SIFIVE_TEST_FINISHER_RESET;
-	for (;;)
-		__asm__ __volatile__("wfi");
+	arch_halt();
 }
 
 const unsigned long board_timebase = QEMU_VIRT_TIMEBASE_HZ;

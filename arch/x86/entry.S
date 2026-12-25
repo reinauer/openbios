@@ -1,4 +1,4 @@
-	.globl	entry, __switch_context, __exit_context, halt, init_exceptions
+	.globl	entry, __switch_context, __exit_context, arch_halt, init_exceptions
 
 	.text
 	.align	4
@@ -110,10 +110,10 @@ __exit_context:
 	/* We get here if the program is started again without init-program */
 	jmp	__exit_context
 
-halt:
+arch_halt:
 	cli
 	hlt
-	jmp	halt
+	jmp	arch_halt
 
 /*
  * initialize exception handler. All exceptions end up in the same
