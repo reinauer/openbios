@@ -31,6 +31,7 @@
 extern void mcheck_exception(void);
 extern void dsi_exception(void);
 extern void isi_exception(void);
+extern void dseg_exception(void);
 extern void setup_mmu(unsigned long code_base);
 extern int ppc_probe_read(unsigned long addr, int size, ucell *val);
 extern int ppc_probe_write(unsigned long addr, int size, ucell val);
@@ -471,20 +472,46 @@ static void hash_page(unsigned long ea, phys_addr_t phys, ucell mode)
         hash_page_32(ea, phys, mode);
 }
 
+/* Continue a failed peek or poke */
+static void
+peek_failed(void)
+{
+    unsigned long pc = (unsigned long)&ppc_peek_recovery;
+
+    *(volatile int *)global_ptr_real((void *)&ppc_peek_fault) = 1;
+#ifdef __powerpc64__
+    /* The address of a function is the one of its descriptor */
+    pc = *(unsigned long *)global_ptr_real((void *)pc);
+#endif
+    asm volatile("mtsrr0 %0" :: "r" (pc));
+}
+
 void
 mcheck_exception(void)
 {
     volatile int *peek_active = global_ptr_real((void *)&ppc_peek_active);
-    volatile int *peek_fault = global_ptr_real((void *)&ppc_peek_fault);
 
     if (*peek_active) {
-        *peek_fault = 1;
-        asm volatile("mtsrr0 %0" :: "r" ((unsigned long)&ppc_peek_recovery));
+        peek_failed();
         return;
     }
 
     unexpected_excep(0x200);
 }
+
+#ifdef __powerpc64__
+/* The segments that we have set up are the ones below 4 GB */
+void
+dseg_exception(void)
+{
+    if (*(volatile int *)global_ptr_real((void *)&ppc_peek_active)) {
+        peek_failed();
+        return;
+    }
+
+    unexpected_excep(0x380);
+}
+#endif
 
 void
 dsi_exception(void)
@@ -493,7 +520,6 @@ dsi_exception(void)
     ucell mode;
     phys_addr_t phys;
     volatile int *peek_active = global_ptr_real((void *)&ppc_peek_active);
-    volatile int *peek_fault = global_ptr_real((void *)&ppc_peek_fault);
 
     asm volatile("mfdar %0" : "=r" (dar) : );
     asm volatile("mfdsisr %0" : "=r" (dsisr) : );
@@ -501,8 +527,7 @@ dsi_exception(void)
     if (*peek_active) {
         if (!(dar >= OF_CODE_START && dar <= 0xffffffffUL) &&
             ofmem_translate(dar, &mode) == -1) {
-            *peek_fault = 1;
-            asm volatile("mtsrr0 %0" :: "r" ((unsigned long)&ppc_peek_recovery));
+            peek_failed();
             return;
         }
     }

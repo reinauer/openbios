@@ -303,7 +303,12 @@ VECTOR( 0x200, "MCE" ):
 VECTOR( 0x300, "DSI" ):
 	b	real_dsi
 
+#ifdef __powerpc64__
+VECTOR( 0x380, "DSEG" ):
+	b	real_dseg
+#else
 ILLEGAL_VECTOR( 0x380 )
+#endif
 
 VECTOR( 0x400, "ISI" ):
 	b	real_isi
@@ -370,6 +375,15 @@ real_dsi:
 	mtctr	r3
 	bctrl
 	b exception_return
+
+#ifdef __powerpc64__
+real_dseg:
+	EXCEPTION_PREAMBLE
+	LOAD_REG_FUNC(r3, dseg_exception)
+	mtctr	r3
+	bctrl
+	b exception_return
+#endif
 
 real_isi:
 	EXCEPTION_PREAMBLE
@@ -686,8 +700,12 @@ _GLOBAL(flush_icache_range):
         isync
         blr
 
-/* int ppc_probe_read(unsigned long addr, int size, uint32_t *val) */
+/* int ppc_probe_read(unsigned long addr, int size, ucell *val) */
 _GLOBAL(ppc_probe_read):
+#ifdef CONFIG_PPC64
+	cmpwi	r4, 8
+	beq	8f
+#endif
 	cmpwi	r4, 1
 	beq	1f
 	cmpwi	r4, 2
@@ -696,15 +714,23 @@ _GLOBAL(ppc_probe_read):
 	b	3f
 1:	lbz	r7, 0(r3)
 	b	3f
+#ifdef CONFIG_PPC64
+8:	ld	r7, 0(r3)
+	b	3f
+#endif
 2:	lhz	r7, 0(r3)
 3:	sync
 	isync
-	stw	r7, 0(r5)
+	PPC_STL	r7, 0(r5)
 	li	r3, 0
 	blr
 
-/* int ppc_probe_write(unsigned long addr, int size, uint32_t val) */
+/* int ppc_probe_write(unsigned long addr, int size, ucell val) */
 _GLOBAL(ppc_probe_write):
+#ifdef CONFIG_PPC64
+	cmpwi	r4, 8
+	beq	8f
+#endif
 	cmpwi	r4, 1
 	beq	1f
 	cmpwi	r4, 2
@@ -713,6 +739,10 @@ _GLOBAL(ppc_probe_write):
 	b	3f
 1:	stb	r5, 0(r3)
 	b	3f
+#ifdef CONFIG_PPC64
+8:	std	r5, 0(r3)
+	b	3f
+#endif
 2:	sth	r5, 0(r3)
 3:	sync
 	isync
