@@ -99,7 +99,17 @@ host-bigendian? constant cpu-be?
 0 value dma-base
 0 value dma-dev
 
+: nic-free ( -- )
+  dma-mem if
+    dma-base dma-dev dma-size " dma-map-out" $call-parent
+    dma-mem dma-size h# 800 + " dma-free" $call-parent
+    0 to dma-mem
+  then
+;
+
+\ A card that is started again gets new memory
 : nic-alloc ( size -- ok? )
+  nic-free
   to dma-size
   dma-size h# 800 + " dma-alloc" $call-parent dup to dma-mem
   0= if false exit then
@@ -107,14 +117,6 @@ host-bigendian? constant cpu-be?
   dma-base dma-size 0 " dma-map-in" $call-parent to dma-dev
   dma-base dma-size 0 fill
   true
-;
-
-: nic-free ( -- )
-  dma-mem if
-    dma-base dma-dev dma-size " dma-map-out" $call-parent
-    dma-mem dma-size h# 800 + " dma-free" $call-parent
-    0 to dma-mem
-  then
 ;
 
 : nic-sync ( offset len -- )
