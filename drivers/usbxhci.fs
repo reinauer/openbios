@@ -154,6 +154,8 @@ headerless
 
 " active-package"     (find-xt) value active-pkg-xt
 " $eval-fcode-module" (find-xt) value eval-mod-xt
+" active-package!"   (find-xt) value active-pkg!-xt
+" remove-unit"       (find-xt) value remove-unit-xt
 " parent"             (find-xt) value parent-xt
 " QUIESCE-add"        (find-xt) value quiesce-add-xt
 " (dma-map-in)"       (find-xt) value (dma-map-in)-xt
@@ -479,7 +481,8 @@ create cmd-ring /ring allot
 : slot>tt    ( slot -- addr )  5 cells + ;     \ slot of the hub | port << 8
 : slot>id    ( slot -- addr )  6 cells + ;
 : slot>eps   ( slot -- addr )  7 cells + ;
-d# 39 cells constant /slot
+: slot>hub   ( slot -- addr )  d# 39 cells + ; \ slot of the hub, or 0
+d# 40 cells constant /slot
 
 create slots max-slots 1+ cells allot
 
@@ -940,6 +943,17 @@ false value bk-final?
   0 swap cells slots + !
 ;
 
+\ A device is gone, and everything behind it if it was a hub
+: release-slot ( id -- )
+  dup id>slot 0= if drop exit then
+  max-slots 1+ 1 do                    ( id )
+    i id>slot ?dup if
+      slot>hub @ over = if i recurse then
+    then
+  loop
+  disable-slot
+;
+
 0 value ad-id
 0 value ad-slot
 0 value ad-hub
@@ -956,6 +970,7 @@ false value bk-final?
     ad-port d# 15 min ad-hub slot>depth @ 1- 4 * lshift
     ad-hub slot>route @ or ad-slot slot>route !
     ad-hub slot>root @ ad-slot slot>root !
+    ad-hub slot>id @ ad-slot slot>hub !
     \ A high speed hub translates for slower devices below it
     ad-speed usb-speed-high < if
       ad-hub slot>speed @ usb-speed-high = if
@@ -1294,16 +1309,33 @@ false value bk-final?
   swap cells port-dev + !
 ;
 
+: stop-port ( port -- )
+  dup cells port-dev + dup @ release-slot 0 swap !
+  hc-phandle remove-unit-xt ?dup if execute else 2drop then
+;
+
+false value rescan?                    \ not the first scan
+false value changed?
+
+\ After the first scan, only look at ports that report a change. A device
+\ that does not work would slow down each scan otherwise.
 : scan-port ( port -- )
-  dup port@ dup port-connected and 0=
-  swap port-connect-chg and 0<> or
-  over port-used? and if
-    \ The device that was there is gone
-    dup cells port-dev + dup @ disable-slot 0 swap !
+  dup port@                            ( port status )
+  dup port-connect-chg and 0<>
+  over port-connected and 0= 3 pick port-used? and or
+                                       ( port status change? )
+  rescan? if
+    dup 0= if 3drop exit then
+    true to changed?
   then
-  dup port@ port-connected and 0=
-  over port-used? or if drop exit then
-  start-port
+  2 pick port-used? and if             ( port status )
+    \ The device that was there is gone
+    over stop-port
+  then
+  port-connected and 0= if             ( port )
+    port-changes swap port! exit
+  then
+  dup port-used? if drop else start-port then
 ;
 
 : scan-ports ( -- )
@@ -1354,6 +1386,11 @@ external
   true
 ;
 
+\ usbhub calls this for devices that are gone
+: release-device ( id -- )
+  release-slot
+;
+
 : address-device ( id hub-id hub-port speed -- ok? )
   xhci-address-device
 ;
@@ -1366,8 +1403,20 @@ external
   xhci-enumerate-port
 ;
 
+\ New devices become children of the active package
+: rescan ( -- changed? )
+  x-running? 0= active-pkg!-xt 0= or if false exit then
+  active-pkg-xt execute >r
+  hc-phandle active-pkg!-xt execute
+  true to rescan?
+  false to changed?
+  ['] scan-ports catch drop
+  r> active-pkg!-xt execute
+  changed?
+;
+
 : poll-root-hub ( -- )
-  scan-ports
+  rescan drop
 ;
 
 0 value du-val

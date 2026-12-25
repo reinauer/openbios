@@ -91,6 +91,8 @@ headerless
 
 " active-package"     (find-xt) value active-pkg-xt
 " $eval-fcode-module" (find-xt) value eval-mod-xt
+" active-package!"    (find-xt) value active-pkg!-xt
+" remove-unit"        (find-xt) value remove-unit-xt
 " parent"             (find-xt) value parent-xt
 
 : buf-le-w@ ( addr -- u16 )
@@ -189,32 +191,34 @@ d# 64 value hub-fallback-addr            \ used only if parent lacks alloc-usb-a
 0 instance value gd-len
 0 instance value gd-buf
 
-0 instance value en-adr
-0 instance value en-spd
-0 instance value en-mps
-0 instance value en-cfgv
-0 instance value en-dev-class
-0 instance value en-dev-sub
-0 instance value en-dev-proto
-0 instance value en-class
-0 instance value en-sub
-0 instance value en-proto
-0 instance value en-intf
-0 instance value en-intr-ep
-8 instance value en-intr-mps
-d# 10 instance value en-intr-iv
-0 instance value en-bulkin-ep
-d# 64 instance value en-bulkin-mps
-0 instance value en-bulkout-ep
-d# 64 instance value en-bulkout-mps
+\ The device that is found. These are not instance values: words that run
+\ between new-device and finish-device would see those of the new node.
+0 value en-adr
+0 value en-spd
+0 value en-mps
+0 value en-cfgv
+0 value en-dev-class
+0 value en-dev-sub
+0 value en-dev-proto
+0 value en-class
+0 value en-sub
+0 value en-proto
+0 value en-intf
+0 value en-intr-ep
+8 value en-intr-mps
+d# 10 value en-intr-iv
+0 value en-bulkin-ep
+d# 64 value en-bulkin-mps
+0 value en-bulkout-ep
+d# 64 value en-bulkout-mps
 
 0 instance value pc-ptr
 0 instance value pc-end
-0 instance value en-buf
-0 instance value en-clen
-0 instance value en-port
-0 instance value en-eff-hub
-0 instance value en-eff-port
+0 value en-buf
+0 value en-clen
+0 value en-port
+0 value en-eff-hub
+0 value en-eff-port
 
 \ -------------------------------------------------------------------------
 \ Parent USB transport & control request helpers
@@ -540,6 +544,9 @@ d# 64 instance value en-bulkout-mps
   usb-speed-full true
 ;
 
+\ Addresses of the devices at the ports, or 0
+create hub-devs hub-max-ports 1+ cells allot
+
 : hub-enumerate-port ( port -- )
   dup hub-reset-port 0= if drop exit then
   to en-spd to en-port
@@ -560,6 +567,7 @@ d# 64 instance value en-bulkout-mps
 
   hub-alloc-addr dup 0< if drop exit then
   to en-adr
+  en-adr en-port cells hub-devs + !
 
   0 en-eff-hub en-eff-port up-register-hub-port
   en-adr en-port en-spd hub-set-address 0= if exit then
@@ -629,7 +637,37 @@ d# 64 instance value en-bulkout-mps
   " hub-port"    prop-int? if to hub-up-port else 0 to hub-up-port then
 ;
 
+: up-release-device ( adr -- )
+  " release-device" up-method? if call-up else drop then
+;
+
+: hub-remove-port ( port -- )
+  dup cells hub-devs +                 ( port addr )
+  dup @ ?dup if up-release-device then
+  0 swap !
+  cur-phandle remove-unit-xt ?dup if execute else 2drop then
+;
+
+false value changed?
+
+: hub-rescan-port ( port -- )
+  dup hub-get-port-status 0= if 3drop exit then
+  1 and 0= if 2drop exit then          ( port status )
+  true to changed?
+  over hub-remove-port
+  hub-port-conn and if
+    hub-enumerate-port
+  else
+    hub-feat-c-port-conn swap hub-clear-port-feature drop
+  then
+;
+
+: hub-rescan ( -- )
+  hub-nports 1+ 1 ?do i hub-rescan-port loop
+;
+
 : hub-probe-ports ( -- )
+  hub-devs hub-max-ports 1+ cells 0 fill
   hub-addr 0= if exit then
   has-parent-ih? 0= hub-parent-ph 0= and if exit then
 
@@ -730,6 +768,21 @@ external
 
 : sets-address? ( -- flag )
   up-sets-address?
+;
+
+: release-device ( adr -- )
+  up-release-device
+;
+
+\ Look for devices that were plugged in or removed
+: rescan ( -- changed? )
+  hub-addr 0= active-pkg!-xt 0= or if false exit then
+  active-pkg-xt execute >r
+  cur-phandle active-pkg!-xt execute
+  false to changed?
+  ['] hub-rescan catch drop
+  r> active-pkg!-xt execute
+  changed?
 ;
 
 : set-hub-info ( adr #ports think-time -- )
