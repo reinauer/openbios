@@ -11,6 +11,9 @@ ICH_SPI_IDS := 9d24 a124 a1a4 a224 a2a4 9da4 a324 2a4 6a4 a0a4 43a4 4b24 4da4 \
 LPSS_I2C_IDS := 9d60 9d61 9d62 9d63 9d64 9d65 9de8 9de9 9dea 9deb 9dc5 9dc6 \
 	2e8 2e9 2ea 2eb 2c5 2c6 a0e8 a0e9 a0ea a0eb a0c5 a0c6
 
+# The graphics of the 100 to 300 series, in laptops
+GFX_IDS := 1916 191e 1926 5916 5917 591c 591e 5926 3ea0 3ea5 9b41 9bca
+
 # Format: source:module[:alias...]
 # PCI drivers are registered under their IEEE 1275 compatible names so the
 # generic PCI bus stack can dispatch them dynamically by walking "compatible".
@@ -47,6 +50,7 @@ drv-fcode-$(CONFIG_DRIVER_LSI_53C810) += lsi.fs:pci1000,1:pci1000,3:pci1000,f
 drv-fcode-$(CONFIG_DRIVER_SBUS)       += tcx.fs:QEMU,tcx
 drv-fcode-$(CONFIG_DRIVER_SBUS)       += cgthree.fs:QEMU,cgthree
 drv-fcode-$(CONFIG_DRIVER_VGA)        += vga.fs:pci1234,1111:pciclass,030000
+drv-fcode-$(CONFIG_DRIVER_INTEL_BACKLIGHT) += intel-backlight.fs:$(subst $(space),:,$(addprefix pci8086$(comma),$(GFX_IDS)))
 drv-fcode-$(CONFIG_DRIVER_RAMFB)      += ramfb.fs:ramfb
 drv-fcode-$(CONFIG_COREBOOT)          += coreboot.fs:coreboot
 drv-fcode-$(CONFIG_DRIVER_FW_CFG)     += fw_cfg.fs:fw_cfg
