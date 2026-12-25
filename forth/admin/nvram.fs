@@ -37,6 +37,11 @@ constant config-info.size
 \ config handling
 \ --------------------------------------------------------
 
+\ These are not shown
+: (secret-config?) ( name-str len -- flag )
+  2dup s" security-password" strcmp 0= -rot s" wifi-key" strcmp 0= or
+;
+
 : find-config ( name-str len -- 0|configptr )
   config-root
   begin ?dup while
@@ -326,7 +331,7 @@ constant config-info.size
   dup >cf.name 2@
   2dup type
   dup d# 24 swap - 1 max spaces
-  2dup s" security-password" strcmp 0= if
+  2dup (secret-config?) if
     2drop
     s" ********"
   else
@@ -367,7 +372,7 @@ constant config-info.size
 
 : printenv    ( "{param-name}<eol>" -- )
   parse-word dup if
-    2dup s" security-password" strcmp 0= if
+    2dup (secret-config?) if
       " /options" find-dev if
         2 pick 2 pick rot get-package-property 0= if
           2drop type ."  = ********" cr

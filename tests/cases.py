@@ -14,6 +14,7 @@ import time
 
 import image
 import machines
+import wifiap
 from console import ConsoleError, PROMPT
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -211,20 +212,23 @@ def link_branches(code):
     return bytes(code)
 
 
-def load_fcode(t, console, name):
+def load_fcode(t, console, name, node='fcode-test'):
     source = os.path.join(HERE, 'fcode', name + '.fth')
     out = t.path(name + '.fc')
     if not shutil.which(os.environ.get('TOKE', 'toke')):
         raise Skip('no toke')
     toke = subprocess.run([os.environ.get('TOKE', 'toke'), '-o', out, source],
+                          cwd=os.path.dirname(source),
                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     assert toke.returncode == 0, toke.stdout.decode('latin-1')
     with open(out, 'rb') as f:
-        code = link_branches(f.read())
+        code = f.read()
+    if name == 'control':
+        code = link_branches(code)
     console.command('hex create fcode-test')
     for i in range(0, len(code), 16):
-        console.command(' '.join('%x c,' % b for b in code[i:i + 16]))
-    console.command('" /" find-device new-device " fcode-test" device-name')
+        console.command(' '.join('0%x c,' % b for b in code[i:i + 16]))
+    console.command('" /" find-device new-device " %s" device-name' % node)
     out = console.command('fcode-test 1 byte-load')
     assert not BAD.search(out), out
     console.command('finish-device device-end')
@@ -719,6 +723,136 @@ def test_wifi_crypto(t):
                            'out d# 31 (ccm-decrypt) .' %
                            (s(ccm), s(nonce), s(bytes(range(8)).hex())))
         assert ' 0  ok' in answer, 'damaged data: ' + answer
+
+
+def boot_wifi(t, ap):
+    """A machine with a wireless card for the access point AP."""
+    bus = ',bus=' + t.machine.pci_bus if t.machine.pci_bus else ''
+    c = t.boot(['-netdev', ap.netdev('air'), '-device',
+                t.machine.nics[0] + ',netdev=air' + bus])
+    node = re.search(r'net +(/\S+)', c.command('devalias')).group(1)
+    c.command('devalias air ' + node)
+    load_fcode(t, c, 'wifi-radio', 'wireless')
+    c.command('devalias wifi /wireless')
+    return c
+
+
+def choose_wifi(c, name, password):
+    """Use set-wifi-network like a user. Returns what it printed at the end."""
+    start = len(c.log)
+    c.send('set-wifi-network')
+    menu = c.wait(re.compile(rb'for none\): $'), 20, start).string.decode()
+    choice = re.search(r'(\d+) +%s ' % re.escape(name), menu).group(1)
+    if password is None:
+        start = len(c.log)
+        c.send(choice)
+        c.wait(PROMPT, 20, start)
+        return menu + c.text(start)
+    c.send(choice)
+    c.wait(re.compile(rb'Password: $'), 10, start)
+    start = len(c.log)
+    c.send(password)
+    c.wait(re.compile(rb'(Connected|Wi-Fi: ).*\n'), 20, start)
+    if 'Wi-Fi: ' in c.text(start):
+        c.wait(re.compile(rb'for none\): $'), 10, start)
+        c.send('')
+    c.wait(PROMPT, 10, start)
+    return menu + c.text(start)
+
+
+SSID, PASSWORD = 'Test network', 'correct horse'
+PING = 'ping wifi:10.0.0.1,10.0.0.2'
+
+
+@case('wifi-wpa2', 'wifi')
+def test_wifi_wpa2(t):
+    """Choose a network, connect with WPA2, and exchange data."""
+    net = wifiap.Network(SSID, b'\2\0\0\0\1\1', password=PASSWORD)
+    far = wifiap.Network(SSID, b'\2\0\0\0\1\2', 11, 80, PASSWORD)
+    old = wifiap.Network('Old', b'\2\0\0\0\1\3', 1, 40, PASSWORD, group=2)
+    secret = wifiap.Network('Hidden', b'\2\0\0\0\1\4', hidden=True)
+    with wifiap.AccessPoint([far, old, net, secret]) as ap:
+        with boot_wifi(t, ap) as c:
+            out = choose_wifi(c, SSID, 'wrong horse')
+            assert 'does not accept the password' in out, out
+            equal(len(re.findall(SSID, out.split('for none')[0])), 1,
+                  'lines for one network')
+            assert re.search(r'Test network +-50 dBm +channel +6 +WPA2', out)
+            assert re.search(r'Old .*not supported', out), out
+            assert 'Hidden' not in out, out
+            assert 'wrong MIC' in ap.errors, ap.errors
+            ap.errors.clear()
+            out = choose_wifi(c, SSID, PASSWORD)
+            assert 'Connected' in out, out
+            assert PASSWORD not in c.text(), 'the password is on the screen'
+            assert net.pmk.hex() not in c.command('printenv wifi-key').lower()
+            assert 'is alive' in c.command(PING), c.text()
+            equal(ap.pings, 1, 'pings')
+            equal(ap.errors, [], 'errors of the access point')
+            equal(far.state, 'none', 'the other access point')
+
+            c.command('0 value w " wifi" open-dev to w '
+                      'create in 600 allot '
+                      ': get in 600 " read" w $call-method ; '
+                      ': settle d# 200 0 do get drop 1 ms loop ;')
+            c.command(': none? true d# 300 0 do get 0> if drop false leave '
+                      'then 1 ms loop ;')
+            c.command(': frame 0 d# 2000 0 do get dup 0> if nip leave then '
+                      'drop 1 ms loop ;')
+            c.command('settle')
+            # Broadcasts, before and after the key for groups has changed
+            for text in (b'first', b'second'):
+                with ap.lock:
+                    ap.send_data(net, wifiap.BROADCAST, wifiap.HOST_MAC,
+                                 0x1234, text * 10)
+                out = c.command('hex frame in over bounds ?do i c@ 100 or u. '
+                                'loop')
+                got = bytes.fromhex(''.join(
+                    re.findall(r'\b1([0-9A-Fa-f]{2})\b', out)))
+                equal(got, wifiap.BROADCAST + wifiap.HOST_MAC + b'\x12\x34' +
+                      text * 10, 'broadcast')
+                # The same frame again, as from somebody who recorded it
+                ap.air(net, net.last_frame)
+                assert '-1' in c.command('none? .d'), 'old frame accepted'
+                net.rekeyed = False
+                ap.rekey(net)
+                c.command('settle')
+                assert net.rekeyed, 'no answer to the new group key'
+            # Not encrypted, and damaged
+            header = net.last_frame[:1] + b'\2' + net.last_frame[2:24]
+            ap.air(net, header + b'\xaa\xaa\3\0\0\0\x12\x34' + bytes(50))
+            with ap.lock:
+                ap.send_data(net, net.station, wifiap.HOST_MAC, 0x1234,
+                             bytes(50))
+            c.command('frame drop')
+            with ap.lock:
+                net.pn += 1
+                good = ap.protect(net.last_frame[:1] + b'\2' +
+                                  net.last_frame[2:24], net.ptk[32:48],
+                                  net.pn, 0, b'\xaa\xaa\3\0\0\0\x12\x34' +
+                                  bytes(50))
+            bad = bytearray(good)
+            bad[40] ^= 1
+            ap.air(net, bytes(bad))
+            assert '-1' in c.command('none? .d'), 'bad frame accepted'
+            # The connection is made again when it is lost
+            with ap.lock:
+                ap.manage(net, 0xc0, b'\7\0')
+                net.reset()
+            c.command('d# 5000 0 do get drop 1 ms loop', 30)
+            equal(net.state, 'connected', 'after the connection was lost')
+            equal(ap.errors, [], 'errors of the access point')
+
+
+@case('wifi-open', 'wifi')
+def test_wifi_open(t):
+    """A network without a password."""
+    net = wifiap.Network(SSID, b'\2\0\0\0\1\1')
+    with wifiap.AccessPoint([net]) as ap, boot_wifi(t, ap) as c:
+        out = choose_wifi(c, SSID, None)
+        assert 'Connected' in out, out
+        assert 'is alive' in c.command(PING), c.text()
+        equal(ap.errors, [], 'errors of the access point')
 
 
 @case('interrupt-map', 'mac', 'newworld')

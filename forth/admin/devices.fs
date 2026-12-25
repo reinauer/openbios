@@ -632,7 +632,7 @@ h# 800 constant ($nv-max)
 \ This function hardwires data formats to particular node properties
 : (.property-by-name) ( name-str name-len data len -- )
   active-package get-nodename " options" strcmp 0= if
-    2over " security-password" strcmp 0= if
+    2over 2dup " security-password" strcmp 0= -rot " wifi-key" strcmp 0= or if
       2drop 2drop ." ********" exit
     then
   then

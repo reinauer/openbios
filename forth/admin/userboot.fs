@@ -128,6 +128,10 @@ defer (boot-menu-xt)
   drop boot-key-none
 ;
 
+\ Is nobody there who could answer a question?
+false value unattended?
+: (attended) ( -- ) false to unattended? ;
+
 : (boot-choice) ( -- choice )
   key? 0= if boot-key-none exit then
   key case

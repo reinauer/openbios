@@ -34,6 +34,8 @@ image.py            makes the disk images: FAT, MBR, GPT, Sun label, and a
 forth/ieee1275.fs   Forth tests for words the Hayes suite in
                     forth/bootstrap/hayes.fs does not know
 fcode/control.fth   an FCode program
+fcode/wifi-radio.fth  a wireless card, for the driver code in drivers/wifi.fs
+wifiap.py           the access point for it
 varlog.c            runs the code for UEFI variables in flash on the host, and
                     switches the power off after each flash operation
 

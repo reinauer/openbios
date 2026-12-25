@@ -66,6 +66,7 @@ variable QUIESCE-list
 
 \ The prompt has its own color, and the messages that were left out before
 : (show-prompt) ( -- )
+  false to unattended?
   boot-colors? 0= if exit then
   false to boot-colors?
   (stdout-display?) 0= if exit then
@@ -91,6 +92,7 @@ variable QUIESCE-list
       (stdout-display?) if d# 10 ms then
     loop
   then
+  true to unattended?
   boot-command evaluate
 ;
 
@@ -115,6 +117,7 @@ variable QUIESCE-list
   \ probe-all etc.
   suppress-banner? 0= if
     probe-all
+    s" (wifi-net-alias)" $find if execute else 2drop then
     (quiet-start?) to boot-colors?
     install-console
     boot-colors? (stdout-display?) and if
