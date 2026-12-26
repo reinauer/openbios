@@ -5,7 +5,7 @@
 \ to classify keyboard vs pointing devices, exposes IEEE 1275 keyboard read
 \ (with US QWERTY + Shift/Ctrl/CapsLock + ANSI arrow/F12 escape sequences),
 \ and exposes get-event ( ms -- dx dy buttons true | false ) matching
-\ drivers/usbmouse.fs for mice and tablets.
+\ drivers/usb/usbmouse.fs for mice and tablets.
 \
 \ Copyright (C) 2026 Stefan Reinauer
 \
@@ -523,7 +523,7 @@ external
 : install-abort ( -- ) ;
 : remove-abort  ( -- ) ;
 
-\ Mouse / tablet event polling matching drivers/usbmouse.fs. 0 ms means no
+\ Mouse / tablet event polling matching drivers/usb/usbmouse.fs. 0 ms means no
 \ limit.
 : get-event ( ms -- dx dy buttons true | false )
   v-configured? 0= if drop false exit then

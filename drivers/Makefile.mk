@@ -20,9 +20,9 @@ GFX_IDS := 1916 191e 1926 5916 5917 591c 591e 5926 3ea0 3ea5 9b41 9bca
 drv-fcode-$(CONFIG_DRIVER_PCI)        += pci.fs:pci
 drv-fcode-$(CONFIG_DRIVER_OBIO)       += obio.fs:obio
 drv-fcode-$(CONFIG_DRIVER_SBUS)       += sbus.fs:sbus
-drv-fcode-$(CONFIG_DRIVER_ESP)        += esp.fs:esp
-drv-fcode-$(CONFIG_DRIVER_FLOPPY)     += floppy.fs:floppy
-drv-fcode-$(CONFIG_DRIVER_IDE)        += ide.fs:ide:pciclass,0101
+drv-fcode-$(CONFIG_DRIVER_ESP)        += storage/esp.fs:esp
+drv-fcode-$(CONFIG_DRIVER_FLOPPY)     += storage/floppy.fs:floppy
+drv-fcode-$(CONFIG_DRIVER_IDE)        += storage/ide.fs:ide:pciclass,0101
 drv-fcode-$(CONFIG_DRIVER_VIRTIO_BLK) += virtio-blk.fs:pci1af4,1001:pci1af4,1042
 drv-fcode-$(CONFIG_DRIVER_VIRTIO)     += virtio-net.fs:pci1af4,1000:pci1af4,1041
 drv-fcode-$(CONFIG_DRIVER_VIRTIO)     += virtio-scsi.fs:pci1af4,1004:pci1af4,1048
@@ -36,11 +36,11 @@ drv-fcode-$(CONFIG_DRIVER_IWM)        += iwm.fs:pci8086,95a:pci8086,95b
 drv-fcode-$(CONFIG_DRIVER_HDA)        += hda.fs:pciclass,0403
 drv-fcode-$(CONFIG_DRIVER_HDA_DSP)    += hda-dsp.fs:pci8086,9d71:pci8086,9d70
 drv-fcode-$(CONFIG_DRIVER_HDA_DSP)    += max98927.fs:max98927
-drv-fcode-$(CONFIG_DRIVER_AHCI)       += ahci.fs:pciclass,010601
-drv-fcode-$(CONFIG_DRIVER_AHCI)       += sata-disk.fs:sata-disk
-drv-fcode-$(CONFIG_DRIVER_NVME)       += nvme.fs:pciclass,010802
-drv-fcode-$(CONFIG_DRIVER_SDMMC)      += sdmmc.fs:pciclass,0805
-drv-fcode-$(or $(CONFIG_DRIVER_NVME),$(CONFIG_DRIVER_SDMMC)) += block-disk.fs:block-disk
+drv-fcode-$(CONFIG_DRIVER_AHCI)       += storage/ahci.fs:pciclass,010601
+drv-fcode-$(CONFIG_DRIVER_AHCI)       += storage/sata-disk.fs:sata-disk
+drv-fcode-$(CONFIG_DRIVER_NVME)       += storage/nvme.fs:pciclass,010802
+drv-fcode-$(CONFIG_DRIVER_SDMMC)      += storage/sdmmc.fs:pciclass,0805
+drv-fcode-$(or $(CONFIG_DRIVER_NVME),$(CONFIG_DRIVER_SDMMC)) += storage/block-disk.fs:block-disk
 drv-fcode-$(CONFIG_DRIVER_ICH_SPI)    += ich-spi.fs:pciclass,0601:$(subst $(space),:,$(addprefix pci8086$(comma),$(ICH_SPI_IDS)))
 drv-fcode-$(CONFIG_DRIVER_I2C_HID)    += i2c-designware.fs:$(subst $(space),:,$(addprefix pci8086$(comma),$(LPSS_I2C_IDS)))
 drv-fcode-$(CONFIG_DRIVER_I2C_HID)    += i2c-hid.fs:i2c-hid
@@ -49,7 +49,7 @@ drv-fcode-$(CONFIG_DRIVER_TPM)        += tpm-gsc.fs:tpm-gsc
 drv-fcode-$(CONFIG_DRIVER_CHROMEEC)   += chromeec.fs:chromeec
 drv-fcode-$(CONFIG_DRIVER_CFI_FLASH)  += cfi-flash.fs:cfi-flash
 drv-fcode-$(CONFIG_DRIVER_SMM_FLASH)  += smm-flash.fs:smm-flash
-drv-fcode-$(CONFIG_DRIVER_LSI_53C810) += lsi.fs:pci1000,1:pci1000,3:pci1000,f
+drv-fcode-$(CONFIG_DRIVER_LSI_53C810) += storage/lsi.fs:pci1000,1:pci1000,3:pci1000,f
 drv-fcode-$(CONFIG_DRIVER_SBUS)       += tcx.fs:QEMU,tcx
 drv-fcode-$(CONFIG_DRIVER_SBUS)       += cgthree.fs:QEMU,cgthree
 drv-fcode-$(CONFIG_DRIVER_VGA)        += vga.fs:pci1234,1111:pciclass,030000
@@ -58,9 +58,9 @@ drv-fcode-$(CONFIG_DRIVER_RAMFB)      += ramfb.fs:ramfb
 drv-fcode-$(CONFIG_COREBOOT)          += coreboot.fs:coreboot
 drv-fcode-$(CONFIG_DRIVER_FW_CFG)     += fw_cfg.fs:fw_cfg
 drv-fcode-$(CONFIG_DRIVER_IDE)        += timer.fs:timer
-drv-fcode-$(CONFIG_DRIVER_PC_SERIAL)  += pc-serial.fs:pc-serial
-drv-fcode-$(CONFIG_DRIVER_PL011)      += pl011.fs:pl011
-drv-fcode-$(CONFIG_DRIVER_ESCC)       += escc.fs:escc
+drv-fcode-$(CONFIG_DRIVER_PC_SERIAL)  += serial/pc-serial.fs:pc-serial
+drv-fcode-$(CONFIG_DRIVER_PL011)      += serial/pl011.fs:pl011
+drv-fcode-$(CONFIG_DRIVER_ESCC)       += serial/escc.fs:escc
 drv-fcode-$(CONFIG_DRIVER_PC_KBD)     += pc-kbd.fs:pc-kbd
 drv-fcode-$(CONFIG_OFMEM)             += m48t59.fs:m48t59
 drv-fcode-$(CONFIG_DRIVER_ADB)        += adb.fs:adb
@@ -70,27 +70,27 @@ drv-fcode-$(CONFIG_DRIVER_MACIO)      += macio.fs:pci106b,10:pci106b,17:pci106b,
 drv-fcode-$(CONFIG_DRIVER_MACIO)      += sungem.fs:pci106b,21
 drv-fcode-$(CONFIG_DRIVER_EBUS)       += ebus.fs:pci108e,1000
 drv-fcode-$(CONFIG_PPC)               += i82378.fs:pci8086,484
-drv-fcode-$(CONFIG_DRIVER_PCI)        += usbhid.fs:usbhid
-drv-fcode-$(CONFIG_DRIVER_PCI)        += usbmouse.fs:usbmouse
-drv-fcode-$(CONFIG_DRIVER_PCI)        += usbhub.fs:usbhub
-drv-fcode-$(CONFIG_DRIVER_PCI)        += usbmsc.fs:usbmsc
-drv-fcode-$(CONFIG_DRIVER_PCI)        += usbecm.fs:usbecm
-drv-fcode-$(CONFIG_DRIVER_PCI)        += usbohci.fs:pciclass,0c0310:pci106b,3f
-drv-fcode-$(CONFIG_DRIVER_PCI)        += usbuhci.fs:pciclass,0c0300
-drv-fcode-$(CONFIG_DRIVER_PCI)        += usbehci.fs:pciclass,0c0320
-drv-fcode-$(CONFIG_DRIVER_PCI)        += usbxhci.fs:pciclass,0c0330
+drv-fcode-$(CONFIG_DRIVER_PCI)        += usb/usbhid.fs:usbhid
+drv-fcode-$(CONFIG_DRIVER_PCI)        += usb/usbmouse.fs:usbmouse
+drv-fcode-$(CONFIG_DRIVER_PCI)        += usb/usbhub.fs:usbhub
+drv-fcode-$(CONFIG_DRIVER_PCI)        += usb/usbmsc.fs:usbmsc
+drv-fcode-$(CONFIG_DRIVER_PCI)        += usb/usbecm.fs:usbecm
+drv-fcode-$(CONFIG_DRIVER_PCI)        += usb/usbohci.fs:pciclass,0c0310:pci106b,3f
+drv-fcode-$(CONFIG_DRIVER_PCI)        += usb/usbuhci.fs:pciclass,0c0300
+drv-fcode-$(CONFIG_DRIVER_PCI)        += usb/usbehci.fs:pciclass,0c0320
+drv-fcode-$(CONFIG_DRIVER_PCI)        += usb/usbxhci.fs:pciclass,0c0330
 
 $(foreach spec,$(drv-fcode-y),\
   $(eval _parts := $(subst :, ,$(spec)))\
   $(eval _src := $(firstword $(_parts)))\
-  $(eval $(call add-fcode,drivers/$(_src),fcode/$(basename $(_src)).fc,$(wordlist 2,$(words $(_parts)),$(_parts)))))
+  $(eval $(call add-fcode,drivers/$(_src),fcode/$(basename $(notdir $(_src))).fc,$(wordlist 2,$(words $(_parts)),$(_parts)))))
 
 $(filter $(ODIR)/fcode/virtio-%.fc,$(FCODE_FILES)): $(SRCDIR)/drivers/virtio-pci.fs
 $(filter $(addprefix $(ODIR)/fcode/,nvme.fc sdmmc.fc),$(FCODE_FILES)): \
-	$(SRCDIR)/drivers/pci-disk.fs
+	$(SRCDIR)/drivers/storage/pci-disk.fs
 $(filter $(addprefix $(ODIR)/fcode/,ich-spi.fc cfi-flash.fc smm-flash.fc),$(FCODE_FILES)): \
 	$(SRCDIR)/drivers/nor-flash.fs $(SRCDIR)/drivers/option-store.fs
-$(filter $(addprefix $(ODIR)/fcode/,sungem.fc e1000.fc rtl8139.fc rtl8168.fc iwm.fc),$(FCODE_FILES)): \
+$(filter $(addprefix $(ODIR)/fcode/,sungem.fc e1000.fc rtl8139.fc rtl8168.fc iwm.fc usbecm.fc),$(FCODE_FILES)): \
 	$(SRCDIR)/drivers/pci-nic.fs $(SRCDIR)/drivers/pci-nic-methods.fs
 $(filter $(ODIR)/fcode/hda%.fc,$(FCODE_FILES)): \
 	$(SRCDIR)/drivers/pci-nic.fs $(SRCDIR)/drivers/hda-stream.fs \

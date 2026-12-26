@@ -13,7 +13,7 @@ fcode-version3
 
 headerless
 
-fload pci-nic.fs
+fload ../pci-nic.fs
 
 h# 200 constant /descs                 \ for the longest configuration
 h# 800 constant /packet
@@ -220,7 +220,7 @@ external
 
 headerless
 
-fload pci-nic-methods.fs
+fload ../pci-nic-methods.fs
 
 : usbecm-init ( -- )
   " assigned-address" my-int to dev-id
