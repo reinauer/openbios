@@ -40,6 +40,8 @@ static uint32_t log_end;		/* offset in the bank */
 static int log_broken;			/* nothing can be added */
 static int locked;
 static int unreadable;			/* there may be variables, leave them alone */
+static int merging;			/* the list of changes is in use */
+static int pending;			/* a change of it is not in the log yet */
 
 uint32_t varlog_size(void)
 {
@@ -119,15 +121,17 @@ static efi_status_t change_bank(struct variable *v, struct variable *old)
 	sequence++;
 	log_end = pos;
 	log_broken = 0;
+	/* All variables are in the new bank, so the list is not needed */
+	if (pending && !merging)
+		flash_clear_append();
+	pending = 0;
 	return EFI_SUCCESS;
 }
 
-efi_status_t varlog_write(struct variable *v, struct variable *old)
+static efi_status_t write_change(struct variable *v, struct variable *old)
 {
 	uint32_t need = sizeof(struct record_header) + v->size;
 
-	if (locked)
-		return varlog_append(v);
 	if (!bank_size)
 		return unreadable ? EFI_DEVICE_ERROR : EFI_SUCCESS;
 	if (sequence && !log_broken && need <= bank_size - log_end) {
@@ -138,6 +142,23 @@ efi_status_t varlog_write(struct variable *v, struct variable *old)
 		log_broken = 1;
 	}
 	return change_bank(v, old);
+}
+
+efi_status_t varlog_write(struct variable *v, struct variable *old)
+{
+	efi_status_t status;
+
+	if (locked)
+		return varlog_append(v);
+	status = write_change(v, old);
+	if (!merging || status != EFI_DEVICE_ERROR)
+		return status;
+	/* Use it now, and keep the list for the next start. Until then, only a
+	 * new bank is good enough: the list would undo what is written after
+	 * the old one. */
+	pending = 1;
+	log_broken = 1;
+	return EFI_SUCCESS;
 }
 
 static int read_header(uint32_t offset, struct bank_header *h)
@@ -197,6 +218,7 @@ void varlog_merge(void *buf, uint32_t size, void (*take)(struct variable *v))
 	/* The changes are for variables that are not known now */
 	if (unreadable)
 		return;
+	merging = 1;
 	for (pos = 0; !(end = flash_read_append(pos, &rec, sizeof(rec))); pos += rec.size) {
 		if (rec.size == ERASED && rec.check == ERASED)
 			break;
@@ -212,11 +234,14 @@ void varlog_merge(void *buf, uint32_t size, void (*take)(struct variable *v))
 		    crc32(v, h->size) == h->crc && valid_variable(v, h->size))
 			take(v);
 	}
+	merging = 0;
 	/* Try again at the next start, with what is there */
 	if (end < 0) {
 		rt_data.variables_lost = 1;
 		return;
 	}
+	if (pending)
+		return;
 	if (pos || (!flash_read_append(0, &rec, sizeof(rec)) && rec.size != ERASED))
 		flash_clear_append();
 }

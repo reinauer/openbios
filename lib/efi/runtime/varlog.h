@@ -53,7 +53,8 @@ void varlog_lock(void);
 /* Such a record, also for a change that somebody has to check first */
 efi_status_t varlog_append(const struct variable *v);
 /* Call take for each of these records, and delete them. They come from the
- * operating system, so nothing in them can be trusted. */
+ * operating system, so nothing in them can be trusted. If one of them can not
+ * be written to the flash, they stay for the next start. */
 void varlog_merge(void *buf, uint32_t size, void (*take)(struct variable *v));
 
 #pragma GCC visibility pop

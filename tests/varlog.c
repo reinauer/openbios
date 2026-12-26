@@ -31,6 +31,8 @@ static long left = -1;			/* operations until the power fails */
 static long done;
 static jmp_buf power_off;
 static int read_fails = -1;		/* number of the read, from now on */
+static int write_fails = -1;		/* same for programming and erasing */
+static int all_fail;			/* and what comes after it */
 static int torn;			/* how the last operation is cut off */
 
 efi_status_t rt_get_time(efi_time_t *time) { return EFI_UNSUPPORTED; }
@@ -47,6 +49,18 @@ static int power_fails(void)
 {
 	done++;
 	return left >= 0 && left-- == 0;
+}
+
+static int write_error(void)
+{
+	if (write_fails > 0)
+		write_fails--;
+	else if (!write_fails) {
+		if (!all_fail)
+			write_fails = -2;
+		return 1;
+	}
+	return 0;
 }
 
 int flash_read(uint32_t offset, void *buf, uint32_t size)
@@ -69,6 +83,8 @@ int flash_program(uint32_t offset, const void *buf, uint32_t size)
 		return -1;
 	if (offset > SIZE || size > SIZE - offset || (offset & 7) || (size & 7))
 		fail("bad program command", done);
+	if (write_error())
+		return -1;
 	for (i = 0; i < size; i += 8) {
 		int off = power_fails();
 
@@ -93,6 +109,8 @@ int flash_erase(uint32_t offset)
 	off = power_fails();
 	if (offset >= SIZE || offset % BLOCK)
 		fail("bad erase command", done);
+	if (write_error())
+		return -1;
 	for (i = 0; i < BLOCK; i++)
 		if (!off || (torn == 1 && i < 100))
 			chip[offset + i] = 0xff;
@@ -172,7 +190,7 @@ static void start(void)
 	memset(store, 0, sizeof(store));
 	store_used = 0;
 	bank_size = bank = sequence = log_end = 0;
-	log_broken = 0;
+	log_broken = pending = merging = 0;
 	locked = chip_locked = 0;
 	rt_data.at_runtime = 0;
 	rt_data.variables_lost = 0;
@@ -464,6 +482,72 @@ static long check_read_errors(void)
 	return 0;
 }
 
+/* Changes of the operating system are there at once, even if they can not be
+ * written, and they are not lost */
+static long check_write_errors(void)
+{
+	static uint8_t saved_area[sizeof(area)];
+	long n = 0, errors = 0;
+	int later;
+
+	can_lock = 1;
+	memset(chip, 0xff, SIZE);
+	memset(area, 0xff, sizeof(area));
+	start();
+	put('a', &guid, VISIBLE, 1, 1000);
+	put('b', &guid, VISIBLE, 2, 1000);
+	put('d', &guid, VISIBLE, 5, 1000);
+	put('c', &guid, VISIBLE, 1, 4000);	/* so the bank gets full */
+	start_os();
+	put('a', &guid, VISIBLE, 3, 1000);
+	put('b', &guid, VISIBLE, 6, 1000);
+	put('c', &guid, VISIBLE, 4, 1000);
+	put('d', &guid, VISIBLE, 0, 0);
+	memcpy(saved, chip, SIZE);
+	memcpy(saved_area, area, sizeof(area));
+	for (all_fail = 0; all_fail < 2; all_fail++) {
+		for (n = 0; n >= 0; n++) {
+			for (later = 0; later < 3; later++) {
+				memcpy(chip, saved, SIZE);
+				memcpy(area, saved_area, sizeof(area));
+				start();
+				write_fails = n;
+				merge();
+				if (write_fails > 0) {
+					n = -2;		/* all done */
+					break;
+				}
+				errors++;
+				expect(has(0, 3, 1000) && has(1, 6, 1000) &&
+				       has(2, 4, 1000) && has(3, 0, 0),
+				       "changes that can not be written");
+				write_fails = -1;
+				/* It works again, and somebody changes one */
+				if (later)
+					expect(put('b', &guid, VISIBLE, 7, 100) ==
+					       EFI_SUCCESS, "a later change");
+				if (later == 2)
+					expect(put('d', &guid, VISIBLE, 8, 100) ==
+					       EFI_SUCCESS, "one more change");
+				start();
+				merge();
+				expect(has(0, 3, 1000) && has(2, 4, 1000) &&
+				       (later ? has(1, 7, 100) : has(1, 6, 1000)) &&
+				       has(3, 8, later == 2 ? 100 : 0),
+				       "changes after a write error");
+				expect(area[0] == 0xff, "the list after that");
+				start();
+				expect(has(0, 3, 1000) && has(2, 4, 1000) &&
+				       (later ? has(1, 7, 100) : has(1, 6, 1000)) &&
+				       has(3, 8, later == 2 ? 100 : 0),
+				       "variables without the list");
+			}
+		}
+	}
+	write_fails = -1;
+	return errors;
+}
+
 int main(void)
 {
 	static uint8_t old[4];
@@ -510,6 +594,7 @@ int main(void)
 	torn = 0;
 	cuts += check_append();
 	check_read_errors();
+	expect(check_write_errors() > 50, "number of write errors");
 	printf("%ld power failures, PASS\n", cuts);
 	return 0;
 }
