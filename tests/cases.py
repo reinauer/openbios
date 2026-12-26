@@ -763,7 +763,7 @@ def test_start_os(t, key):
         start = len(c.log)
         c.proc.stdin.write(keys[key].encode('latin-1'))
         if key in ('C', 'F4'):
-            c.wait(re.compile(rb'Select \[1-2 \]'), 20, start)
+            c.wait(re.compile(rb'Select \[1-3 \]'), 20, start)
         else:
             c.wait(PROMPT, 20, start)
         equal('Hello from UEFI' in c.text(start), key in ('wait', 'enter'),
@@ -782,7 +782,7 @@ def test_start_os_pointer(t, kind):
         for line in ('hex 0 value step',
                      # down, still down, up, then two taps
                      ': event ( ms -- x y buttons true | false ) ms '
-                     'step 1+ to step step 9 < if 93d7 7fff '
+                     'step 1+ to step step 9 < if 7fff 7fff '
                      'step 3 < step 5 = or step 7 = or 1 and true '
                      'else false then ;',
                      '" /" find-device',
@@ -814,13 +814,13 @@ def test_menu_pointer(t, kind):
     if folded:
         kind = 'touchpad'
     esp = image.fat16({'EFI/BOOT/BOOTX64.EFI': b'x'}, label='FIRST')
-    # The screen has 800 x 600 pixels. There are two tiles, at half of its
-    # height, and the second one is 62 pixels to the right of the middle. The
-    # pointer starts in the middle of the lower half.
+    # The screen has 800 x 600 pixels. There are three tiles, at half of
+    # its height, and the second one is in the middle. The pointer starts in
+    # the middle of the lower half.
     if kind == 'touchscreen':
-        method, first, others = 'get-touch', '93d7 7fff', '93d7 7fff'
+        method, first, others = 'get-touch', '7fff 7fff', '7fff 7fff'
     else:
-        method, first, others = 'get-event', '3e -96', '0 0'
+        method, first, others = 'get-event', '0 -96', '0 0'
     with t.boot(t.disk(first_disk(t.machine)[0],
                        image.gpt([(image.ESP, esp)]))) as c:
         for line in ('hex 0 value step 0 value charges',
@@ -875,8 +875,8 @@ def test_menu_turned(t, size):
     with t.boot(['-monitor', 'unix:%s,server=on,wait=off' % path]) as c, \
             socket.socket(socket.AF_UNIX) as monitor:
         monitor.connect(path)
-        # In portrait, the menu has one tile in the middle. The finger is on
-        # the arrow below it. The touch screen has not been turned: what is x
+        # In portrait, there are two tiles next to the middle. The finger is
+        # on the arrow below the first one. The touch screen has not been turned: what is x
         # there is y here.
         for line in ('hex 0 value step 0 value turned 0 value back',
                      '0 value w 0 value v 0 value corner',
@@ -903,7 +903,7 @@ def test_menu_turned(t, size):
                      'step 1+ to step step 4 < if false exit then '
                      'step 4 = if screen-width to w frame-buffer-adr '
                      'line-bytes screen-height 1- * + c@ to corner then '
-                     'a3d7 7fff step 5 = 1 and true ;',
+                     'a3d7 a346 step 5 = 1 and true ;',
                      'finish-device device-end',
                      '" /aliases" find-device',
                      '" /screen" encode-string " screen-rotation" property',
@@ -1693,6 +1693,87 @@ def test_menu_leave(t, word):
         c.wait(PROMPT, 20, start)
         assert number(c, 'lines') > 3, 'no banner'
         equal(number(c, 'helps'), 1, 'texts about the help')
+        equal(number(c, 'depth'), 0, 'depth')
+
+
+@case('setup-list')
+def test_setup_list(t):
+    """Without a display, setup is a list with numbers. A setting is changed
+    there, and changed back."""
+    with t.boot() as c:
+        if 'defined' in c.command("' setup drop"):
+            raise Skip('no boot menu')
+
+        def ask(keys):
+            start = len(c.log)
+            c.proc.stdin.write(keys)
+            c.wait(re.compile(rb'Quit: $'), 20, start)
+            return c.text(start)
+        before = 'true' in c.command('printenv auto-boot?').split('=')[1]
+        out = ask(b'setup\r')
+        for word in ('Startup', 'Security', 'System', 'OpenBIOS v'):
+            assert word in out, out
+        assert re.search(r'1\. Start automatically +%s' %
+                         ('On' if before else 'Off'), out), out
+        out = ask(b'1')
+        assert re.search(r'1\. Start automatically +%s' %
+                         ('Off' if before else 'On'), out), out
+        start = len(c.log)
+        c.proc.stdin.write(b'q')
+        c.wait(PROMPT, 20, start)
+        out = c.command('printenv auto-boot?').split('=')[1]
+        equal('true' in out, not before, 'auto-boot? afterwards')
+        ask(b'setup\r')
+        ask(b'1')
+        start = len(c.log)
+        c.proc.stdin.write(b'\x1b')
+        c.wait(PROMPT, 20, start)
+        equal(number(c, 'depth'), 0, 'depth')
+
+
+@case('setup-screen')
+def test_setup_screen(t):
+    """The setup screen changes settings, sets a password, asks for it when
+    it is entered again, and removes it."""
+    with t.boot() as c:
+        if 'yes' not in c.command('" screen" find-dev '
+                                  '[if] drop ." y" ." es" [then]'):
+            raise Skip('no display')
+        serial = c.command('output-device type')
+        serial = re.search(r'(/\S+?|ttya) +ok', serial).group(1)
+
+        def setup(*keys, after=''):
+            start = len(c.log)
+            c.send('(security-reset) " screen" output setup " %s" output '
+                   '%s' % (serial, after))
+            time.sleep(2)
+            for key in keys:
+                c.proc.stdin.write(key)
+                time.sleep(0.3)
+            c.wait(PROMPT, 20, start)
+
+        right, down, enter, leave = b'\x1b[C', b'\x1b[B', b'\r', b'\x1b'
+        before = number(c, 'auto-boot? 1 and')
+        setup(enter, leave)
+        equal(number(c, 'auto-boot? 1 and'), 1 - before, 'auto-boot?')
+        # Two different passwords are not accepted
+        setup(right, enter, b'one\r', b'two\r', *[b''] * 8, leave)
+        equal(number(c, 'security-password nip'), 0, 'length after a mistake')
+        setup(right, enter, b'one\r', b'one\r', down, enter, leave)
+        # The prompt asks as well
+        start = len(c.log)
+        c.send('security-password type')
+        c.wait(re.compile(rb'Password: $'), 20, start)
+        c.proc.stdin.write(b'one\r')
+        c.wait(PROMPT, 20, start)
+        assert 'one' in c.text(start), c.text(start)
+        # With a password that is wrong, there is no way in
+        setup(b'two\r', *[b''] * 2, leave,
+              after='true to security-verified?')
+        equal(number(c, 'security-#badlogins'), 1, 'wrong passwords')
+        setup(b'one\r', right, down, down, enter, enter, leave)
+        equal(number(c, 'security-password nip'), 0, 'length afterwards')
+        equal(number(c, 'security-mode'), 0, 'mode afterwards')
         equal(number(c, 'depth'), 0, 'depth')
 
 

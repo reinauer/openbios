@@ -32,6 +32,7 @@ pkg-fcode-$(CONFIG_LOADER_XCOFF)    += xcoff-loader
 $(foreach m,$(pkg-fcode-y),$(eval $(call add-fcode,packages/$(m).fs,fcode/$(m).fc,$(m))))
 
 $(filter $(ODIR)/fcode/fat-file-system.fc,$(FCODE_FILES)): $(SRCDIR)/packages/fat-write.fs
+$(filter $(ODIR)/fcode/boot-menu.fc,$(FCODE_FILES)): $(SRCDIR)/packages/boot-setup.fs
 
 ifeq ($(CONFIG_BOOT_MENU),y)
 $(eval $(call add-romasset,packages/boot-icons.bin,boot-icons))
