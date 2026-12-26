@@ -1418,7 +1418,17 @@ def test_hot_keys(t):
             monitor.sendall(b'sendkey %s\n' % key.encode())
             time.sleep(0.3)
             c.command('pad 1 " read" kd $call-method drop')
-            equal(number(c, 'snd-volume'), volume, 'after ' + key)
+            # It moves to the variable after two seconds
+            equal(number(c, 'snd-volume dup 0< if drop sound-volume then'),
+                  volume, 'after ' + key)
+        time.sleep(2.5)
+        c.command('pad 1 " read" kd $call-method drop')
+        equal(number(c, 'screen-brightness'), 40, 'stored for the screen')
+        equal(number(c, 'keyboard-brightness'), 100, 'stored for the keys')
+        equal(number(c, 'sound-volume'), 60, 'stored for the sound')
+        c.command('d# 10 screen-light d# 10 keyboard-light (restore-levels)')
+        equal(number(c, '" backlight" (light@) drop'), 40, 'screen again')
+        equal(number(c, '" keyboard-light" (light@) drop'), 100, 'keys again')
         # There is no switch for a lid
         equal(number(c, 'lid-open? 1 and'), 1, 'lid')
         equal(number(c, 'tablet-mode? 1 and'), 0, 'tablet mode')

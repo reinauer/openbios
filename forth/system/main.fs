@@ -131,6 +131,7 @@ variable QUIESCE-list
     s" (wifi-net-alias)" $find if execute else 2drop then
     (quiet-start?) to boot-colors?
     install-console
+    s" (restore-levels)" $find if execute else 2drop then
     s" (start-auto-turn)" $find if execute else 2drop then
     boot-colors? (stdout-display?) and if
       fb8-erase-screen                 \ this removes the cursor
