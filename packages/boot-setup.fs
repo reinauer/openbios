@@ -101,8 +101,8 @@ d# 80 buffer: own-command              \ what was there before
 
 : command-name ( -- str len )
   boot-command-xt execute
-  2dup " start-os" $= if 2drop " Installed system" exit then
-  2dup " boot" $= if 2drop " Boot device" exit then
+  2dup " start-os" $= if 2drop " First system on the disk" exit then
+  2dup " boot" $= if 2drop " Open Firmware boot-device" exit then
   2dup " boot-menu" $= if 2drop " Boot menu" exit then
   d# 24 min
 ;
@@ -163,7 +163,7 @@ d# 80 buffer: own-command              \ what was there before
 : startup-help ( row -- str len )
   case
     0 of " Without this, the machine stops at the Open Firmware prompt." exit endof
-    1 of " What runs after power on: an installed system, boot-device, or this menu." exit endof
+    1 of " What runs after power on. The variable boot-device can name another device." exit endof
     2 of " The time to press F4 for the boot menu or Esc for the prompt." exit endof
     3 of " All variables of Open Firmware. The password is kept." exit endof
   endcase
