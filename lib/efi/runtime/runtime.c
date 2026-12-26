@@ -375,6 +375,44 @@ static int is_secure(const efi_char16_t *name, const efi_guid_t *vendor)
 		same_name(name, u"SignatureSupport"));
 }
 
+/* Make a record behind the others. Before the new data there is space for
+ * the old. */
+static efi_status_t new_record(struct variable **record,
+			       const efi_char16_t *name,
+			       const efi_guid_t *vendor, uint32_t attributes,
+			       uint32_t old_size, efi_uintn_t size,
+			       const void *buf)
+{
+	struct variable *v;
+	uint32_t name_size, need, i;
+
+	for (name_size = 0; name[name_size]; name_size++)
+		if (name_size >= VAR_NAME_MAX)
+			return EFI_INVALID_PARAMETER;
+	name_size = (name_size + 1) * sizeof(*name);
+	if (size > VAR_STORE_SIZE - store_used)
+		return EFI_OUT_OF_RESOURCES;
+	need = (sizeof(*v) + name_size + old_size + size + 7) & ~7;
+	/* The new record is complete before the old one goes away. There is
+	 * always space to delete a variable. */
+	if (need > VAR_STORE_SIZE - store_used - (size ? VAR_RESERVED : 0) ||
+	    (size && VAR_STORE_SIZE - store_used < VAR_RESERVED))
+		return EFI_OUT_OF_RESOURCES;
+
+	v = END_VAR;
+	v->size = need;
+	v->attributes = attributes;
+	v->name_size = name_size;
+	v->data_size = old_size + size;
+	v->vendor = *vendor;
+	memcpy(v->name, name, name_size);
+	memcpy(VAR_DATA(v) + old_size, buf, size);
+	for (i = sizeof(*v) + name_size + old_size + size; i < need; i++)
+		((uint8_t *)v)[i] = 0;
+	*record = v;
+	return EFI_SUCCESS;
+}
+
 static efi_status_t store_variable(const efi_char16_t *name,
 				   const efi_guid_t *vendor,
 				   uint32_t attributes, efi_uintn_t size,
@@ -382,7 +420,7 @@ static efi_status_t store_variable(const efi_char16_t *name,
 {
 	struct variable *old, *v;
 	uint32_t append = attributes & VAR_APPEND;
-	uint32_t name_size, old_size, need, i;
+	uint32_t old_size;
 	efi_status_t status;
 
 	attributes &= ~VAR_APPEND;
@@ -412,32 +450,12 @@ static efi_status_t store_variable(const efi_char16_t *name,
 			return EFI_SUCCESS;
 	}
 
-	for (name_size = 0; name[name_size]; name_size++)
-		if (name_size >= VAR_NAME_MAX)
-			return EFI_INVALID_PARAMETER;
-	name_size = (name_size + 1) * sizeof(*name);
 	old_size = append && old ? old->data_size : 0;
-	if (size > VAR_STORE_SIZE - store_used)
-		return EFI_OUT_OF_RESOURCES;
-	need = (sizeof(*v) + name_size + old_size + size + 7) & ~7;
-	/* The new record is complete before the old one goes away. There is
-	 * always space to delete a variable. */
-	if (need > VAR_STORE_SIZE - store_used - (size ? VAR_RESERVED : 0) ||
-	    (size && VAR_STORE_SIZE - store_used < VAR_RESERVED))
-		return EFI_OUT_OF_RESOURCES;
-
-	v = END_VAR;
-	v->size = need;
-	v->attributes = attributes;
-	v->name_size = name_size;
-	v->data_size = old_size + size;
-	v->vendor = *vendor;
-	memcpy(v->name, name, name_size);
+	status = new_record(&v, name, vendor, attributes, old_size, size, buf);
+	if (status != EFI_SUCCESS)
+		return status;
 	if (old_size)
 		memcpy(VAR_DATA(v), VAR_DATA(old), old_size);
-	memcpy(VAR_DATA(v) + old_size, buf, size);
-	for (i = sizeof(*v) + name_size + old_size + size; i < need; i++)
-		((uint8_t *)v)[i] = 0;
 
 	if (attributes & VAR_NV) {
 		status = varlog_write(v, old);
@@ -453,6 +471,9 @@ static efi_status_t EFIAPI set_variable(const efi_char16_t *name,
 					uint32_t attributes, efi_uintn_t size,
 					const void *buf)
 {
+	struct variable *v;
+	efi_status_t status;
+
 	if (!name || !*name || !vendor || (size && !buf))
 		return EFI_INVALID_PARAMETER;
 	if (attributes & ~(VAR_KNOWN | VAR_AUTH))
@@ -460,7 +481,14 @@ static efi_status_t EFIAPI set_variable(const efi_char16_t *name,
 	if ((attributes & VAR_RUNTIME) && !(attributes & VAR_BOOT))
 		return EFI_INVALID_PARAMETER;
 	if (is_secure(name, vendor)) {
-		/* The code for this does not stay in memory */
+		/* The code for this does not stay in memory. It checks the
+		 * change at the next start. */
+		if (rt_data.at_runtime && (attributes & VAR_AUTH) &&
+		    (attributes & VAR_NV)) {
+			status = new_record(&v, name, vendor, attributes, 0,
+					    size, buf);
+			return status == EFI_SUCCESS ? varlog_append(v) : status;
+		}
 		if (rt_data.at_runtime || !rt_data.secure_write)
 			return EFI_WRITE_PROTECTED;
 		return rt_data.secure_write(name, vendor, attributes, size, buf);
@@ -468,6 +496,29 @@ static efi_status_t EFIAPI set_variable(const efi_char16_t *name,
 	if (attributes & VAR_AUTH)
 		return EFI_UNSUPPORTED;
 	return store_variable(name, vendor, attributes, size, buf);
+}
+
+/* A change by the last operating system. It has no more rights than while it
+ * was running. */
+static void take_change(struct variable *v)
+{
+	const uint32_t visible = VAR_NV | VAR_BOOT | VAR_RUNTIME;
+	struct variable *old = find_any(v->name, &v->vendor);
+
+	if (v->attributes & VAR_AUTH) {
+		if (is_secure(v->name, &v->vendor) && rt_data.secure_write)
+			rt_data.secure_write(v->name, &v->vendor, v->attributes,
+					     v->data_size, VAR_DATA(v));
+	} else if (!is_secure(v->name, &v->vendor) && v->attributes == visible &&
+		   (!old || old->attributes == visible)) {
+		store_variable(v->name, &v->vendor, visible, v->data_size,
+			       VAR_DATA(v));
+	}
+}
+
+static void merge_changes(void *buf, uint32_t size)
+{
+	varlog_merge(buf, size, take_change);
 }
 
 static efi_status_t EFIAPI query_variable_info(uint32_t attributes, uint64_t *max,
@@ -561,6 +612,8 @@ void rt_init(void)
 
 	rt_data.load_variables = varlog_load;
 	rt_data.store_variable = store_variable;
+	rt_data.merge_changes = merge_changes;
+	rt_data.lock_variables = varlog_lock;
 	rt_data.variable_time = variable_time;
 	rt_data.st.firmware_vendor = rt_data.vendor;
 	rt_data.st.runtime_services = &rt;

@@ -20,6 +20,19 @@ int flash_read(uint32_t offset, void *buf, uint32_t size);
 int flash_program(uint32_t offset, const void *buf, uint32_t size);
 int flash_erase(uint32_t offset);	/* one block */
 
+/* After the lock, records can only be added in a region of their own, with a
+ * header in front of each. All of this fails if the flash has no lock. */
+struct flash_record {
+	uint32_t size;
+	uint32_t check;			/* ~size */
+};
+
+int flash_lock(void);
+int flash_append(const void *head, uint32_t head_size, const void *data,
+		 uint32_t size);
+int flash_read_append(uint32_t offset, void *buf, uint32_t size);
+int flash_clear_append(void);
+
 #pragma GCC visibility pop
 
 #endif /* _H_EFI_RUNTIME_FLASH */

@@ -529,6 +529,11 @@ struct efi_rt_data {
 				       const efi_guid_t *vendor,
 				       uint32_t attributes, efi_uintn_t size,
 				       const void *buf);
+	/* What the last operating system has left. The buffer is for one of
+	 * the changes at a time. */
+	void (*merge_changes)(void *buf, uint32_t size);
+	/* After this, changes wait for the next start */
+	void (*lock_variables)(void);
 	/* Returns 0 if it has none */
 	int (*variable_time)(const efi_char16_t *name, const efi_guid_t *vendor,
 			     efi_time_t *time);

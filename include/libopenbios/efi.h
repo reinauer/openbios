@@ -26,17 +26,22 @@ enum {
 	EFI_FLASH_SPI_HW,		/* Intel SPI, hardware sequencing */
 	EFI_FLASH_SPI_SW,		/* Intel SPI, software sequencing */
 	EFI_FLASH_CFI,			/* parallel, Intel command set */
+	EFI_FLASH_SMM,			/* by coreboot in SMM */
 };
 
 struct efi_flash {
-	uint64_t regs;			/* CFI: address of the region */
-	uint32_t offset;		/* of the region in the chip */
+	uint64_t regs;			/* CFI: address of the region, SMM: buffer */
+	uint32_t offset;		/* of the region in the chip, or SMMSTORE */
 	uint32_t size;			/* of the region */
 	uint32_t block;			/* size that can be erased */
 	uint8_t type;
 	uint8_t erase_command;		/* software sequencing */
 	uint8_t bank_width;		/* CFI, in bytes */
 	uint8_t device_width;
+	uint8_t smi_command;		/* SMM */
+	uint32_t buffer;		/* its physical address */
+	uint32_t append;		/* offset in SMMSTORE */
+	uint32_t append_size;
 };
 
 struct efi_platform {

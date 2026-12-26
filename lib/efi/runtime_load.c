@@ -33,6 +33,12 @@ static void add_flash(struct efi_flash *flash)
 	uint64_t size;
 
 	efi_find_flash(flash);
+	if (flash->type == EFI_FLASH_SMM) {
+		/* coreboot has reserved it */
+		efi_set_memory_type(flash->buffer, EFI_PAGES(flash->block),
+				    EFI_RUNTIME_SERVICES_DATA);
+		return;
+	}
 	size = flash->type == EFI_FLASH_CFI ? flash->size : SPI_REGS_SIZE;
 	/* It is of no use when the operating system does not map it */
 	if (flash->type &&
