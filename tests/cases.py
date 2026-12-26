@@ -1222,10 +1222,10 @@ def test_wifi_wpa3(t, variant):
         equal(ap.errors, [], 'errors of the access point')
 
 
-@case('wifi-picker', 'wifi', params=lambda m: ('still', 'turning'))
+@case('wifi-picker', 'wifi', params=lambda m: ('still', 'turning', 'large'))
 def test_wifi_picker(t, kind):
     """Choose a network in the graphical boot menu, also while somebody turns
-    the screen all the time."""
+    the screen all the time, and on a large screen."""
     net = wifiap.Network(SSID, b'\2\0\0\0\1\1', password=PASSWORD)
     near = wifiap.Network('Old', b'\2\0\0\0\1\2', 1, 40, PASSWORD, group=2)
     with wifiap.AccessPoint([near, net]) as ap, boot_wifi(t, ap) as c:
@@ -1251,6 +1251,10 @@ def test_wifi_picker(t, kind):
                          'device-end'):
                 out = c.command(line)
                 assert not BAD.search(out), out
+        if kind == 'large' and not number(
+                c, '" screen" output d# 1600 d# 1200 depth-bits " set-mode" '
+                'stdout @ $call-method " ttya" output'):
+            raise Skip('no large mode')
         start = len(c.log)
         c.send('" screen" output boot-menu " ttya" output')
         time.sleep(3)
