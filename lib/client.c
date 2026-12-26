@@ -276,7 +276,9 @@ handle_calls(prom_args_t *pb)
 	if (pb->nret > 0)
 		pb->args[pb->nargs] = val;
 	if (val) {
-		printk("%s %s failed with error " FMT_ucellx "\n", get_service(pb), arg2pointer(pb->args[0]), val);
+		/* call-method has reported its errors already */
+		if (!strcmp("interpret", get_service(pb)))
+			printk("%s %s failed with error " FMT_ucellx "\n", get_service(pb), arg2pointer(pb->args[0]), val);
 		dstackcnt = dstacksave;
 		return 0;
 	}

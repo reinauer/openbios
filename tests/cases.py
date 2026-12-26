@@ -2161,6 +2161,21 @@ def test_abort_prompt(t):
             equal(number(c, 'breaks'), count, 'breaks')
 
 
+@case('no-method')
+def test_no_method(t):
+    """A client may try a method that a device does not have. Only a method
+    that is there and fails is worth a message."""
+    with t.boot() as c:
+        c.command('stdout @ ihandle>phandle push-package '
+                  ': fails " no-such-word" my-self $call-method ; pop-package')
+        c.command(': try ( method$ -- ) drop stdout @ swap '
+                  '" call-method" client-call-iface drop ." result " . ;')
+        for name, quiet in ('no-such-method', True), ('fails', False):
+            out = c.command('clear " %s"(00)" try clear' % name)
+            equal('result -21' in out, True, name + ' ' + repr(out))
+            equal('exception' not in out, quiet, name + ' ' + repr(out))
+
+
 @case('nvram-reset', 'newworld')
 def test_nvram_reset(t):
     """Settings are kept when the machine is reset."""

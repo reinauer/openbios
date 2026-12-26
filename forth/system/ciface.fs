@@ -33,6 +33,12 @@ variable callback-function
   dup 0= if ." NULL ihandle" -2 throw then
 ;
 
+\ Clients may try a method to see whether a device has it. GRUB sets its
+\ colors this way, also on a serial port. That is no error to report.
+: no-method? ( ihandle method -- flag )
+  dup cstrlen rot ihandle>phandle find-method if drop false else true then
+;
+
 \ copy and null terminate return string
 : ci-strcpy ( buf buflen str len -- len|-1 )
   2 pick 0< if 2drop 2drop -1 exit then
@@ -226,14 +232,16 @@ external
 
 : call-method ( ihandle method -- xxxx catch-result )
   dup 0= if ." call of null method" -1 exit then
-  dup >r
+  2dup 2>r
   dup cstrlen
   \ ." call-method " 2dup type cr
   rot ?ihandle ['] $call-method catch dup if
     \ not necessary an error but very useful for debugging...
-    ." call-method " r@ dup cstrlen type ." : exception " dup . cr
+    dup -21 = if 2r@ no-method? else false then 0= if
+      ." call-method " r@ dup cstrlen type ." : exception " dup . cr
+    then
   then
-  r> drop
+  2r> 2drop
 ;
 
 
