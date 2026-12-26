@@ -53,6 +53,7 @@ enum {
 	CB_TAG_ACPI_CNVS            = 0x0041,
 	CB_TAG_ACPI_RSDP            = 0x0043,
 	CB_TAG_PCIE                 = 0x0044,
+	CB_TAG_CFR_ROOT             = 0x0047,
 	CB_TAG_CMOS_OPTION_TABLE    = 0x00c8,
 };
 
@@ -242,6 +243,7 @@ struct coreboot_info {
 	uint64_t cbmem_console;
 	uint64_t timestamps;
 	uint64_t acpi_rsdp;
+	uint64_t options;
 	uint64_t pcie_ecam_base;
 	uint32_t tsc_khz;
 

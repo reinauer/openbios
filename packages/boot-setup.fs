@@ -48,6 +48,7 @@
 1 constant ROW-SWITCH
 2 constant ROW-CHOICE
 3 constant ROW-ACTION
+4 constant ROW-HEAD                    \ the name of a group of rows
 
 \ The row that was described last
 0 value row-label
@@ -380,6 +381,8 @@ d# 64 constant /SYS-VALUE
   ROW-INFO true row!
 ;
 
+fload boot-platform.fs
+
 \ ---------------------------------------------------------------------------
 \ Pages
 \ ---------------------------------------------------------------------------
@@ -388,6 +391,7 @@ d# 64 constant /SYS-VALUE
 1 constant PG-SECURITY
 2 constant PG-SYSTEM
 3 constant PG-LOG
+4 constant PG-PLATFORM
 
 0 value su-page
 
@@ -397,13 +401,30 @@ d# 64 constant /SYS-VALUE
   log-len-xt dup if execute 0> then
 ;
 
-: #pages ( -- n ) log-there? if 4 else 3 then ;
+\ The pages that this machine has, in the order of the tabs
+5 buffer: su-tabs
+0 value #tabs
+
+: add-tab ( page -- ) su-tabs #tabs + c! #tabs 1+ to #tabs ;
+: tab-page ( tab -- page ) su-tabs + c@ ;
+: page-tab ( page -- tab )
+  #tabs 0 ?do i tab-page over = if drop i unloop exit then loop drop 0
+;
+
+: find-tabs ( -- )
+  0 to #tabs
+  PG-STARTUP add-tab PG-SECURITY add-tab
+  platform-there? if PG-PLATFORM add-tab then
+  PG-SYSTEM add-tab
+  log-there? if PG-LOG add-tab then
+;
 
 : page-name ( page -- str len )
   case
     PG-STARTUP  of " Startup" exit endof
     PG-SECURITY of " Security" exit endof
     PG-SYSTEM   of " System" exit endof
+    PG-PLATFORM of " Platform" exit endof
   endcase
   " Log"
 ;
@@ -413,6 +434,7 @@ d# 64 constant /SYS-VALUE
     PG-STARTUP  of #startup exit endof
     PG-SECURITY of #security exit endof
     PG-SYSTEM   of #system exit endof
+    PG-PLATFORM of #platform exit endof
   endcase
   0
 ;
@@ -422,6 +444,7 @@ d# 64 constant /SYS-VALUE
     PG-STARTUP  of startup-row exit endof
     PG-SECURITY of security-row exit endof
     PG-SYSTEM   of system-row exit endof
+    PG-PLATFORM of platform-row exit endof
   endcase
   drop
 ;
@@ -430,6 +453,7 @@ d# 64 constant /SYS-VALUE
   su-page case
     PG-STARTUP  of startup-help exit endof
     PG-SECURITY of security-help exit endof
+    PG-PLATFORM of platform-help exit endof
   endcase
   drop 0 0
 ;
@@ -439,6 +463,7 @@ d# 64 constant /SYS-VALUE
   su-page case
     PG-STARTUP  of startup-change exit endof
     PG-SECURITY of security-change exit endof
+    PG-PLATFORM of platform-change exit endof
   endcase
   drop
 ;
@@ -463,12 +488,16 @@ false value su-asking?                 \ is a password being entered?
 : ROW-GAP ( -- n ) su-page PG-SYSTEM = if d# 10 else d# 18 then px ;
 : ROW-H ( -- n ) ui-fh ROW-GAP + ;
 : tab-x ( page -- x )
-  TAB-STEP * screen-width #pages TAB-STEP * - 2/ + TAB-STEP TAB-SZ - 2/ +
+  page-tab TAB-STEP * screen-width #tabs TAB-STEP * - 2/ +
+  TAB-STEP TAB-SZ - 2/ +
 ;
 
 \ The log uses the font of the console, which has more characters in a line
 : log-fw ( -- n ) con-width-xt execute ;
 : log-fh ( -- n ) con-height-xt execute ;
+
+\ The options of coreboot have longer explanations
+: HELP-LINES ( -- n ) su-page PG-PLATFORM = if 3 else 1 then ;
 
 : su-layout ( -- )
   ui-max-scale ui-set-scale
@@ -476,7 +505,7 @@ false value su-asking?                 \ is a password being entered?
   \ at the same place for all pages.
   screen-height TAB-SZ - ui-fh d# 11 * - d# 218 px - 2/ d# 12 px max to su-y
   su-y TAB-SZ + ui-fh + d# 28 px + to pn-y
-  screen-height ui-fh 2* - d# 30 px - pn-y - to pn-h
+  screen-height ui-fh HELP-LINES 1+ * - d# 30 px - pn-y - to pn-h
   screen-width d# 32 px -
   su-page PG-LOG <> if d# 640 px min then to pn-w
   su-page PG-LOG = if
@@ -676,6 +705,14 @@ false value su-asking?                 \ is a password being entered?
 0 value dr-bg
 0 value dr-fg
 
+: draw-head ( -- )
+  row-label row-label-len pn-x d# 14 px + dr-y COL-HINT COL-PANEL ui-draw-text
+;
+
+: row-w ( -- n )                      \ next to the bar, if there is one
+  pn-w #rows pn-rows > if d# 26 else d# 16 then px -
+;
+
 : row-chosen? ( row -- flag ) su-sel = su-page PG-SYSTEM <> and ;
 
 : draw-row ( row -- )
@@ -683,15 +720,16 @@ false value su-asking?                 \ is a password being entered?
   dup su-top - ROW-H * pn-y + 8 px + to dr-y
   dup get-row
   row-chosen? if
-    COL-BORDER COL-ROW-SEL pn-x 8 px + dr-y pn-w d# 16 px - ROW-H 8 px 2 px
+    COL-BORDER COL-ROW-SEL pn-x 8 px + dr-y row-w ROW-H 8 px 2 px
     ui-bordered-rrect
     COL-ROW-SEL
   else
-    COL-PANEL pn-x 8 px + dr-y pn-w d# 16 px - ROW-H ui-rect
+    COL-PANEL pn-x 8 px + dr-y row-w ROW-H ui-rect
     COL-PANEL
   then to dr-bg
   row-on? if COL-TEXT else COL-DIM then to dr-fg
   dr-y ROW-GAP 2/ + to dr-y
+  row-kind ROW-HEAD = if draw-head exit then
   row-label row-label-len pn-x d# 22 px + dr-y dr-fg dr-bg ui-draw-text
   pn-x pn-w + d# 22 px -               ( right )
   row-kind case
@@ -719,12 +757,43 @@ false value su-asking?                 \ is a password being entered?
   dr-bg ui-draw-text
 ;
 
+\ Is a number chosen that can be changed?
+: row-number? ( -- flag )
+  su-page PG-PLATFORM = su-sel #pf < and 0= if false exit then
+  su-sel pf-tag CF-NUMBER = if su-sel pf-on? else false then
+;
+
+\ Take the part of a text that fits in a line
+0 value hl-adr
+0 value hl-len
+0 value hl-n
+
+: last-space ( n -- n' )               \ or n, if there is none
+  dup 0 ?do
+    dup i - hl-adr + c@ bl = if i - unloop exit then
+  loop
+;
+
+: help-line ( -- str len )
+  hl-len screen-width ui-fw / 2- min
+  dup hl-len < if last-space then to hl-n
+  hl-n 0 ?do hl-adr i + c@ h# 0a = if i to hl-n leave then loop
+  hl-adr hl-n
+  hl-len hl-n > if hl-n 1+ to hl-n then
+  hl-adr hl-n + to hl-adr hl-len hl-n - to hl-len
+;
+
 : su-footer ( help$ -- )
-  COL-BG 0 screen-height ui-fh 2* - d# 18 px - screen-width ui-fh 2* d# 18 px +
-  ui-rect
-  screen-width ui-fw / min
-  screen-width 2/ screen-height ui-fh 2* - d# 14 px - COL-SUBTEXT COL-BG
-  ui-draw-text-center
+  COL-BG 0 screen-height ui-fh HELP-LINES 1+ * - d# 18 px -
+  screen-width ui-fh HELP-LINES 1+ * d# 18 px + ui-rect
+  to hl-len to hl-adr
+  HELP-LINES 0 do
+    hl-len if
+      help-line
+      screen-width 2/ screen-height ui-fh HELP-LINES 1+ i - * - d# 14 px -
+      COL-SUBTEXT COL-BG ui-draw-text-center
+    then
+  loop
   su-page case
     PG-LOG of " Up/Down Line   Space/B Page   <-/-> Pages   Esc Back" endof
     PG-SYSTEM of
@@ -732,6 +801,13 @@ false value su-asking?                 \ is a password being entered?
         " Up/Down Scroll   <-/-> Pages   Esc Back"
       else
         " <-/-> Pages   Esc Back"
+      then
+    endof
+    PG-PLATFORM of
+      row-number? if
+        " Enter Next   0-9 Type a number   <-/-> Pages   Esc Back"
+      else
+        " Up/Down Select   Enter Change   <-/-> Pages   Esc Back"
       then
     endof
     " Up/Down Select   Enter Change   <-/-> Pages   Esc Back" rot
@@ -763,17 +839,34 @@ false value su-asking?                 \ is a password being entered?
   -1 to batt-shown
   su-layout
   COL-BG 0 0 screen-width screen-height ui-rect
-  #pages 0 ?do i draw-tab loop
+  #tabs 0 ?do i tab-page draw-tab loop
   su-page-draw
 ;
 
-: su-go ( page -- )
-  #pages + #pages mod
+: leave-page ( -- )
   store-vars
+  su-page PG-PLATFORM = if su-sel pf-typed pf-store then
+;
+
+\ Headings cannot be chosen
+: head-row? ( row -- flag )
+  su-page PG-PLATFORM = over 0 #pf 1- between and if
+    pf-kind ROW-HEAD =
+  else
+    drop false
+  then
+;
+
+: su-go ( tab -- )
+  #tabs + #tabs mod tab-page
+  leave-page
   false to su-confirm?
   su-page swap to su-page
   0 to su-sel 0 to su-top
   su-page PG-SYSTEM = if look-at-system then
+  su-page PG-PLATFORM = if
+    pf-look 0 begin dup head-row? while 1+ repeat to su-sel
+  then
   su-layout
   su-page PG-LOG = if log-load else log-free then
   draw-tab su-page draw-tab
@@ -889,8 +982,8 @@ h# 10d constant KEY-TAB                \ click on a tab
     and if KEY-ENTER else 0 then exit
   then
   ptr-y pn-y < if
-    #pages 0 do
-      ptr-x i tab-x - 0 TAB-SZ between if i to click-sel KEY-TAB unloop exit then
+    #tabs 0 do
+      ptr-x i tab-page tab-x - 0 TAB-SZ between if i to click-sel KEY-TAB unloop exit then
     loop
     0 exit
   then
@@ -908,7 +1001,9 @@ h# 10d constant KEY-TAB                \ click on a tab
 : su-select ( row -- )
   dup 0< over #rows >= or if drop exit then
   su-page PG-SYSTEM = if drop exit then
+  dup head-row? if drop exit then
   dup su-sel = if drop exit then
+  su-page PG-PLATFORM = pf-typing? and if su-sel pf-typed then
   su-sel swap to su-sel                ( old )
   false to su-confirm?
   su-sel su-top < if su-sel to su-top drop su-rows exit then
@@ -927,7 +1022,10 @@ h# 10d constant KEY-TAB                \ click on a tab
       su-top + #rows pn-rows - min 0 max to su-top su-rows exit
     endof
   endcase
-  su-sel + su-select
+  su-sel over +                        ( step row )
+  begin dup head-row? while over + repeat
+  dup 0< if 2drop 0 to su-top su-rows exit then
+  nip su-select
 ;
 
 \ What the wheel and fingers do. The row that is chosen stays the same.
@@ -944,7 +1042,8 @@ h# 10d constant KEY-TAB                \ click on a tab
 ;
 
 : su-change ( -- )
-  su-page PG-SYSTEM >= if exit then
+  su-page PG-SYSTEM = su-page PG-LOG = or if exit then
+  su-page PG-PLATFORM = if su-sel pf-typed then
   su-sel change-row
   su-rows
 ;
@@ -952,7 +1051,9 @@ h# 10d constant KEY-TAB                \ click on a tab
 : su-loop ( -- )
   begin
     su-scroll-h to scroll-h
-    read-ui-event case
+    read-ui-event
+    su-page PG-PLATFORM = if su-sel pf-key? if su-rows 0 then then
+    case
       KEY-ESC    of exit endof
       h# 71      of exit endof         \ q
       KEY-TURNED of
@@ -960,9 +1061,9 @@ h# 10d constant KEY-TAB                \ click on a tab
       endof
       KEY-UP     of -1 su-move endof
       KEY-DOWN   of 1 su-move endof
-      KEY-LEFT   of su-page 1- su-go endof
-      KEY-RIGHT  of su-page 1+ su-go endof
-      h# 09      of su-page 1+ su-go endof
+      KEY-LEFT   of su-page page-tab 1- su-go endof
+      KEY-RIGHT  of su-page page-tab 1+ su-go endof
+      h# 09      of su-page page-tab 1+ su-go endof
       KEY-TAB    of click-sel su-go endof
       KEY-SCROLL of scroll-n su-scroll endof
       KEY-PICK   of click-sel su-select su-change endof
@@ -981,12 +1082,12 @@ h# 10d constant KEY-TAB                \ click on a tab
 : run-setup-screen ( -- )
   false to su-text?
   ['] su-click to ptr-click-xt
-  remember-command
+  remember-command find-tabs
   0 to su-page 0 to su-sel 0 to su-top false to su-confirm?
   true to su-asking? su-draw false to su-asking?
   su-allowed? if su-page-draw su-loop then
   0 to scroll-h
-  store-vars log-free
+  leave-page pf-free log-free
   COL-LOCK-BG to pill-canvas
   ['] ptr-click to ptr-click-xt
 ;
@@ -1001,14 +1102,14 @@ h# 10d constant KEY-TAB                \ click on a tab
 \ that one instead.
 : text-rows ( number -- count )
   0
-  PG-LOG 0 do
-    i to su-page
-    over 0= if cr i page-name type cr then
+  #tabs 0 do
+    i tab-page to su-page
+    over 0= su-page PG-LOG <> and if cr su-page page-name type cr then
     #rows 0 ?do                        ( number count )
       i get-row
       row-kind ROW-INFO <> row-on? and if
         1+ 2dup = if i change-row then
-        over 0= if ."  " dup (.) type ." . " then
+        over 0= if dup d# 10 < if space then dup (.) type ." . " then
       else
         over 0= if ."     " then
       then
@@ -1021,19 +1122,46 @@ h# 10d constant KEY-TAB                \ click on a tab
   nip
 ;
 
-: run-text-setup ( -- )
+\ One key is enough when no longer number is possible
+: text-number ( first-digit count -- n )
+  >r h# 30 -
+  begin dup d# 10 * r@ <= over and while
+    key dup h# 30 h# 39 between if
+      dup emit h# 30 - swap d# 10 * +
+    else
+      drop cr r> drop exit
+    then
+  repeat
+  cr r> drop
+;
+
+: text-done ( -- )
+  store-vars #pf 0> if
+    pf-store
+    pf-failed? if ." The options could not be written to the flash." cr then
+  then
+  pf-free
+;
+
+: (text-setup) ( -- )
   true to su-text?
   false to su-confirm?
   sec-mode if true ask-password-xt execute 0= if exit then then
-  remember-command look-at-system
+  remember-command look-at-system find-tabs
+  cf-root if pf-look then
   begin
     0 text-rows                        ( count )
-    cr ." Change [1-" (.) type ." ], Q=Quit: "
-    key dup emit cr
+    cr ." Change [1-" dup (.) type ." ], Q=Quit: "
+    key dup emit                       ( count key )
     dup h# 31 h# 39 between if
-      h# 30 - text-rows drop
+      swap text-number text-rows drop
     else
-      dup h# 71 = over h# 51 = or swap h# 1b = or if store-vars exit then
+      nip dup h# 71 = over h# 51 = or swap h# 1b = or if cr text-done exit then
+      cr
     then
   again
+;
+
+: run-text-setup ( -- )
+  base @ >r decimal (text-setup) r> base !
 ;

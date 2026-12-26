@@ -1673,6 +1673,192 @@ def test_flash(t):
             'a console set by the user was not stored'
 
 
+GUID_COREBOOT = bytes.fromhex('1d4caece5b338546a4a0fc4a94eea085')
+GUID_STORE = bytes.fromhex('782cf3aa7b949a43a1802e144ec37792')
+GUID_VOLUME = bytes.fromhex('8d2bf1ff96768b4ca9852747075b4f50')
+
+
+def edk2_store(region, size, records):
+    """A region with variables like edk2 and coreboot have them."""
+    head = bytearray(struct.pack('<16x16sQ4sIHHHBBIIII', GUID_VOLUME, region,
+                                 b'_FVH', 0xe36, 72, 0, 0, 0, 2,
+                                 region >> 16, 0x10000, 0, 0))
+    total = sum(struct.unpack('<36H', head)) & 0xffff
+    struct.pack_into('<H', head, 50, -total & 0xffff)
+    data = head + struct.pack('<16sIBBHI', GUID_STORE, size, 0x5a, 0xfe, 0, 0)
+    for state, guid, name, value in records:
+        name = name.encode('utf-16-le') + b'\0\0'
+        data += struct.pack('<HBBIQ16xIII16s', 0x55aa, state, 0xff, 7, 0, 0,
+                            len(name), len(value), guid) + name + value
+        data += b'\xff' * (-len(data) % 4)
+    assert len(data) <= 72 + size, 'too many records'
+    return bytes(data).ljust(region, b'\xff')
+
+
+def edk2_records(data):
+    """The records of a region, which has to be without mistakes."""
+    equal(sum(struct.unpack('<36H', data[:72])) & 0xffff, 0, 'checksum')
+    equal(data[72:88], GUID_STORE, 'GUID of the store')
+    end = 72 + int.from_bytes(data[88:92], 'little')
+    pos, records = 100, []
+    while data[pos:pos + 2] == b'\xaa\x55':
+        state = data[pos + 2]
+        nsize, dsize = struct.unpack('<II', data[pos + 36:pos + 44])
+        name = data[pos + 60:pos + 60 + nsize].decode('utf-16-le')
+        assert name[-1] == '\0', name
+        value = data[pos + 60 + nsize:pos + 60 + nsize + dsize]
+        records.append((state, data[pos + 44:pos + 60], name[:-1], value))
+        pos += (60 + nsize + dsize + 3) & ~3
+    assert pos <= end, 'the store is too full'
+    assert not data[pos:].strip(b'\xff'), 'the rest is not erased'
+    return records
+
+
+def cfr_text(tag, text):
+    data = text.encode() + b'\0'
+    data += bytes(-len(data) % 4)
+    return struct.pack('<III', tag, 12 + len(data), len(text) + 1) + data
+
+
+def cfr_option(tag, number, name, ui_name, default=0, limits=(0, 0, 0),
+               flags=0, depends=0, more=b''):
+    data = (struct.pack('<6I', default, *limits, 0, 0)[:20] +
+            cfr_text(7, name) + cfr_text(8, ui_name) + more)
+    return struct.pack('<IIQQI', tag, 28 + len(data), number, depends,
+                       flags) + data
+
+
+def cfr_form(name, *options):
+    data = cfr_text(8, name) + b''.join(options)
+    return struct.pack('<IIQQI', 1, 28 + len(data), 0, 0, 0) + data
+
+
+@case('platform-options', 'flash',
+      params=lambda m: ('empty', 'full', 'broken'))
+def test_platform_options(t, kind):
+    """The setup screen changes options of coreboot in the flash. Records
+    that a loss of power left behind do no harm, and there is room again
+    when the store is full."""
+    def choice(value, name):
+        text = cfr_text(8, name)
+        return struct.pack('<III', 2, 12 + len(text), value) + text
+    table = (
+        cfr_form('One', cfr_option(5, 1, 'threads', 'Threads', 1),
+                 cfr_option(5, 2, 'secret', 'Hidden', 1, flags=4),
+                 cfr_option(3, 3, 'power', 'After power loss', 0, more=b''.join(
+                     choice(*c) for c in ((0, 'Off'), (1, 'On'), (5, 'Last'))))),
+        cfr_form('Two', cfr_option(4, 4, 'delay', 'Delay', 40, (20, 100, 20),
+                                   depends=3),
+                 cfr_option(4, 5, 'count', 'Counter', 7, flags=1),
+                 cfr_option(5, 6, 'bios_lock', 'Lock')))
+    table = b''.join(table)
+    table = struct.pack('<IIII', 0x47, 16 + len(table), 0, 0) + table
+
+    arm = t.machine.target.startswith('arm')
+    size, region, start = (64 if arm else 32) << 20, 1 << 20, 1 << 18
+    other = (0x3f, bytes(range(16)), 'Boot0001', bytes(range(100)))
+    u32 = struct.Struct('<I').pack
+    if kind == 'empty':
+        store, old = b'\xff' * region, ('On', 'Off')
+    elif kind == 'full':
+        records = [other, (0x3f, GUID_COREBOOT, 'threads', u32(0))]
+        while len(records) < 40:
+            records.append((0x3c, GUID_COREBOOT, 'power', u32(1)))
+        store = edk2_store(region, 28 + 20 + sum(
+            (60 + 2 * len(r[2]) + 2 + len(r[3]) + 3) & ~3 for r in records),
+                           records)
+        old = ('Off', 'Off')
+    else:
+        # The new value of "threads" is not complete, the one of "power" is
+        store = edk2_store(region, 0x8000, [
+            (0x3e, GUID_COREBOOT, 'threads', u32(0)), other,
+            (0x3e, GUID_COREBOOT, 'power', u32(1)),
+            (0x3f, GUID_COREBOOT, 'power', u32(5)),
+            (0x7f, GUID_COREBOOT, 'threads', b'\xff' * 4)])
+        old = ('Off', 'Last')
+    fmap = struct.pack('<8sBBQI32sH', b'__FMAP__', 1, 1, 0, size, b'FLASH', 1)
+    fmap += struct.pack('<II32sH', start, region, b'SMMSTORE', 0)
+    image_data = fmap.ljust(start, b'\xff') + store + table
+    with open(t.path('flash.img'), 'wb') as f:
+        f.write(image_data)
+        f.truncate(size)
+    flash = ['-drive', 'if=pflash,unit=1,format=raw,file=' +
+             t.path('flash.img')]
+
+    def setup(c, keys):
+        """Press keys, and return the last list."""
+        for key in [b'setup\r'] + keys:
+            begin = len(c.log)
+            c.proc.stdin.write(key)
+            c.wait(re.compile(rb'Quit: $'), 20, begin)
+        out = c.text(begin)
+        begin = len(c.log)
+        c.proc.stdin.write(b'q')
+        c.wait(PROMPT, 30, begin)
+        assert 'could not' not in c.text(begin), c.text(begin)
+        return out
+
+    def values(out):
+        return [re.search(r'%s +(\S+)' % name, out).group(1) for name in
+                ('Threads', 'After power loss', 'Delay', 'Counter')]
+
+    def start_machine(c):
+        for line in ('hex %x alloc-mem value table' % len(table),
+                     'table %x %x (flash-read) drop'
+                     % (start + region, len(table)),
+                     '" /" find-device new-device " firmware" device-name '
+                     'new-device " coreboot" device-name',
+                     'table encode-int " options" property',
+                     'finish-device finish-device device-end decimal'):
+            out = c.command(line)
+            assert not BAD.search(out), out
+
+    with t.boot(flash) as c:
+        if 'defined' in c.command("' setup drop"):
+            raise Skip('no boot menu')
+        start_machine(c)
+        out = setup(c, [])
+        assert 'Hidden' not in out and 'One' in out and 'Two' in out, out
+        # Nothing could be stored any more with this one
+        assert re.search(r'\n    Lock +Off', out), out
+        equal(values(out), [*old, '40', '7'], 'values at the start')
+        first = int(re.search(r'(\d+)\. Threads', out).group(1))
+
+        def press(row):
+            # The list has less than 20 rows
+            return b'%d%s' % (row, b'' if row > 1 else b'\r')
+        assert first > 1, out
+        out = setup(c, [press(first), press(first + 1)])
+        threads = 'Off' if old[0] == 'On' else 'On'
+        power = {'Off': 'On', 'Last': 'Off'}[old[1]]
+        equal(values(out), [threads, power, '40', '7'], 'changed values')
+        if power == 'On':
+            # This one only has an effect together with the other
+            out = setup(c, [press(first + 2)] * 4)
+            equal(values(out)[2], '20', 'the number after the highest one')
+        else:
+            assert not re.search(r'\d\. Delay', out), out
+        equal(number(c, 'depth'), 0, 'depth')
+    with open(t.path('flash.img'), 'rb') as f:
+        data = f.read()
+    equal(data[:start], image_data[:start], 'flash before the region')
+    after = data[start + region:]
+    assert after[:len(table)] == table and not after[len(table):].strip(b'\0'), \
+        'flash behind the region'
+    records = edk2_records(data[start:start + region])
+    valid = [r[1:] for r in records if r[0] in (0x3f, 0x3e)]
+    equal(len({r[:2] for r in valid}), len(valid), 'names')
+    now = {r[1]: r[2] for r in valid}
+    if kind != 'empty':
+        assert other[1:] in valid, 'the variable of another program is lost'
+    equal(now['threads'], u32(threads == 'On'), 'threads')
+    equal(now['power'], u32(power == 'On'), 'power')
+    assert 'count' not in now and 'secret' not in now, now
+    with t.boot(flash) as c:
+        start_machine(c)
+        equal(values(setup(c, []))[:2], [threads, power], 'after a restart')
+
+
 @case('varlog', 'flash', 'efi')
 def test_varlog(t):
     """UEFI variables survive a loss of power at any time."""

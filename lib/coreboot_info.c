@@ -303,6 +303,11 @@ static int parse_cb_table_depth(const struct cb_header *head,
 			}
 			break;
 
+		case CB_TAG_CFR_ROOT:
+			/* The setup screen reads the records of the options */
+			cb->options = virt_to_phys((void *)(uintptr_t)rec);
+			break;
+
 		default:
 			break;
 		}
@@ -459,6 +464,9 @@ void coreboot_dt_init(const struct sys_info *info)
 		set_int_property(get_cur_dev(), "acpi-rsdp-phys",
 				 (ucell)cb->acpi_rsdp);
 	}
+	if (cb->options)
+		set_int_property(get_cur_dev(), "options",
+				 (ucell)(uintptr_t)phys_to_virt(cb->options));
 	if (cb->flash_size) {
 		set_int_property(get_cur_dev(), "flash-size", cb->flash_size);
 		set_int_property(get_cur_dev(), "fmap-offset", cb->fmap_offset);
