@@ -8,7 +8,13 @@
 \
 \   get-event ( ms -- dx dy buttons true | false )
 \
-\ A short touch without a movement is a click. A touch screen has
+\ A short touch without a movement is a click. With two fingers, the pointer
+\ stays where it is, and
+\
+\   get-scroll ( -- n )
+\
+\ tells how far they have moved since the last call, in 1/16 of a line,
+\ positive away from the user. A touch screen has
 \
 \   get-touch ( ms -- x y buttons true | false )
 \
@@ -91,6 +97,7 @@ h# 90001 constant usage-button
 
 \ Bit offset in the report, and size. The size is 0 if there is no such field
 0 value tip-bit    0 value tip-size
+0 value tip2-bit   0 value tip2-size   \ of the second finger
 0 value x-bit      0 value x-size     0 value x-max
 0 value y-bit      0 value y-size     0 value y-max
 0 value button-bit 0 value button-size
@@ -133,6 +140,10 @@ MAX-USAGES cells buffer: usages
       tip-size 0= if
         dup to tip-bit h-size to tip-size
         h-id to report-id collection to kind
+      else
+        tip2-size 0= h-id report-id = and if
+          dup to tip2-bit h-size to tip2-size
+        then
       then
     endof
     usage-x of
@@ -234,6 +245,10 @@ MAX-USAGES cells buffer: usages
 
 : tip? ( -- flag ) tip-bit tip-size field@ 0<> ;
 
+: two? ( -- flag )
+  tip2-size if tip2-bit tip2-size field@ 0<> else false then
+;
+
 : button? ( -- flag )
   button-size if button-bit button-size field@ 0<> else false then
 ;
@@ -269,6 +284,7 @@ false value was-tip?
 \ -------------------------------------------------------------------------
 
 d# 1600 constant COUNTS                \ for a movement over the whole pad
+d# 640  constant SCROLL                \ the same for two fingers, 40 lines
 d# 200  constant TAP-MS
 
 0 value rest-x
@@ -276,13 +292,32 @@ d# 200  constant TAP-MS
 0 value start-x
 0 value start-y
 0 value start-ms
+0 value rest-s
+0 value scrolled                       \ not asked for yet
+false value was-two?
 false value moved?
 false value tap?                       \ the button is to be released again
 
 \ The part that is less than a count is kept for the next movement
-: >counts ( delta max rest -- counts rest' )
-  rot COUNTS * + swap                  ( n max )
+: >part ( delta max rest total -- counts rest' )
+  >r rot r> * + swap                   ( n max )
   2dup / dup >r * - r> swap
+;
+
+: >counts ( delta max rest -- counts rest' ) COUNTS >part ;
+
+\ The other finger can be the first one from now on
+: finger-count ( x y -- x y )
+  two? was-two? = if exit then
+  two? to was-two?
+  2dup to last-y to last-x
+  true to moved?                       \ this is not a click any more
+;
+
+: two-fingers ( x y -- )
+  last-y over - y-max rest-s SCROLL >part to rest-s
+  scrolled + to scrolled
+  to last-y to last-x
 ;
 
 : moved-far? ( x y -- flag )
@@ -298,13 +333,19 @@ false value tap?                       \ the button is to be released again
     was-tip? 0= if
       true to was-tip? false to moved?
       2dup to last-y to last-x 2dup to start-y to start-x
-      0 to rest-x 0 to rest-y
+      0 to rest-x 0 to rest-y 0 to rest-s
+      false to was-two?
       get-msecs to start-ms
     then
-    2dup moved-far? if true to moved? then
-    over last-x - x-max rest-x >counts to rest-x
-    over last-y - y-max rest-y >counts to rest-y
-    2swap to last-y to last-x          ( dx dy )
+    finger-count
+    two? if
+      two-fingers 0 0
+    else
+      2dup moved-far? if true to moved? then
+      over last-x - x-max rest-x >counts to rest-x
+      over last-y - y-max rest-y >counts to rest-y
+      2swap to last-y to last-x          ( dx dy )
+    then
   else
     was-tip? if
       false to was-tip?
@@ -344,7 +385,7 @@ external
   8 command                            \ power on
   1 command                            \ reset
   d# 20 ms
-  false to was-tip? false to tap? 0 to last-buttons
+  false to was-tip? false to tap? 0 to last-buttons 0 to scrolled
   true
 ;
 
@@ -365,6 +406,7 @@ headerless
 ;
 
 \ The kind of the device decides on the methods
+: pad-scroll  ( -- n ) scrolled 0 to scrolled ;
 : pad-event   ( ms -- dx dy buttons true | false ) ['] poll-pad wait-event ;
 : touch-event ( ms -- x y buttons true | false ) ['] poll-touch wait-event ;
 
@@ -391,6 +433,7 @@ headerless
     " mouse" device-type
     1 encode-int " #buttons" property
     ['] pad-event " get-event" is-xt-func-xt execute
+    ['] pad-scroll " get-scroll" is-xt-func-xt execute
     " touchpad" set-alias
   else
     " touchscreen" device-name

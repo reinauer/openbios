@@ -807,7 +807,7 @@ false value su-asking?                 \ is a password being entered?
 
 \ The password is in gui-pw-buf afterwards
 : ask-password ( prompt$ -- ok? )
-  true to su-asking?
+  true to su-asking? 0 to scroll-h
   2dup ask-draw
   begin
     read-ui-event case
@@ -930,6 +930,19 @@ h# 10d constant KEY-TAB                \ click on a tab
   su-sel + su-select
 ;
 
+\ What the wheel and fingers do. The row that is chosen stays the same.
+: su-scroll ( n -- )
+  su-page PG-LOG = if su-move exit then
+  su-top + #rows pn-rows - min 0 max
+  dup su-top = if drop exit then
+  to su-top su-rows
+;
+
+: su-scroll-h ( -- pixels | 0 )
+  su-page PG-LOG = if log-fh exit then
+  #rows pn-rows > if ROW-H else 0 then
+;
+
 : su-change ( -- )
   su-page PG-SYSTEM >= if exit then
   su-sel change-row
@@ -938,6 +951,7 @@ h# 10d constant KEY-TAB                \ click on a tab
 
 : su-loop ( -- )
   begin
+    su-scroll-h to scroll-h
     read-ui-event case
       KEY-ESC    of exit endof
       h# 71      of exit endof         \ q
@@ -950,6 +964,7 @@ h# 10d constant KEY-TAB                \ click on a tab
       KEY-RIGHT  of su-page 1+ su-go endof
       h# 09      of su-page 1+ su-go endof
       KEY-TAB    of click-sel su-go endof
+      KEY-SCROLL of scroll-n su-scroll endof
       KEY-PICK   of click-sel su-select su-change endof
       KEY-ENTER  of su-change endof
       bl of
@@ -970,6 +985,7 @@ h# 10d constant KEY-TAB                \ click on a tab
   0 to su-page 0 to su-sel 0 to su-top false to su-confirm?
   true to su-asking? su-draw false to su-asking?
   su-allowed? if su-page-draw su-loop then
+  0 to scroll-h
   store-vars log-free
   COL-LOCK-BG to pill-canvas
   ['] ptr-click to ptr-click-xt
