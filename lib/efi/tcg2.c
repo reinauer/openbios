@@ -665,8 +665,12 @@ void efi_tcg2_init(void)
 	efi_handle_t handle = NULL;
 	uint64_t memory;
 
-	if (!efi_tpm_there() || !capability(TPM_CAP_PROPERTIES, TPM_PT_MANUFACTURER))
+	if (!efi_tpm_there())
 		return;
+	if (!capability(TPM_CAP_PROPERTIES, TPM_PT_MANUFACTURER)) {
+		printk("The TPM does not answer, nothing is measured\n");
+		return;
+	}
 	manufacturer = get32(answer + 23);
 	if (!find_banks())
 		return;

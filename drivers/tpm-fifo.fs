@@ -109,11 +109,19 @@ h# 08 constant STS-EXPECT
   false
 ;
 
-: tpm-send ( -- ok? )
-  sts@ STS-READY and 0= if
+\ If the firmware has left a finished command there, the first request only
+\ ends that, and takes another one to be ready for the next command
+: tpm-get-ready ( -- ok? )
+  d# 100 0 do
+    sts@ STS-READY and if true unloop exit then
     STS-READY sts!
-    STS-READY STS-READY d# 2000 wait-sts 0= if false exit then
-  then
+    STS-READY STS-READY d# 20 wait-sts if true unloop exit then
+  loop
+  false
+;
+
+: tpm-send ( -- ok? )
+  tpm-get-ready 0= if false exit then
   0                                    \ not valid before the first byte
   begin c-len while                    ( mask )
     d# 2000 wait-burst 0= if false exit then
@@ -190,8 +198,7 @@ false value locked?
 
 : tpm-lock ( -- )
   locked? if exit then
-  lock-cmd d# 32 lock-answer d# 64 tpm-command drop
-  true to locked?
+  lock-cmd d# 32 lock-answer d# 64 tpm-command 0<> to locked?
 ;
 
 \ The ACPI table TPM2 knows where the log is

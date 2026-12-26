@@ -1981,6 +1981,9 @@ def test_tpm_page(t, kind):
     lines += [
         '0 value reg 81 value acc 0 value in-n 0 value out 0 value left',
         '0 value faults 0 value cleared create cmd 80 allot create st 4 allot',
+        # After a command, as the one that the firmware has left here, the
+        # chip has to be told twice to be ready. The first time only ends it.
+        '2 value ended',
         ': fault 1 faults + to faults ;',
         # Which authority clears it?
         ': clear cmd d + c@ %s = if 1 to cleared done else refused then ;' %
@@ -1992,14 +1995,15 @@ def test_tpm_page(t, kind):
         '26 of clear endof >r fault refused r> endcase to left to out ;',
         ': locality! ( addr n -- ) drop c@ 2 = if a1 else 81 then to acc ;',
         ': control! ( addr n -- ) 4 <> if fault then c@ '
-        'dup 40 = if 0 to in-n 0 to left then 20 = if run then ;',
-        ': data! ( addr n -- ) dup 3e > acc a1 <> or if fault then '
+        'dup 40 = if 0 to in-n 0 to left ended if ended 1- to ended then '
+        'then 20 = if run 2 to ended then ;',
+        ': data! ( addr n -- ) dup 3e > acc a1 <> or ended or if fault then '
         'tuck cmd in-n + swap move in-n + to in-n ;',
         ': chip! ( addr n -- ) reg case 0 of locality! endof '
         '1 of control! endof 5 of data! endof '
         '>r 2drop fault r> endcase ;',
-        ': phase ( -- n ) left if 90 exit then in-n 0= if 40 exit then '
-        'in-n 6 < if 88 exit then in-n cmd 5 + c@ < if 88 else 80 then ;',
+        ': phase ( -- n ) left if 90 exit then ended if 80 exit then '
+        'in-n 0= if 40 exit then in-n 6 < if 88 exit then in-n cmd 5 + c@ < if 88 else 80 then ;',
         ': status ( -- addr ) st 4 0 fill phase st c! '
         'left if left 3f min else 3f then st 1+ c! st ;',
         'create id e0 c, 1a c, 28 c, 0 c,',
