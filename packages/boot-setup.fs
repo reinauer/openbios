@@ -488,6 +488,21 @@ false value su-asking?                 \ is a password being entered?
   screen-width pn-w - 2/ to pn-x
 ;
 
+\ Where we are on a page that has more lines than there is room for
+0 value bar-lines
+
+: draw-bar ( lines -- )
+  to bar-lines
+  COL-CARD pn-x pn-w + d# 14 px - pn-y d# 10 px + 6 px pn-h d# 20 px - 3 px
+  ui-fill-rrect
+  bar-lines pn-rows <= if exit then
+  COL-SUBTEXT pn-x pn-w + d# 14 px -
+  pn-h d# 20 px -                      ( col x height )
+  dup su-top * bar-lines / pn-y + d# 10 px + swap
+  pn-rows * bar-lines / d# 12 px max
+  6 px swap 3 px ui-fill-rrect
+;
+
 \ ---------------------------------------------------------------------------
 \ Log
 \ ---------------------------------------------------------------------------
@@ -568,20 +583,9 @@ false value su-asking?                 \ is a password being entered?
   loop
 ;
 
-: log-bar ( -- )                       \ where we are
-  COL-CARD pn-x pn-w + d# 14 px - pn-y d# 10 px + 6 px pn-h d# 20 px - 3 px
-  ui-fill-rrect
-  log-lines pn-rows <= if exit then
-  COL-SUBTEXT pn-x pn-w + d# 14 px -
-  pn-h d# 20 px -                      ( col x height )
-  dup su-top * log-lines / pn-y + d# 10 px + swap
-  pn-rows * log-lines / d# 12 px max
-  6 px swap 3 px ui-fill-rrect
-;
-
 : log-draw ( -- )
   pn-rows 0 ?do i log-draw-line loop
-  log-bar
+  log-lines draw-bar
 ;
 
 : log-move ( n -- )
@@ -746,6 +750,7 @@ false value su-asking?                 \ is a password being entered?
   su-asking? if exit then
   su-page PG-LOG = if log-draw log-footer exit then
   #rows 0 ?do i draw-row loop
+  #rows pn-rows > if #rows draw-bar then
   su-page PG-SYSTEM = if 0 0 else su-sel row-help then su-footer
 ;
 
@@ -893,6 +898,9 @@ h# 10d constant KEY-TAB                \ click on a tab
   su-page PG-LOG = if
     ptr-y pn-y pn-h 2/ + < if h# 62 else bl then exit
   then
+  su-page PG-SYSTEM = if
+    ptr-y pn-y pn-h 2/ + < if KEY-UP else KEY-DOWN then exit
+  then
   ptr-y pn-y - 8 px - dup 0< if drop 0 exit then
   ROW-H / dup pn-rows < if su-top + to click-sel KEY-PICK else drop 0 then
 ;
@@ -907,8 +915,9 @@ h# 10d constant KEY-TAB                \ click on a tab
   su-sel su-top pn-rows + >= if
     su-sel pn-rows - 1+ to su-top drop su-rows exit
   then
-  draw-row
-  su-sel draw-row su-sel row-help su-footer
+  draw-row su-sel draw-row
+  #rows pn-rows > if #rows draw-bar then
+  su-sel row-help su-footer
 ;
 
 : su-move ( n -- )
