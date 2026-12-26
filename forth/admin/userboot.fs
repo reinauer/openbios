@@ -79,6 +79,17 @@ defer (boot-menu-xt)
   (boot-menu-xt)
 ;
 
+\ Before the first prompt. IEEE 1275 only protects the commands in this mode,
+\ but a prompt that is there without the password looks unprotected. Who does
+\ not know it can still start the system from the menu.
+: (security-prompt) ( -- )
+  begin
+    security-mode 1 = if true (ask-password) else true then 0=
+  while
+    (boot-menu-xt)
+  repeat
+;
+
 : graphics-boot ( -- ) interactive-boot ;
 : boot-menu     ( -- ) interactive-boot ;
 : multi-boot    ( -- ) interactive-boot ;

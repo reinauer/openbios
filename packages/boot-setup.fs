@@ -22,7 +22,7 @@
 " (flush-nvram)"       find-xt value flush-xt
 " set-defaults"        find-xt value set-defaults-xt
 " password"            find-xt value password-xt
-" (verify-password)"   find-xt value verify-xt
+" (ask-password)"      find-xt value ask-password-xt
 0 value log-len-xt                     \ these are defined after this package
 0 value log-read-xt
 " (romfont)"           find-xt value con-font-xt
@@ -196,8 +196,8 @@ d# 80 buffer: own-command              \ what was there before
 
 : mode-name ( -- str len )
   sec-mode case
-    1 of " For the prompt" exit endof
-    2 of " Always" exit endof
+    1 of " To change anything" exit endof
+    2 of " To start as well" exit endof
   endcase
   " Never"
 ;
@@ -226,7 +226,7 @@ d# 80 buffer: own-command              \ what was there before
 : security-help ( row -- str len )
   case
     0 of " Choose a new password." exit endof
-    1 of " Setup is protected as well. Starting a system needs it with Always." exit endof
+    1 of " For the prompt, the settings, and to start another system than usual." exit endof
     2 of " The machine does not ask for a password any more." exit endof
   endcase
   0 0
@@ -1024,8 +1024,7 @@ h# 10d constant KEY-TAB                \ click on a tab
 : run-text-setup ( -- )
   true to su-text?
   false to su-confirm?
-  \ This returns when the password was right, or is not needed
-  sec-mode if verify-xt execute then
+  sec-mode if true ask-password-xt execute 0= if exit then then
   remember-command look-at-system
   begin
     0 text-rows                        ( count )

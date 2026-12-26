@@ -35,10 +35,22 @@ create pw-tmp pw-max allot
   comp-nocase
 ;
 
+\ Esc alone. Other keys send sequences that start with it.
+: (escape?) ( -- flag )
+  true begin d# 20 ms key? while key 2drop false repeat
+;
+
+false value (pw-esc?)
+
+\ The length is -1 after Esc, where that is allowed
 : (read-password) ( buf maxlen -- len )
   0 >r
   begin
     key
+    dup 1b = if
+      drop (escape?) (pw-esc?) and if cr 2drop r> drop -1 exit then
+      0
+    then
     dup 0d = over 0a = or if
       drop cr 2drop r> exit
     then
@@ -90,7 +102,8 @@ create pw-tmp pw-max allot
   s" security-#badlogins" $setenv
 ;
 
-: (no-gui-verify-pw) ( -- false ) false ;
+\ 0: there is no screen, 1: the password was right, 2: Esc
+: (no-gui-verify-pw) ( esc? -- 0 ) drop 0 ;
 defer (gui-verify-password)
 ' (no-gui-verify-pw) to (gui-verify-password)
 
@@ -104,26 +117,33 @@ defer (password-screen-xt)
   (password-screen-xt)
 ;
 
-: (verify-password) ( -- )
-  security-verified? if exit then
-  security-password dup 0= if
-    2drop true to security-verified? exit
+\ Ask for the password. The result is false after Esc.
+: (ask-password) ( esc? -- ok? )
+  security-verified? if drop true exit then
+  security-password nip 0= if
+    drop true to security-verified? true exit
   then
-  2drop
-  (gui-verify-password) if exit then
+  dup (gui-verify-password) ?dup if nip 1 = exit then
   begin
     ." Password: "
+    dup to (pw-esc?)
     pw-tmp pw-max (read-password)
+    false to (pw-esc?)
+    dup 0< if
+      2drop pw-tmp pw-max 0 fill false exit
+    then
     pw-tmp swap security-password strcmp 0= if
-      pw-tmp pw-max 0 fill
+      drop pw-tmp pw-max 0 fill
       true to security-verified?
-      exit
+      true exit
     then
     pw-tmp pw-max 0 fill
     (inc-badlogins)
     ." Incorrect password." cr
   again
 ;
+
+: (verify-password) ( -- ) false (ask-password) drop ;
 
 : (security-init) ( -- )
   security-mode 2 = if
@@ -145,6 +165,5 @@ defer (password-screen-xt)
   2dup s" boot" (sec-eq?) if 2drop true exit then
   2dup s" go"   (sec-eq?) if 2drop true exit then
   2drop
-  (verify-password)
-  true
+  true (ask-password)
 ;

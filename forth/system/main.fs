@@ -148,6 +148,7 @@ variable QUIESCE-list
 
   \ An error must not get past this point, there is nothing to catch it
   auto-boot? if ['] (auto-boot) catch else 0 then
+  (security-prompt)
   (show-prompt)
   ?dup if print-status then
 
