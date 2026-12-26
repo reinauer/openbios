@@ -344,6 +344,23 @@ defer fb-emit ( x -- )
 \ 5.3.6.3.1 Frame-buffer package interface
 \ 
 
+\ The current instance is the one to draw with. Drivers may set up the screen
+\ only when it is opened for the first time, but that instance can be closed
+\ while others are still there.
+: (set-display) ( -- )
+  my-self to display-ih
+
+  \ set /chosen display property
+  my-self active-package 0 to my-self
+  " /chosen" (find-dev) 0<> if
+    active-package!
+    display-ih encode-int " display" property
+  then
+  active-package! to my-self
+;
+
+: (display-opened) ( -- ) frame-buffer-adr if (set-display) then ;
+
 : is-install    ( xt -- )
   external
   \ Create open and other methods for this display device.
@@ -351,6 +368,7 @@ defer fb-emit ( x -- )
   \ color!, color@, get-colors, set-colors, draw-rectangle, read-rectangle
   s" open" is-func-begin
   compile,
+  ['] (display-opened) compile,
   -1 postpone literal
   is-func-end
   s" color!" active-package find-method 0= if 0 then
@@ -1009,15 +1027,7 @@ create iso6429-palette
   0 to inverse? 
   0 to inverse-screen?
 
-  my-self to display-ih
-
-  \ set /chosen display property
-  my-self active-package 0 to my-self
-  " /chosen" (find-dev) 0<> if
-    active-package!
-    display-ih encode-int " display" property
-  then
-  active-package! to my-self
+  (set-display)
 
   \ set defer functions to 8bit versions
 

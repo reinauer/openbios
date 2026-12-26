@@ -24,7 +24,7 @@ fcode-version3
 ;
 
 " (stdout-display?)"  find-xt value stdout-disp-xt
-" display-ih"         find-xt value display-ih-xt
+" stdout"             find-xt value stdout-xt
 " depth-bits"         find-xt value depth-bits-xt
 " depth-bytes"        find-xt value depth-bytes-xt
 " line-bytes"         find-xt value line-bytes-xt
@@ -73,7 +73,7 @@ fcode-version3
 " (wifi-error$)"      find-xt value wifi-error-xt
 
 : disp-ih ( -- ih )
-  display-ih-xt ?dup if execute else 0 then
+  stdout-xt ?dup if execute @ else 0 then
 ;
 
 : disp-depth ( -- bits )

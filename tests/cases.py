@@ -2083,6 +2083,29 @@ def test_map_in(t):
         assert checked, addrs
 
 
+@case('display-instance')
+def test_display_instance(t):
+    """The instance to draw with is one that is still open, also after the
+    screen was closed and opened again."""
+    with t.boot() as c:
+        if 'yes' not in c.command('" screen" find-dev '
+                                  '[if] drop ." y" ." es" [then]'):
+            raise Skip('no display')
+        serial = c.command('output-device type')
+        serial = re.search(r'(/\S+?|ttya) +ok', serial).group(1)
+        c.command('0 value good')
+        c.command(': check display-ih stdout @ = " /chosen" find-dev drop '
+                  '" display" rot get-package-property 0= if '
+                  'decode-int nip nip stdout @ - ffffffff and 0= and '
+                  'good + to good else drop then ;')
+        # Once more while it is open, and again after it was closed
+        c.command(': twice " screen" output " screen" output check '
+                  '" %s" output " screen" output check " %s" output ;' %
+                  (serial, serial))
+        c.command('twice')
+        equal(number(c, 'good negate'), 2, 'good')
+
+
 @case('catch-instance')
 def test_catch_instance(t):
     """After an error in a method, the current instance is the one of the
