@@ -383,6 +383,7 @@ d# 64 constant /SYS-VALUE
 
 fload boot-platform.fs
 fload boot-tpm.fs
+fload boot-secure.fs
 
 \ ---------------------------------------------------------------------------
 \ Pages
@@ -394,6 +395,7 @@ fload boot-tpm.fs
 3 constant PG-LOG
 4 constant PG-PLATFORM
 5 constant PG-TPM
+6 constant PG-SECURE
 
 0 value su-page
 
@@ -404,7 +406,7 @@ fload boot-tpm.fs
 ;
 
 \ The pages that this machine has, in the order of the tabs
-6 buffer: su-tabs
+7 buffer: su-tabs
 0 value #tabs
 
 : add-tab ( page -- ) su-tabs #tabs + c! #tabs 1+ to #tabs ;
@@ -416,6 +418,7 @@ fload boot-tpm.fs
 : find-tabs ( -- )
   0 to #tabs
   PG-STARTUP add-tab PG-SECURITY add-tab
+  secure-there? if PG-SECURE add-tab then
   platform-there? if PG-PLATFORM add-tab then
   tpm-there? if PG-TPM add-tab then
   PG-SYSTEM add-tab
@@ -429,6 +432,7 @@ fload boot-tpm.fs
     PG-SYSTEM   of " System" exit endof
     PG-PLATFORM of " Platform" exit endof
     PG-TPM      of " TPM" exit endof
+    PG-SECURE   of " Secure Boot" exit endof
   endcase
   " Log"
 ;
@@ -440,6 +444,7 @@ fload boot-tpm.fs
     PG-SYSTEM   of #system exit endof
     PG-PLATFORM of #platform exit endof
     PG-TPM      of #tpm exit endof
+    PG-SECURE   of #secure exit endof
   endcase
   0
 ;
@@ -451,6 +456,7 @@ fload boot-tpm.fs
     PG-SYSTEM   of system-row exit endof
     PG-PLATFORM of platform-row exit endof
     PG-TPM      of tpm-row exit endof
+    PG-SECURE   of secure-row exit endof
   endcase
   drop
 ;
@@ -461,6 +467,7 @@ fload boot-tpm.fs
     PG-SECURITY of security-help exit endof
     PG-PLATFORM of platform-help exit endof
     PG-TPM      of tpm-help exit endof
+    PG-SECURE   of secure-help exit endof
   endcase
   drop 0 0
 ;
@@ -472,6 +479,7 @@ fload boot-tpm.fs
     PG-SECURITY of security-change exit endof
     PG-PLATFORM of platform-change exit endof
     PG-TPM      of tpm-change exit endof
+    PG-SECURE   of secure-change exit endof
   endcase
   drop
 ;
@@ -508,7 +516,8 @@ false value su-asking?                 \ is a password being entered?
 
 \ The options of coreboot have longer explanations, and digests are long
 : HELP-LINES ( -- n )
-  su-page PG-PLATFORM = su-page PG-TPM = or if 3 else 1 then
+  su-page PG-PLATFORM = su-page PG-TPM = or su-page PG-SECURE = or
+  if 3 else 1 then
 ;
 
 : su-layout ( -- )
@@ -876,6 +885,7 @@ false value su-asking?                 \ is a password being entered?
 \ Headings cannot be chosen
 : head-row? ( row -- flag )
   su-page PG-TPM = over 0 #tpm 1- between and if tpm-head? exit then
+  su-page PG-SECURE = if secure-head? exit then
   su-page PG-PLATFORM = over 0 #pf 1- between and if
     pf-kind ROW-HEAD =
   else
@@ -890,6 +900,7 @@ false value su-asking?                 \ is a password being entered?
   su-page swap to su-page
   0 to su-sel 0 to su-top
   su-page PG-SYSTEM = if look-at-system then
+  su-page PG-SECURE = if secure-look then
   su-page PG-PLATFORM = if
     pf-look 0 begin dup head-row? while 1+ repeat to su-sel
   then
@@ -1182,6 +1193,7 @@ h# 10d constant KEY-TAB                \ click on a tab
   sec-mode if true ask-password-xt execute 0= if exit then then
   remember-command look-at-system find-tabs
   tpm-there? if tpm-look then
+  secure-there? if secure-look then
   cf-root if pf-look then
   begin
     0 text-rows                        ( count )

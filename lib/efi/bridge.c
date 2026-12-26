@@ -419,8 +419,8 @@ uint64_t efi_free_fat(unsigned long file)
 	return POP();
 }
 
-/* The services keep their state, so that drivers can stay in memory */
-static int init_once(void)
+/* As much as the variables need */
+static int init_variables(void)
 {
 	static int done;
 
@@ -434,6 +434,20 @@ static int init_once(void)
 	done = 1;
 	efi_boottime_init();
 	efi_secure_init();
+	return 1;
+}
+
+/* The services keep their state, so that drivers can stay in memory */
+static int init_once(void)
+{
+	static int done;
+
+	if (done)
+		return 1;
+	if (!init_variables())
+		return 0;
+	done = 1;
+	efi_secure_start();
 #ifdef __riscv
 	efi_riscv_init();
 #endif
@@ -448,6 +462,43 @@ static int init_once(void)
 static void secure(void)
 {
 	PUSH(efi_secure_wanted() && init_once() && efi_secure_enforced() ? -1 : 0);
+}
+
+/* ( -- #pk #kek #db #dbx stored? started? enforced? true | false ) */
+static void secure_state(void)
+{
+	int i;
+
+	if (!init_variables()) {
+		PUSH(0);
+		return;
+	}
+	for (i = 0; i < 4; i++)
+		PUSH(efi_secure_count(i));
+	PUSH(efi_rt->platform.flash.type ? -1 : 0);
+	PUSH(efi_secure_started() ? -1 : 0);
+	PUSH(efi_secure_enforced() ? -1 : 0);
+	PUSH(-1);
+}
+
+/* ( pk$ kek$ db$ dbx$ -- ok? ) */
+static void secure_install(void)
+{
+	const void *data[4];
+	uint32_t size[4];
+	int i;
+
+	for (i = 3; i >= 0; i--) {
+		size[i] = POP();
+		data[i] = cell2pointer(POP());
+	}
+	PUSH(init_variables() && !efi_secure_install(data, size) ? -1 : 0);
+}
+
+/* ( -- ok? ) */
+static void secure_clear(void)
+{
+	PUSH(init_variables() && !efi_secure_clear() ? -1 : 0);
 }
 
 /* ( -- ) Called by the pe-loader package */
@@ -540,4 +591,7 @@ void efi_bind_forth(void)
 	feval("to (efi-boot)");
 	bind_func("(efi-init-program)", init_program);
 	bind_func("(efi-secure?)", secure);
+	bind_func("(secure-state)", secure_state);
+	bind_func("(secure-install)", secure_install);
+	bind_func("(secure-clear)", secure_clear);
 }

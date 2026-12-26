@@ -614,6 +614,12 @@ const uint8_t *efi_signature_table(const void *file, efi_uintn_t size,
 /* secureboot.c */
 void efi_secure_init(void);
 int efi_secure_enforced(void);
+void efi_secure_start(void);
+int efi_secure_started(void);
+/* For PK, KEK, db and dbx, in this order. The last two return 0 if ok. */
+int efi_secure_count(int which);
+int efi_secure_clear(void);
+int efi_secure_install(const void *const data[4], const uint32_t size[4]);
 efi_status_t efi_check_program(const void *file, efi_uintn_t size);
 /* Call measure for the variables that decide about programs */
 void efi_secure_state(void (*measure)(const efi_guid_t *vendor,

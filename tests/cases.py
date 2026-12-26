@@ -13,6 +13,7 @@ import shutil
 import socket
 import struct
 import subprocess
+import sys
 import uuid
 import time
 
@@ -905,6 +906,121 @@ def test_secure_boot(t, kind):
         sets('kekend', OK)
         sets('pkend', OK)
         runs('plain', False, 'until the next reset')
+
+
+@case('secure-page', 'efi', params=first_disk)
+def test_secure_page(t, kind):
+    """The setup screen installs keys from the ROM, turns Secure Boot on, and
+    removes the keys. As long as no program has started, it can be turned off
+    again."""
+    if t.machine.target != 'amd64':
+        raise Skip('the same on all machines')
+    tool = shutil.which('openssl')
+    if not tool:
+        raise Skip('no OpenSSL for the host')
+    s = signing.Signing(tool, t.dir)
+    keys = {}
+    for name, files in (('PK', ['pk']), ('KEK', ['kek']),
+                        ('db', ['one', 'two']), ('dbx', ['bad'])):
+        for file in files:
+            with open(t.path(file + '.der'), 'wb') as f:
+                f.write(s.certificate(file))
+        keys[name] = [t.path(file + '.der') for file in files]
+    # As somebody does it who builds a ROM. db also has a key twice.
+    subprocess.run([sys.executable, os.path.join(
+        ROOT, 'utils/gen-secureboot-keys.py'), '-o', t.path('keys'),
+        '--pk', *keys['PK'], '--kek', *keys['KEK'], '--db', *keys['db'],
+        keys['db'][0], '--dbx', *keys['dbx']], check=True,
+        stdout=subprocess.DEVNULL)
+    app = image.efi_app('x86_64', 'It runs\r\n')
+    disk = image.gpt([(image.ESP, image.fat16({
+        'PLAIN.EFI': app, 'GOOD.EFI': s.program(app, 'two'),
+        'BAD.EFI': s.program(app, 'bad')}))])
+
+    lines = ['hex', '0 value broken']
+    find = [': cbfs-file ( name$ -- addr len true | false )']
+    for name in 'PK', 'KEK', 'db', 'dbx':
+        with open(t.path('keys/' + name), 'rb') as f:
+            data = f.read()
+        lines.append('create %s-data' % name)
+        # cd is a word, so there has to be a zero before it
+        lines += [' '.join('0%x c,' % b for b in data[i:i + 32])
+                  for i in range(0, len(data), 32)]
+        find.append('2dup " secureboot/%s" $= if 2drop %s-data %x %s true exit then' % (
+            name, name, len(data), 'broken -' if name == 'db' else ''))
+    lines += find + ['2drop false ;', 'decimal']
+
+    with t.boot(t.disk(kind, disk)) as c:
+        if 'defined' in c.command("' setup drop"):
+            raise Skip('no boot menu')
+
+        def press(key):
+            begin = len(c.log)
+            c.proc.stdin.write(key)
+            c.wait(re.compile(rb'Quit: $'), 40, begin)
+            return c.text(begin)
+
+        def choose(out, name):
+            row = re.search(r'(\d+)\. ' + name, out)
+            assert row, (name, out)
+            return press(row.group(1).encode())
+
+        def leave():
+            begin = len(c.log)
+            c.proc.stdin.write(b'q')
+            c.wait(PROMPT, 30, begin)
+
+        def shows(out, name, wanted):
+            equal(re.search(r'%s +(.*?) *\r?\n' % name, out).group(1), wanted,
+                  name)
+
+        def runs(name, wanted):
+            out = c.command('boot disk:1,\\%s.EFI' % name)
+            equal('It runs' in out, wanted, name + ': ' + out)
+        out = press(b'setup\r')
+        shows(out, 'Install the standard keys', 'Not in this ROM')
+        assert not re.search(r'\d\. (Secure Boot|Install|Remove all)', out), out
+        leave()
+        for line in lines:
+            out = c.command(line)
+            assert not BAD.search(out), out
+
+        # A damaged file must not leave some of the keys behind
+        c.command('5 to broken')
+        out = choose(press(b'setup\r'), 'Install the standard keys')
+        out = choose(out, 'Install the standard keys')
+        shows(out, 'Install the standard keys', 'Failed')
+        shows(out, r'Owner of the machine \(PK\)', 'None')
+        leave()
+        c.command('0 to broken')
+
+        out = choose(press(b'setup\r'), 'Install the standard keys')
+        shows(out, 'Install the standard keys', 'Press again to confirm')
+        shows(out, r'Owner of the machine \(PK\)', 'None')
+        out = choose(out, 'Install the standard keys')
+        shows(out, 'Install the standard keys', 'Done')
+        shows(out, r'Owner of the machine \(PK\)', '1 entry')
+        shows(out, r'May change the keys \(KEK\)', '1 entry')
+        shows(out, r'Allowed programs \(db\)', '2 entries')
+        shows(out, r'Revoked programs \(dbx\)', '1 entry')
+        for state in ('Only signed programs can start', 'Everything can start',
+                      'Only signed programs can start'):
+            out = choose(out, 'Secure Boot')
+            shows(out, 'State', state)
+        leave()
+        runs('GOOD', True)
+        runs('PLAIN', False)
+        runs('BAD', False)
+
+        out = choose(press(b'setup\r'), 'Secure Boot')
+        shows(out, 'State', 'Off after a restart')
+        out = choose(choose(out, 'Remove all keys'), 'Remove all keys')
+        shows(out, 'Remove all keys', 'Done')
+        for name in 'PK', 'KEK', 'db', 'dbx':
+            shows(out, r'\(%s\)' % name, 'None')
+        leave()
+        runs('PLAIN', False)
+        equal(number(c, 'depth'), 0, 'depth')
 
 
 @case('uefi-tpm', 'efi', params=first_disk)

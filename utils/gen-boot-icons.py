@@ -64,7 +64,14 @@ ICON_NAMES = [
     "b_bsd",
     "b_win",
     "wifi",
+    "setup",
+    "startup",
+    "security",
+    "system",
+    "log",
+    "platform",
     "tpm",
+    "secure",
 ]
 
 
@@ -418,6 +425,21 @@ def make_tpm():
     return add_shadow(img, dy=8, blur=9, opacity=95)
 
 
+def make_secure():
+    """A shield with a check mark on a teal tile."""
+    img = make_rounded_tile((84, 196, 192), (22, 130, 134), (12, 96, 100, 255))
+    d = ImageDraw.Draw(img)
+    white = (244, 248, 255, 255)
+    side = [(128 + 64 * math.cos(t), 118 + 84 * math.sin(t))
+            for t in (math.pi / 2 * i / 24 for i in range(25))]
+    d.polygon([(128, 52), (160, 66), (192, 70)] + side +
+              [(256 - x, y) for x, y in reversed(side)] + [(64, 70), (96, 66)],
+              fill=white)
+    d.line([(96, 124), (120, 150), (162, 100)], fill=(28, 140, 144, 255),
+           width=17, joint="curve")
+    return add_shadow(img, dy=8, blur=9, opacity=95)
+
+
 def make_lock():
     """Sleek modern Apple-style firmware padlock on pure black background."""
     img = Image.new("RGBA", (SW, SH), (0, 0, 0, 255))
@@ -579,6 +601,7 @@ def main():
         make_log,
         make_platform,
         make_tpm,
+        make_secure,
     ]
     raw_icons = [fn().resize((W, H), Image.Resampling.LANCZOS) for fn in makers]
 

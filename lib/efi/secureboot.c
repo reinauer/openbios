@@ -95,6 +95,7 @@ static const struct {
 	{ u"dbx", &guid_security },
 };
 
+static int armed;			/* has a program been started? */
 static int enforced;			/* until the next reset */
 
 static int same_name(const efi_char16_t *a, const efi_char16_t *b)
@@ -265,12 +266,13 @@ static int setup_mode(void)
 	return empty;
 }
 
-/* It starts with the first key, but does not end before a reset */
+/* It starts with the first key, but does not end before a reset. Before the
+ * first program starts, the setting can still change. */
 static void update_state(void)
 {
 	int setup = setup_mode();
 
-	if (!setup && efi_secure_wanted())
+	if (armed && !setup && efi_secure_wanted())
 		enforced = 1;
 	set_state(u"SetupMode", setup);
 	set_state(u"SecureBoot", enforced);
@@ -681,6 +683,96 @@ void efi_secure_state(void (*measure)(const efi_guid_t *vendor,
 		measure(lists[i].vendor, lists[i].name, list.p, list.len);
 		free_list(list);
 	}
+}
+
+/* Before the first program */
+void efi_secure_start(void)
+{
+	armed = 1;
+	update_state();
+}
+
+int efi_secure_started(void)
+{
+	return armed;
+}
+
+/*
+ * For the user of the machine, who does not need a signature
+ */
+int efi_secure_count(int which)
+{
+	struct blob list;
+	int n;
+
+	if (which < 0 || which >= N_LISTS || read_list(which, &list))
+		return -1;
+	n = count_entries(list, 0);
+	free_list(list);
+	return n;
+}
+
+static int remove_list(int which)
+{
+	efi_status_t status;
+
+	status = efi_rt->store_variable(lists[which].name, lists[which].vendor,
+					0, 0, NULL);
+	return status != EFI_SUCCESS && status != EFI_NOT_FOUND;
+}
+
+/* Without the first one, the others mean nothing */
+int efi_secure_clear(void)
+{
+	int i, bad = 0;
+
+	for (i = PK; !bad && i < N_LISTS; i++)
+		bad = remove_list(i);
+	update_state();
+	return bad;
+}
+
+/* The data is in the order of the lists. The key of the owner comes last, so
+ * that an error in between leaves the machine in setup mode. */
+int efi_secure_install(const void *const data[4], const uint32_t size[4])
+{
+	efi_runtime_services_t *rt = efi_st.runtime_services;
+	efi_time_t now;
+	uint8_t *buf;
+	int i, n, bad = 0;
+
+	for (i = PK; i < N_LISTS; i++) {
+		struct blob list = { data[i], size[i] };
+
+		if (size[i] > MAX_LIST)
+			return -1;
+		n = count_entries(list, i == PK || i == KEK);
+		if (n < 0 || (i == PK && n != 1))
+			return -1;
+	}
+	if (efi_secure_clear())
+		return -1;
+	/* Later changes have to be newer than this */
+	if (rt->get_time(&now, NULL) != EFI_SUCCESS)
+		memset(&now, 0, sizeof(now));
+	now.pad1 = now.pad2 = now.daylight = 0;
+	now.nanosecond = 0;
+	now.time_zone = 0;
+	for (i = N_LISTS - 1; !bad && i >= PK; i--) {
+		if (!size[i])
+			continue;
+		buf = efi_alloc(sizeof(now) + size[i]);
+		if (!buf)
+			return -1;
+		memcpy(buf, &now, sizeof(now));
+		memcpy(buf + sizeof(now), data[i], size[i]);
+		bad = efi_rt->store_variable(lists[i].name, lists[i].vendor,
+					     ATTR_LIST, sizeof(now) + size[i],
+					     buf) != EFI_SUCCESS;
+		efi_free(buf);
+	}
+	update_state();
+	return bad;
 }
 
 int efi_secure_enforced(void)
