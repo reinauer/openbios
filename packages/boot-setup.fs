@@ -855,6 +855,19 @@ false value su-asking?                 \ is a password being entered?
   su-page-draw
 ;
 
+\ A box in the middle of the panel, while something takes time
+0 value bx-w
+
+: show-busy ( str len -- )
+  su-text? if cr type cr exit then
+  dup ui-fw * d# 64 px + to bx-w
+  COL-BORDER COL-CARD screen-width bx-w - 2/ pn-y pn-h 2/ + ui-fh 2* -
+  bx-w ui-fh 4 * CARD-R CARD-THICK ui-bordered-rrect
+  screen-width 2/ pn-y pn-h 2/ + ui-fh 2/ - COL-TEXT COL-CARD
+  ui-draw-text-center
+;
+' show-busy to tpm-busy
+
 : leave-page ( -- )
   store-vars
   su-page PG-PLATFORM = if su-sel pf-typed pf-store then
@@ -880,10 +893,16 @@ false value su-asking?                 \ is a password being entered?
   su-page PG-PLATFORM = if
     pf-look 0 begin dup head-row? while 1+ repeat to su-sel
   then
-  su-page PG-TPM = if false to tp-cleared? 0 to tp-error tpm-look then
   su-layout
-  su-page PG-LOG = if log-load else log-free then
   draw-tab su-page draw-tab
+  su-page PG-LOG = if log-load else log-free then
+  su-page PG-TPM = if
+    false to tp-cleared? 0 to tp-error
+    tp-version 0= if
+      COL-BG 0 pn-y screen-width screen-height pn-y - ui-rect
+      draw-panel tpm-look su-layout
+    then
+  then
   su-page-draw
 ;
 

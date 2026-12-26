@@ -266,16 +266,28 @@ false value tp-cleared?
 
 : tpm-there? ( -- flag ) " (tpm-command)" find-xt 0<> ;
 
+\ Some chips are slow. This tells what we are waiting for.
+defer tpm-busy ( str len -- )
+
+\ Keys that were pressed in the meantime were not meant for what comes now
+: forget-keys ( -- )
+  su-text? if exit then
+  begin wait-next-key? while key drop repeat
+;
+
 : tpm-look ( -- )
+  " Reading the TPM ..." tpm-busy
   0 to #tp-props
   h# 100 d# 13 add-props
   h# 200 2 add-props
   #tp-props if h# 102 tp-prop else -1 then to tp-version
-  tp-version 0< if 0 to tp-alg 0 to tp-used tl-free exit then
+  tp-version 0< if 0 to tp-alg 0 to tp-used tl-free forget-keys exit then
   find-alg read-pcrs read-log
+  forget-keys
 ;
 
-: tpm-free ( -- ) tl-free ;
+\ The next visit reads it again
+: tpm-free ( -- ) tl-free 0 to tp-used 0 to tp-version ;
 
 6 constant TP-CLEAR                    \ row, behind the information
 : tp-head2 ( -- row ) TP-CLEAR 2+ #pcrs 1 max + ;
@@ -473,6 +485,7 @@ h# 4000000a constant TH-LOCKOUT        \ the administrator of the OS
   false to tp-cleared? 0 to tp-error
   su-confirm? 0= if true to su-confirm? exit then
   false to su-confirm?
+  " Clearing the TPM ..." tpm-busy
   tpm-clear dup to tp-error 0= to tp-cleared?
   tpm-look
 ;
