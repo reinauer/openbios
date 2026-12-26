@@ -291,14 +291,18 @@ def efi_app(arch, text):
     return _efi_file(machine, code + text.encode('utf-16le') + b'\0\0')
 
 
-def efi_variables_app(variables):
-    """A UEFI application for x86_64 that sets variables in the group of the
-    boot entries. VARIABLES are (name, value) pairs."""
-    group = uuid.UUID('8be4df61-93ca-11d2-aa0d-00e098032b8c').bytes_le
+GLOBAL = '8be4df61-93ca-11d2-aa0d-00e098032b8c'     # of the boot entries
+SECURITY = 'd719b2cb-3d3a-4596-a3bc-dad00e67656f'   # of db and dbx
+
+
+def efi_variables_app(variables, group=GLOBAL, attributes=6, status=False):
+    """A UEFI application for x86_64 that sets variables. VARIABLES are (name,
+    value) pairs. With STATUS it returns that of the last one."""
+    group = uuid.UUID(group).bytes_le
     # push rbx; sub rsp,48; mov rbx,[rdx+88] ... xor eax,eax; add rsp,48
     # pop rbx; ret
     start = bytes.fromhex('53 4883ec30 488b5a58')
-    end = bytes.fromhex('31c0 4883c430 5b c3')
+    end = bytes.fromhex(('9090' if status else '31c0') + '4883c430 5b c3')
     each = 7 + 7 + 6 + 6 + 7 + 5 + 3
     place = len(start) + each * len(variables) + len(end)
     code, data = start, group
@@ -311,7 +315,7 @@ def efi_variables_app(variables):
         # mov [rsp+32],rax; call [rbx+88]
         code += b'\x48\x8d\x0d' + struct.pack('<i', name_at - (at + 7))
         code += b'\x48\x8d\x15' + struct.pack('<i', place - (at + 14))
-        code += b'\x41\xb8' + struct.pack('<I', 6)
+        code += b'\x41\xb8' + struct.pack('<I', attributes)
         code += b'\x41\xb9' + struct.pack('<I', len(value))
         code += b'\x48\x8d\x05' + struct.pack(
             '<i', name_at + len(text) - (at + 33))
@@ -331,28 +335,29 @@ def boot_entry(path, partition, active=True):
 
 
 def _efi_file(machine, code):
-    code = code.ljust(512, b'\0')
-    assert len(code) == 512
+    size = (len(code) + 511) & ~511
+    pages = (size + 4095) & ~4095
+    code = code.ljust(size, b'\0')
     # An empty relocation block, so that the image can go anywhere
     reloc = struct.pack('<IIHH', 0x1000, 12, 0, 0).ljust(512, b'\0')
     dos = b'MZ'.ljust(60, b'\0') + struct.pack('<I', 64)
     coff = struct.pack('<4sHHIIIHH', b'PE\0\0', machine, 2, 0, 0, 0, 240,
                        0x22)
     optional = struct.pack('<HBBIIIIIQIIHHHHHHIIIIHHQQQQII', 0x20b, 0, 0,
-                           512, 512, 0, 0x1000, 0x1000, 0x400000, 0x1000, 512,
-                           0, 0, 0, 0, 0, 0, 0, 0x3000, 512, 0, 10, 0x140,
+                           size, 512, 0, 0x1000, 0x1000, 0x400000, 0x1000,
+                           512, 0, 0, 0, 0, 0, 0, 0, 0x2000 + pages, 512, 0, 10, 0x140,
                            0x100000, 0x1000, 0x100000, 0x1000, 0, 16)
     dirs = [(0, 0)] * 16
-    dirs[5] = (0x2000, 12)
+    dirs[5] = (0x1000 + pages, 12)
     optional += b''.join(struct.pack('<II', *d) for d in dirs)
     assert len(optional) == 240
 
-    def section(name, rva, offset, flags):
-        return struct.pack('<8sIIIIIIHHI', name, 512, rva, 512, offset, 0, 0,
+    def section(name, rva, offset, flags, size=512):
+        return struct.pack('<8sIIIIIIHHI', name, size, rva, size, offset, 0, 0,
                            0, 0, flags)
     head = (dos + coff + optional +
-            section(b'.text', 0x1000, 512, 0x60000020) +
-            section(b'.reloc', 0x2000, 1024, 0x42000040))
+            section(b'.text', 0x1000, 512, 0x60000020, size) +
+            section(b'.reloc', 0x1000 + pages, 512 + size, 0x42000040))
     return head.ljust(512, b'\0') + code + reloc
 
 

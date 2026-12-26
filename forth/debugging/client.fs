@@ -416,6 +416,12 @@ variable loader-list
     exit 
   then
 
+  \ Only UEFI programs have signatures. They are checked when they are loaded.
+  s" (efi-secure?)" $find if execute else 2drop false then
+  load-state >ls.file-type @ pe <> and if
+    ." Secure Boot: only signed UEFI programs can start" cr exit
+  then
+
   \ IEEE 1275-1994 7.6.2: evaluate FCode and Forth payloads directly on the
   \ Open Firmware interpreter without switching into a client CPU context.
   load-state >ls.file-type @ fcode = if

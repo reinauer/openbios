@@ -70,6 +70,7 @@ typedef struct efi_event *efi_event_t;
 #define EFI_MEDIA_CHANGED	EFI_ERROR(13)
 #define EFI_NOT_FOUND		EFI_ERROR(14)
 #define EFI_ACCESS_DENIED	EFI_ERROR(15)
+#define EFI_SECURITY_VIOLATION	EFI_ERROR(26)
 #define EFI_ALREADY_STARTED	EFI_ERROR(20)
 
 typedef struct {
@@ -516,6 +517,21 @@ struct efi_rt_data {
 	struct efi_platform platform;
 	int at_runtime;			/* boot services are gone */
 	void (*load_variables)(void);	/* when platform is set */
+
+	/* Secure Boot, see secureboot.c. The runtime image leaves changes of
+	 * its variables to secure_write. store_variable does not ask it, and
+	 * the data for ATTR_AUTH starts with the time. */
+	efi_status_t (EFIAPI *secure_write)(const efi_char16_t *name,
+					    const efi_guid_t *vendor,
+					    uint32_t attributes,
+					    efi_uintn_t size, const void *buf);
+	efi_status_t (*store_variable)(const efi_char16_t *name,
+				       const efi_guid_t *vendor,
+				       uint32_t attributes, efi_uintn_t size,
+				       const void *buf);
+	/* Returns 0 if it has none */
+	int (*variable_time)(const efi_char16_t *name, const efi_guid_t *vendor,
+			     efi_time_t *time);
 };
 
 /* runtime_load.c */
@@ -586,6 +602,18 @@ efi_status_t EFIAPI efi_unload_image(efi_handle_t handle);
 int efi_hash_image(const void *file, efi_uintn_t size,
 		   void (*update)(void *, const void *, efi_uintn_t),
 		   void *context);
+/* The signatures in it. The length is 0 if there are none. */
+const uint8_t *efi_signature_table(const void *file, efi_uintn_t size,
+				   uint32_t *len);
+
+/* secureboot.c */
+void efi_secure_init(void);
+int efi_secure_enforced(void);
+efi_status_t efi_check_program(const void *file, efi_uintn_t size);
+/* Call measure for the variables that decide about programs */
+void efi_secure_state(void (*measure)(const efi_guid_t *vendor,
+				      const efi_char16_t *name,
+				      const void *data, uint32_t len));
 
 /* tcg2.c */
 enum { EFI_EXIT_CALLED, EFI_EXIT_FAILED, EFI_EXIT_DONE };
@@ -596,6 +624,9 @@ void efi_measure_image(const void *file, efi_uintn_t size,
 		       const efi_loaded_image_t *image, uint64_t link_base,
 		       uint32_t subsystem, const efi_device_path_t *path);
 void efi_measure_exit(int step);
+/* An entry of db that let a program start */
+void efi_measure_authority(const efi_guid_t *vendor, const efi_char16_t *name,
+			   const void *data, uint32_t len);
 #else
 static inline void efi_tcg2_init(void) {}
 static inline void efi_measure_image(const void *file, efi_uintn_t size,
@@ -603,6 +634,9 @@ static inline void efi_measure_image(const void *file, efi_uintn_t size,
 				     uint64_t link_base, uint32_t subsystem,
 				     const efi_device_path_t *path) {}
 static inline void efi_measure_exit(int step) {}
+static inline void efi_measure_authority(const efi_guid_t *vendor,
+					 const efi_char16_t *name,
+					 const void *data, uint32_t len) {}
 #endif
 
 /* bootmgr.c */
@@ -633,6 +667,7 @@ void efi_putchar(int c);
 int efi_getchar(void);			/* -1 if there is none */
 uint64_t efi_msecs(void);
 void efi_quiesce(void);
+int efi_secure_wanted(void);		/* the setting secure-boot? */
 int efi_tpm_there(void);
 /* Returns the length of the answer, or 0 */
 uint32_t efi_tpm_command(const void *cmd, uint32_t len, void *answer,

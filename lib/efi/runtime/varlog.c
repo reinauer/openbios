@@ -147,9 +147,11 @@ static int valid_variable(const struct variable *v, uint32_t size)
 	uint32_t chars = v->name_size / sizeof(v->name[0]), i;
 
 	size -= sizeof(*v);
-	if (!(v->attributes & VAR_NV) || (v->attributes & (VAR_APPEND | ~VAR_KNOWN)) ||
+	if (!(v->attributes & VAR_NV) || (v->attributes & (VAR_APPEND | ~(VAR_KNOWN | VAR_AUTH))) ||
 	    (v->name_size & 1) || v->name_size > size || chars < 2 ||
-	    v->data_size > size - v->name_size)
+	    v->data_size > size - v->name_size ||
+	    ((v->attributes & VAR_AUTH) && v->data_size &&
+	     v->data_size < sizeof(efi_time_t)))
 		return 0;
 	for (i = 0; v->name[i]; i++)
 		if (i + 1 == chars)

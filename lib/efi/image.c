@@ -180,7 +180,10 @@ int efi_hash_image(const void *data, efi_uintn_t size,
 		pos = entry + sizeof(pe->dir[0]);
 		signatures = pe->dir[PE_DIR_SECURITY].size;
 	}
-	if (pos > pe->headers_size)
+	/* The table of the sections has to be covered, too */
+	if (pos > pe->headers_size ||
+	    offset + 24 + pe->optional_size +
+	    pe->n_sections * sizeof(struct pe_section) > pe->headers_size)
 		return -1;
 	update(context, file + pos, pe->headers_size - pos);
 	done = pe->headers_size;
@@ -206,6 +209,25 @@ int efi_hash_image(const void *data, efi_uintn_t size,
 	if (done + signatures < size)
 		update(context, file + done, size - signatures - done);
 	return 0;
+}
+
+const uint8_t *efi_signature_table(const void *file, efi_uintn_t size,
+				   uint32_t *len)
+{
+	uint32_t offset = check_headers(file, size);
+	const struct pe_header *pe;
+
+	*len = 0;
+	if (!offset)
+		return NULL;
+	pe = (const struct pe_header *)((const uint8_t *)file + offset);
+	/* This one is a place in the file */
+	if (pe->n_dirs <= PE_DIR_SECURITY ||
+	    pe->dir[PE_DIR_SECURITY].rva > size ||
+	    pe->dir[PE_DIR_SECURITY].size > size - pe->dir[PE_DIR_SECURITY].rva)
+		return NULL;
+	*len = pe->dir[PE_DIR_SECURITY].size;
+	return (const uint8_t *)file + pe->dir[PE_DIR_SECURITY].rva;
 }
 
 static efi_status_t load_pe(struct image *image, const uint8_t *file,
@@ -374,6 +396,11 @@ efi_status_t EFIAPI efi_load_image(efi_bool_t boot_policy, efi_handle_t parent,
 		if (status != EFI_SUCCESS)
 			return status;
 		source = data;
+	}
+	status = efi_check_program(source, source_size);
+	if (status != EFI_SUCCESS) {
+		efi_free_pool(data);
+		return status;
 	}
 
 	image = efi_alloc(sizeof(*image));
