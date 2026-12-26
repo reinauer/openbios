@@ -12,7 +12,13 @@
 \
 \ It waits up to ms milliseconds for a report, or without a limit if ms is 0.
 \ dx counts to the right and dy down. Bit 0 of buttons is the left, bit 1 the
-\ right and bit 2 the middle button.
+\ right and bit 2 the middle button. Most mice add their wheel to the report,
+\ and
+\
+\   get-scroll ( -- n )
+\
+\ tells how far it was turned since the last call, in 1/16 of a line, positive
+\ towards the user.
 \
 \ Copyright (C) 2026 Stefan Reinauer
 \
@@ -88,6 +94,7 @@ headerless
 0     instance value hid-intf
 d# 10 instance value hid-interval
 0     instance value hid-queue
+0     instance value wheel             \ steps, not asked for yet
 
 0 value ctrl-req-xt
 
@@ -119,14 +126,17 @@ d# 10 instance value hid-interval
 \ The boot protocol needs only the first three bytes of a report
 : report-size ( -- n )  hid-mps 3 max 8 min ;
 
+: c>signed ( c -- n )  dup h# 80 and if h# 100 - then ;
+
 : poll-report ( -- buf true | false )
   hid-queue 0= if false exit then
   " poll-intr-queue" parent-method? 0= if false exit then
   hid-queue swap my-parent call-package ( buf len | 0 )
-  dup if drop true then
+  dup if
+    3 > if dup 3 + c@ c>signed wheel swap - to wheel then
+    true
+  then
 ;
-
-: c>signed ( c -- n )  dup h# 80 and if h# 100 - then ;
 
 : parse-report ( buf -- dx dy buttons )
   dup 1+ c@ c>signed swap
@@ -173,6 +183,9 @@ external
   repeat
   drop false
 ;
+
+\ Three lines for a step
+: get-scroll ( -- n ) wheel d# 48 * 0 to wheel ;
 
 headerless
 

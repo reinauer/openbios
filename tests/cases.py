@@ -901,6 +901,103 @@ def test_usb_keys(t, kind):
             equal(number(c, 'd# 2000 typed'), ord(key), 'key')
 
 
+@case('mouse-wheel', 'usb')
+def test_mouse_wheel(t):
+    """The wheel of a USB mouse."""
+    path = os.path.join(t.dir, 'mon')
+    with t.boot(['-device', 'qemu-xhci,id=x', '-device', 'usb-mouse,bus=x.0',
+                 '-monitor', 'unix:%s,server=on,wait=off' % path]) as c, \
+            socket.socket(socket.AF_UNIX) as monitor:
+        monitor.connect(path)
+        nodes = re.findall(r'(/\S*usb\S*/mouse\S*)', c.command('show-devs', 60))
+        assert nodes, 'no mouse'
+        c.command('" %s" open-dev value m' % nodes[0])
+        c.command(': events ( ms -- ) get-msecs + begin '
+                  '1 " get-event" m $call-method if 3drop then '
+                  'dup get-msecs - 0< until drop ;')
+        c.command(': scrolled " get-scroll" m $call-method ;')
+        number(c, 'd# 100 events scrolled')
+        monitor.sendall(b'mouse_move 0 0 1\nmouse_move 0 0 1\n')
+        up = number(c, 'd# 500 events scrolled negate')
+        equal(up, 96, 'two steps away from the user')
+        equal(number(c, 'scrolled'), 0, 'the second time')
+        monitor.sendall(b'mouse_move 0 0 -1\n')
+        equal(number(c, 'd# 500 events scrolled'), 48, 'one step back')
+
+
+def touchpad(*reports):
+    """Forth code for the parent of a touchpad with HID over I2C. Each report
+    is ((x, y) or None for the first finger, and for the second)."""
+    finger = ('0922a102 0942150025017501950181 02 95078103 0501'
+              '093026ff037510950181020931810 2050dc0').replace(' ', '')
+    descr = bytes.fromhex('050d0905a1018501' + finger * 2 +
+                          '050909012501750195018102 95078103c0')
+    head = struct.pack('<13HI', 30, 0x100, len(descr), 2, 3, 14, 4, 0, 5, 6,
+                       0x1234, 0x5678, 1, 0)
+    data = b''
+    for fingers in reports:
+        data += struct.pack('<HB', 14, 1)
+        for finger in fingers:
+            data += struct.pack('<BHH', finger is not None, *(finger or (0, 0)))
+        data += b'\0'
+    lines = []
+    for name, value in (('head', head), ('descr', descr), ('reports', data)):
+        lines.append('create %s-data' % name)
+        lines += [' '.join('%x c,' % b for b in value[i:i + 16])
+                  for i in range(0, len(value), 16)]
+    return lines + [
+        '0 value step 0 value limit',
+        ': answer ( raddr rlen reg -- ) case 1 of head-data endof '
+        '2 of descr-data endof >r 0 r> endcase '
+        '?dup if -rot move else 2drop then ;',
+        ': next ( raddr rlen -- ) 2dup erase step limit < if '
+        'drop step e * reports-data + swap e move step 1+ to step '
+        'else 2drop then ;']
+
+
+@case('touchpad-scroll', 'sound')
+def test_touchpad_scroll(t):
+    """Two fingers on a touchpad scroll and do not move the pointer. Lifting
+    them is not a click, a short touch with one finger is. The touchpad is
+    not real."""
+    if t.machine.target != 'amd64':
+        raise Skip('no driver')
+    a, b = (500, 500), (700, 500)
+    reports = [(a, None), (a, b), ((500, 397), (700, 397)),
+               ((700, 397), None), (None, None), (a, None), (None, None)]
+    with t.boot() as c:
+        c.command('hex')
+        for line in touchpad(*reports) + [
+                '" /" find-device new-device " bus" device-name',
+                '1 encode-int " #address-cells" property',
+                '0 encode-int " #size-cells" property',
+                ': open true ; : close ;',
+                ': i2c-transfer ( waddr wlen raddr rlen target -- ok? ) drop '
+                '2 pick 0= if next 2drop true exit then '
+                '3 pick c@ answer 2drop true ;',
+                'new-device 15 encode-int " reg" property',
+                '1 encode-int " hid-descr-addr" property',
+                '" i2c-hid" eval-fcode-module finish-device finish-device '
+                'device-end',
+                '" /bus" open-dev value bus',
+                '" touchpad" open-dev value pad']:
+            out = c.command(line)
+            assert not BAD.search(out), out
+        event = '1 " get-event" pad $call-method if 1 else 0 0 0 0 then '
+        c.command(': event %s ;' % event)
+        c.command('0 value moves 0 value clicks')
+        c.command(': play ( n -- ) to limit d# 20 0 do event drop '
+                  '1 and clicks + to clicks or if moves 1+ to moves then '
+                  'loop ;')
+        c.command('5 play')
+        equal(number(c, 'step'), 5, 'reports')
+        equal(number(c, 'moves'), 0, 'movements')
+        equal(number(c, 'clicks'), 0, 'clicks')
+        equal(number(c, '" get-scroll" pad $call-method'), 64, 'scrolled')
+        c.command('7 play')
+        equal(number(c, 'clicks'), 1, 'clicks with one finger')
+
+
 @case('menu-turned', 'sound', params=lambda m: ('small', 'large'))
 def test_menu_turned(t, size):
     """The boot menu follows a laptop that is held like a sheet of paper, and

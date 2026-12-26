@@ -1864,6 +1864,7 @@ create ptr-rgb
 2 constant PTR-TOUCH
 #PTRS cells buffer: ptr-ihs
 #PTRS cells buffer: ptr-buttons
+#PTRS cells buffer: ptr-wheels         \ true if there is something to scroll with
 false value ptr-on?
 
 : ptr-ih ( slot -- addr ) cells ptr-ihs + ;
@@ -1885,7 +1886,10 @@ false value ptr-on?
   over ptr-method 2 pick ihandle>phandle find-method 0= if
     safe-close-dev drop exit
   then
-  drop swap ptr-ih !
+  drop                                 ( slot ih )
+  " get-scroll" 2 pick ihandle>phandle find-method dup if nip then
+  2 pick cells ptr-wheels + !
+  swap ptr-ih !
   true to ptr-on?
 ;
 
@@ -1913,6 +1917,7 @@ false value ptr-shown?
   false to ptr-on?
   ptr-ihs #PTRS cells erase
   ptr-buttons #PTRS cells erase
+  ptr-wheels #PTRS cells erase
   #PTRS 0 do i ptr-open-slot loop
   ptr-on? 0= if exit then
   PTR-BUF-SZ alloc-mem to ptr-save
@@ -2058,18 +2063,68 @@ false value pad-off?
   pad-off?
 ;
 
+\ Scrolling: with the wheel of a mouse, two fingers on a touchpad, or one that
+\ is moved on the touch screen
+h# 10e constant KEY-SCROLL             \ by scroll-n lines
+0 value scroll-h                       \ pixels of a line. 0: nothing to scroll
+0 value scroll-n
+0 value scroll-rest                    \ in 1/16 of a pixel
+
+: scroll+ ( n -- ) scroll-rest + to scroll-rest ;
+
+: scroll-lines ( -- n )                \ whole lines, the rest is kept
+  scroll-h 0= if 0 to scroll-rest 0 exit then
+  scroll-rest abs scroll-h 4 lshift /
+  scroll-rest 0< if negate then
+  dup scroll-h * 4 lshift negate scroll+
+;
+
+: ptr-wheel ( -- )
+  ptr-slot cells ptr-wheels + @ 0= if exit then
+  " get-scroll" ptr-slot ptr-ih @ $call-method
+  ptr-ignored? if drop else scroll-h * scroll+ then
+;
+
+false value drag-down?
+false value drag-moved?
+0 value drag-from
+0 value drag-y
+
+\ Whether a finger on the touch screen moves the page or was a tap is known when
+\ it is lifted
+: ptr-drag ( was-down? down? -- click? )
+  if
+    0= if
+      pm-y to drag-from pm-y to drag-y
+      true to drag-down? false to drag-moved? false exit
+    then
+    drag-down? if
+      pm-y drag-from - abs scroll-h 2/ > if true to drag-moved? then
+      drag-moved? if drag-y pm-y - d# 16 * scroll+ pm-y to drag-y then
+    then
+    false
+  else
+    drag-down? and drag-moved? 0= and
+    false to drag-down?
+  then
+;
+
+: ptr-click? ( was-down? down? -- click? )
+  ptr-slot PTR-TOUCH = scroll-h 0<> and if ptr-drag else swap 0= and then
+;
+
 : ptr-poll-slot ( slot -- kcode | 0 )
   to ptr-slot
   2                                    ( ms )
   begin ptr-slot ptr-method ptr-slot ptr-ih @ $call-method while
-    ptr-slot cells ptr-buttons + >r    ( x y buttons )
-    r@ @ invert over and 1 and         ( x y buttons click? )
-    swap r> !                          ( x y click? )
-    ptr-ignored? if 3drop 0 0 0 then >r
+    1 and 0<>
+    ptr-slot cells ptr-buttons + dup @ >r over swap !
+    ptr-ignored? if 3drop 0 0 false then >r
     ptr-position
-    r> if ptr-move ptr-click-xt execute exit then
+    r> r> swap ptr-click? if ptr-move ptr-click-xt execute exit then
     1                                  \ 0 would wait for an event
   repeat
+  ptr-wheel
   0
 ;
 
@@ -2080,7 +2135,8 @@ false value pad-off?
       i ptr-poll-slot ?dup if unloop exit then
     then
   loop
-  ptr-move 0
+  ptr-move
+  scroll-lines dup if to scroll-n KEY-SCROLL then
 ;
 
 \ ---------------------------------------------------------------------------
