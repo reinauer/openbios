@@ -27,6 +27,14 @@
 
 struct efi_rt_data *efi_rt;
 
+/* Linux maps each runtime descriptor separately in 64 KiB units on
+ * RISC-V. Keep the PC-relative distance between code and data intact. */
+#ifdef __riscv
+#define IMAGE_PAGES	16UL
+#else
+#define IMAGE_PAGES	RT_PAGES
+#endif
+
 static void add_flash(struct efi_flash *flash)
 {
 	const uint64_t mask = RT_PAGES * EFI_PAGE_SIZE - 1;
@@ -61,18 +69,18 @@ int efi_runtime_init(void)
 	/* The array has no particular alignment */
 	memcpy(&h, efi_runtime_image, sizeof(h));
 	/* The memory must fit to all page sizes that the OS can have */
-	pages = (EFI_PAGES(h.mem_size) + RT_PAGES - 1) & ~(RT_PAGES - 1);
+	pages = (EFI_PAGES(h.mem_size) + IMAGE_PAGES - 1) & ~(IMAGE_PAGES - 1);
 	if (h.magic != EFI_RT_MAGIC ||
 	    efi_allocate_pages(EFI_ALLOCATE_ANY_PAGES, EFI_RUNTIME_SERVICES_DATA,
-			       pages + RT_PAGES - 1, &start) != EFI_SUCCESS)
+			       pages + IMAGE_PAGES - 1, &start) != EFI_SUCCESS)
 		return -1;
-	base = (start + RT_PAGES * EFI_PAGE_SIZE - 1) &
-	       ~(uint64_t)(RT_PAGES * EFI_PAGE_SIZE - 1);
+	base = (start + IMAGE_PAGES * EFI_PAGE_SIZE - 1) &
+	       ~(uint64_t)(IMAGE_PAGES * EFI_PAGE_SIZE - 1);
 	if (base > start)
 		efi_free_pages(start, (base - start) >> EFI_PAGE_SHIFT);
-	if (base - start < (RT_PAGES - 1) * EFI_PAGE_SIZE)
+	if (base - start < (IMAGE_PAGES - 1) * EFI_PAGE_SIZE)
 		efi_free_pages(base + pages * EFI_PAGE_SIZE,
-			       RT_PAGES - 1 - ((base - start) >> EFI_PAGE_SHIFT));
+			       IMAGE_PAGES - 1 - ((base - start) >> EFI_PAGE_SHIFT));
 
 	/* Separate regions let the OS write-protect the code */
 	efi_set_memory_type(base, EFI_PAGES(h.data_start), EFI_RUNTIME_SERVICES_CODE);

@@ -15,7 +15,7 @@ SECTIONS
 		QUAD(ABSOLUTE(rt_data))
 	}
 	.text : { *(.text .text.*) }
-	.rodata : { *(.rodata .rodata.*) }
+	.rodata : { *(.rodata .rodata.* .srodata .srodata.*) }
 	.rela.dyn : { *(.rela .rela.*) }
 	ASSERT(SIZEOF(.rela.dyn) == 0, "The runtime services need relocations")
 	.dynamic : { *(.dynamic) }
@@ -24,12 +24,12 @@ SECTIONS
 	.hash : { *(.hash) }
 	.gnu.hash : { *(.gnu.hash) }
 
-	. = ALIGN(4096);
+	. = ALIGN(DEFINED(RT_ALIGN) ? RT_ALIGN : 4096);
 	_data = .;
-	.data : { *(.data .data.*) *(.got) *(.got.plt) }
+	.data : { *(.data .data.* .sdata .sdata.*) *(.got) *(.got.plt) }
 	. = ALIGN(16);
 	_edata = .;
-	.bss : { *(.bss .bss.*) *(COMMON) }
+	.bss : { *(.bss .bss.* .sbss .sbss.*) *(COMMON) }
 	_end = .;
 
 	/DISCARD/ : { *(.comment) *(.note .note.*) *(.eh_frame) *(.interp) }
