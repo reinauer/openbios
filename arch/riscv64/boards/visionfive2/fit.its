@@ -1,0 +1,73 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+/dts-v1/;
+
+/ {
+	description = "StarFive VisionFive 2 OpenSBI and OpenBIOS";
+	#address-cells = <2>;
+
+	images {
+		opensbi {
+			description = "OpenSBI fw_dynamic";
+			data = /incbin/("fw_dynamic.bin");
+			type = "firmware";
+			arch = "riscv";
+			os = "opensbi";
+			compression = "none";
+			load = <0 0x40000000>;
+			entry = <0 0x40000000>;
+			hash { algo = "sha256"; };
+		};
+
+		openbios {
+			description = "OpenBIOS S-mode payload";
+			data = /incbin/("openbios-sbi.bin");
+			type = "standalone";
+			arch = "riscv";
+			/* spl_invoke_opensbi() looks up IH_OS_U_BOOT. */
+			os = "u-boot";
+			compression = "none";
+			load = <0 0x40200000>;
+			entry = <0 0x40200000>;
+			hash { algo = "sha256"; };
+		};
+
+		/* The default location after the raw image overlaps BSS. */
+		fdt-1 {
+			description = "StarFive VisionFive 2 v1.2A";
+			data = /incbin/("jh7110-starfive-visionfive-2-v1.2a.dtb");
+			type = "flat_dt";
+			arch = "riscv";
+			compression = "none";
+			load = <0 0x48000000>;
+			hash { algo = "sha256"; };
+		};
+
+		fdt-2 {
+			description = "StarFive VisionFive 2 v1.3B";
+			data = /incbin/("jh7110-starfive-visionfive-2-v1.3b.dtb");
+			type = "flat_dt";
+			arch = "riscv";
+			compression = "none";
+			load = <0 0x48000000>;
+			hash { algo = "sha256"; };
+		};
+	};
+
+	/* These names are matched against the board EEPROM by SPL. */
+	configurations {
+		default = "conf-2";
+		conf-1 {
+			description = "starfive/jh7110-starfive-visionfive-2-v1.2a";
+			firmware = "opensbi";
+			loadables = "openbios";
+			fdt = "fdt-1";
+		};
+
+		conf-2 {
+			description = "starfive/jh7110-starfive-visionfive-2-v1.3b";
+			firmware = "opensbi";
+			loadables = "openbios";
+			fdt = "fdt-2";
+		};
+	};
+};

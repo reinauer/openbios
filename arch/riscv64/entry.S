@@ -10,10 +10,13 @@
  * the copyright and warranty status of this work.
  */
 
+#include "autoconf.h"
+
 	.section .text.entry, "ax"
 	.globl _start
 	.type _start, @function
 _start:
+#ifndef CONFIG_RISCV_SMODE_ONLY
 	/* Only M-mode can read mhartid. In S-mode this traps to 1f. */
 	la	t0, 1f
 	csrw	stvec, t0
@@ -24,7 +27,9 @@ _start:
 	bnez	a0, .Lpark
 	j	2f
 	.align	2
-1:	li	s2, 1		/* the SBI firmware has picked one hart */
+1:
+#endif
+	li	s2, 1		/* the SBI firmware has picked one hart */
 	csrw	sie, zero
 2:
 	/* Preserve bootloader arguments across BSS clear */

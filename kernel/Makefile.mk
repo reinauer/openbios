@@ -10,7 +10,7 @@ else ifeq ($(ARCH),x86)
 VTF_ARCH := i386
 else ifeq ($(ARCH),sparc32)
 VTF_ARCH := sparc
-else ifeq ($(ARCH),riscv-server-ref)
+else ifeq ($(CONFIG_RISCV64),y)
 VTF_ARCH := riscv64
 else
 VTF_ARCH := $(ARCH)

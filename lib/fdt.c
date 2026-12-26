@@ -149,6 +149,18 @@ static int has_string(const u8 *list, u32 len, const char *want)
 	return 0;
 }
 
+/* Node properties precede child nodes. Leave the caller's cursor intact. */
+static const void *node_prop(struct fdt_iter node, const char *name, u32 *len)
+{
+	while (fdt_next(&node) == FDT_PROP) {
+		if (!strcmp(node.name, name)) {
+			*len = node.len;
+			return node.val;
+		}
+	}
+	return NULL;
+}
+
 /* Get a property of the first node that is compatible with compat */
 const void *fdt_get_prop(const void *dtb, const char *compat, const char *prop,
 			 u32 *len)
@@ -165,14 +177,7 @@ const void *fdt_get_prop(const void *dtb, const char *compat, const char *prop,
 		if (tok != FDT_PROP || strcmp(it.name, "compatible") ||
 		    !has_string(it.val, it.len, compat))
 			continue;
-		/* Properties come before the nodes below */
-		while (fdt_next(&node) == FDT_PROP) {
-			if (!strcmp(node.name, prop)) {
-				*len = node.len;
-				return node.val;
-			}
-		}
-		return NULL;
+		return node_prop(node, prop, len);
 	}
 	return NULL;
 }
@@ -183,6 +188,30 @@ static int is_node(const char *name, const char *want)
 
 	return !strncmp(name, want, len) &&
 	       (name[len] == '\0' || name[len] == '@');
+}
+
+/* Match a direct child of /cpus by reg, irrespective of node order. */
+const void *fdt_get_cpu_prop(const void *dtb, u64 id, const char *prop, u32 *len)
+{
+	struct fdt_iter it;
+	const u8 *reg;
+	u32 tok, size;
+	int in_cpus = 0;
+
+	if (!fdt_start(&it, dtb))
+		return NULL;
+	while ((tok = fdt_next(&it)) != FDT_END) {
+		if (tok != FDT_BEGIN_NODE)
+			continue;
+		if (it.depth == 2)
+			in_cpus = !strcmp(it.name, "cpus");
+		if (!in_cpus || it.depth != 3 || !is_node(it.name, "cpu"))
+			continue;
+		reg = node_prop(it, "reg", &size);
+		if (reg && (size == 4 || size == 8) && read_cells(reg, size / 4) == id)
+			return node_prop(it, prop, len);
+	}
+	return NULL;
 }
 
 static u8 *put32(u8 *p, u32 val)

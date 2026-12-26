@@ -10,7 +10,6 @@
 #include "config.h"
 #include "asm/types.h"
 #include "asm/io.h"
-#include "kernel/stack.h"
 #include "libopenbios/arch.h"
 #include "libopenbios/bindings.h"
 #include "libopenbios/console.h"
@@ -85,19 +84,9 @@ unsigned long long board_get_msecs(void)
 	return ticks / (QEMU_VIRT_TIMEBASE_HZ / 1000ULL);
 }
 
-/* ( virt devaddr size -- ) Order memory and device accesses */
-static void dma_sync(void)
-{
-	POP();
-	POP();
-	POP();
-	__asm__ __volatile__("fence iorw, iorw" ::: "memory");
-}
-
 void board_init(struct sys_info *info)
 {
-	PUSH_xt(bind_noname_func(dma_sync));
-	feval("to (dma-sync)");
+	riscv64_init_dma();
 
 #ifdef CONFIG_COREBOOT
 	coreboot_dt_init(info);
