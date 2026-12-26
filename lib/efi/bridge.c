@@ -123,6 +123,18 @@ void efi_find_flash(struct efi_flash *flash)
 	type = POP();
 	flash->regs = POP();
 	flash->type = type;
+	if (flash->type == EFI_FLASH_SMM) {
+		uint32_t store = (type >> 16) * flash->block;
+
+		flash->smi_command = type >> 8;
+		flash->buffer = flash->regs;
+		flash->offset -= store;
+		if (!eword("(efi-append)", 0)) {
+			flash->append_size = POP();
+			flash->append = POP() - store;
+		}
+		return;
+	}
 	flash->erase_command = type >> 8;
 	flash->bank_width = type >> 8;
 	flash->device_width = type >> 16;

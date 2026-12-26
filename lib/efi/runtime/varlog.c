@@ -38,6 +38,7 @@ static uint32_t bank;			/* offset of the valid bank */
 static uint32_t sequence;		/* 0: there is no valid bank */
 static uint32_t log_end;		/* offset in the bank */
 static int log_broken;			/* nothing can be added */
+static int locked;
 
 uint32_t varlog_size(void)
 {
@@ -126,6 +127,8 @@ efi_status_t varlog_write(struct variable *v, struct variable *old)
 
 	if (!bank_size)
 		return EFI_SUCCESS;
+	if (locked)
+		return varlog_append(v);
 	if (sequence && !log_broken && need <= bank_size - log_end) {
 		if (!write_record(bank + log_end, v)) {
 			log_end += need;
@@ -145,9 +148,13 @@ static int read_header(uint32_t offset, struct bank_header *h)
 static int valid_variable(const struct variable *v, uint32_t size)
 {
 	uint32_t chars = v->name_size / sizeof(v->name[0]), i;
+	uint32_t unknown = ~(VAR_KNOWN | VAR_AUTH);
 
+	/* Only a change that has to be checked can be for a part */
+	if (!(v->attributes & VAR_AUTH))
+		unknown |= VAR_APPEND;
 	size -= sizeof(*v);
-	if (!(v->attributes & VAR_NV) || (v->attributes & (VAR_APPEND | ~(VAR_KNOWN | VAR_AUTH))) ||
+	if (!(v->attributes & VAR_NV) || (v->attributes & unknown) ||
 	    (v->name_size & 1) || v->name_size > size || chars < 2 ||
 	    v->data_size > size - v->name_size ||
 	    ((v->attributes & VAR_AUTH) && v->data_size &&
@@ -157,6 +164,46 @@ static int valid_variable(const struct variable *v, uint32_t size)
 		if (i + 1 == chars)
 			return 0;
 	return i + 1 == chars;
+}
+
+void varlog_lock(void)
+{
+	if (!flash_lock())
+		locked = 1;
+}
+
+efi_status_t varlog_append(const struct variable *v)
+{
+	struct record_header h = { v->size, crc32(v, v->size) };
+
+	if (!locked)
+		return EFI_WRITE_PROTECTED;
+	return flash_append(&h, sizeof(h), v, v->size) ? EFI_OUT_OF_RESOURCES :
+							 EFI_SUCCESS;
+}
+
+void varlog_merge(void *buf, uint32_t size, void (*take)(struct variable *v))
+{
+	struct record_header *h = buf;
+	struct variable *v = (struct variable *)(h + 1);
+	struct flash_record rec;
+	uint32_t pos;
+
+	for (pos = 0; !flash_read_append(pos, &rec, sizeof(rec)); pos += rec.size) {
+		if (rec.size == ERASED && rec.check == ERASED)
+			break;
+		pos += sizeof(rec);
+		/* A wrong header ends the list, but wrong data does not */
+		if (rec.check != ~rec.size || rec.size > size ||
+		    flash_read_append(pos, buf, rec.size))
+			break;
+		if (rec.size >= sizeof(*h) + sizeof(*v) &&
+		    h->size == rec.size - sizeof(*h) && v->size == h->size &&
+		    crc32(v, h->size) == h->crc && valid_variable(v, h->size))
+			take(v);
+	}
+	if (pos || (!flash_read_append(0, &rec, sizeof(rec)) && rec.size != ERASED))
+		flash_clear_append();
 }
 
 void varlog_load(void)

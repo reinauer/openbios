@@ -26,6 +26,7 @@
 const char _image[1], _data[1];
 
 static uint8_t chip[SIZE], saved[SIZE];
+static int chip_locked;
 static long left = -1;			/* operations until the power fails */
 static long done;
 static jmp_buf power_off;
@@ -61,6 +62,8 @@ int flash_program(uint32_t offset, const void *buf, uint32_t size)
 	const uint8_t *p = buf;
 	uint32_t i, j;
 
+	if (chip_locked)
+		return -1;
 	if (offset > SIZE || size > SIZE - offset || (offset & 7) || (size & 7))
 		fail("bad program command", done);
 	for (i = 0; i < size; i += 8) {
@@ -79,9 +82,12 @@ int flash_program(uint32_t offset, const void *buf, uint32_t size)
 
 int flash_erase(uint32_t offset)
 {
-	int off = power_fails();
+	int off;
 	uint32_t i;
 
+	if (chip_locked)
+		return -1;
+	off = power_fails();
 	if (offset >= SIZE || offset % BLOCK)
 		fail("bad erase command", done);
 	for (i = 0; i < BLOCK; i++)
@@ -91,6 +97,62 @@ int flash_erase(uint32_t offset)
 			chip[offset + i] |= 0xa5;
 	if (off)
 		longjmp(power_off, 1);
+	return 0;
+}
+
+/* Where the records go after the lock, as coreboot does it */
+static uint8_t area[2 * BLOCK];
+static int can_lock;
+
+int flash_lock(void)
+{
+	if (!can_lock)
+		return -1;
+	chip_locked = 1;
+	return 0;
+}
+
+int flash_append(const void *head, uint32_t head_size, const void *data,
+		 uint32_t size)
+{
+	struct flash_record rec = { head_size + size, ~(head_size + size) };
+	struct flash_record old;
+	uint32_t pos = 0;
+
+	if (!can_lock || (rec.size & 7))
+		return -1;
+	for (; pos <= sizeof(area) - sizeof(old); pos += sizeof(old) + old.size) {
+		memcpy(&old, area + pos, sizeof(old));
+		if (old.size == ERASED)
+			break;
+	}
+	if (pos + sizeof(rec) + rec.size > sizeof(area))
+		return -1;
+	memcpy(area + pos, &rec, sizeof(rec));
+	memcpy(area + pos + sizeof(rec), head, head_size);
+	memcpy(area + pos + sizeof(rec) + head_size, data, size);
+	return 0;
+}
+
+int flash_read_append(uint32_t offset, void *buf, uint32_t size)
+{
+	if (!can_lock || offset > sizeof(area) || size > sizeof(area) - offset)
+		return -1;
+	memcpy(buf, area + offset, size);
+	return 0;
+}
+
+int flash_clear_append(void)
+{
+	int i;
+
+	if (!can_lock || chip_locked)
+		return -1;
+	for (i = 1; i >= 0; i--) {
+		if (power_fails())
+			longjmp(power_off, 1);
+		memset(area + i * BLOCK, 0xff, BLOCK);
+	}
 	return 0;
 }
 
@@ -106,6 +168,8 @@ static void start(void)
 	store_used = 0;
 	bank_size = bank = sequence = log_end = 0;
 	log_broken = 0;
+	locked = chip_locked = 0;
+	rt_data.at_runtime = 0;
 	rt_data.platform.flash = (struct efi_flash){
 		.type = EFI_FLASH_CFI, .size = SIZE, .block = BLOCK
 	};
@@ -176,6 +240,175 @@ static void work(uint8_t seed)
 			set(i % 4, seed + i, 100 + 97 * (i % 11));
 }
 
+/*
+ * The operating system can only add records
+ */
+#define VISIBLE	(VAR_NV | VAR_BOOT | VAR_RUNTIME)
+
+static int asked;			/* changes of the key lists */
+
+static efi_status_t EFIAPI count_write(const efi_char16_t *name,
+				       const efi_guid_t *vendor,
+				       uint32_t attributes, efi_uintn_t size,
+				       const void *buf)
+{
+	if (attributes != (VISIBLE | VAR_AUTH | VAR_APPEND) || size != 100 ||
+	    ((const uint8_t *)buf)[99] != 9)
+		fail("a signed change arrives damaged", size);
+	asked++;
+	return EFI_SUCCESS;
+}
+
+static void expect(int ok, const char *what)
+{
+	if (!ok)
+		fail(what, 0);
+}
+
+static efi_status_t put(char name, const efi_guid_t *vendor, uint32_t attributes,
+			uint8_t value, uint32_t size)
+{
+	efi_char16_t text[2] = { name, 0 };
+	static uint8_t buf[4096];
+
+	memset(buf, value, sizeof(buf));
+	return set_variable(text, vendor, attributes, size, buf);
+}
+
+static void start_os(void)
+{
+	varlog_lock();
+	rt_data.at_runtime = 1;
+}
+
+static void merge(void)
+{
+	static uint64_t buf[8192];
+
+	merge_changes(buf, sizeof(buf));
+}
+
+/* What a program could write with the SMI itself */
+static void forge(const efi_char16_t *name, uint32_t attributes, uint8_t value,
+		  int damage)
+{
+	static uint64_t buf[64];
+	struct variable *v = (struct variable *)buf;
+	struct record_header h;
+
+	memset(buf, 0, sizeof(buf));
+	while (name[v->name_size / 2])
+		v->name_size += 2;
+	v->name_size += 2;
+	v->data_size = 16;
+	v->size = (sizeof(*v) + v->name_size + v->data_size + 7) & ~7;
+	v->attributes = attributes;
+	v->vendor = guid;
+	memcpy(v->name, name, v->name_size);
+	memset(VAR_DATA(v), value, v->data_size);
+	if (damage == 1)
+		v->name_size = 0xfffffffe;
+	if (damage == 2)
+		v->data_size = 0xfffffff0;
+	if (damage == 3)
+		v->name[v->name_size / 2 - 1] = 'x';
+	if (damage == 6)	/* a deletion */
+		v->data_size = 0;
+	h.size = damage == 4 ? 0xfffffff8 : v->size;
+	h.crc = crc32(v, v->size) ^ (damage == 5);
+	expect(!flash_append(&h, sizeof(h), v, v->size), "append");
+}
+
+static long check_append(void)
+{
+	static const efi_char16_t db[] = u"db";
+	static const efi_guid_t security =
+		{ 0xd719b2cb, 0x3d3a, 0x4596, { 0xa3, 0xbc, 0xda, 0xd0, 0x0e, 0x67, 0x65, 0x6f } };
+	static uint8_t saved_area[sizeof(area)];
+	uint8_t data[100];
+	volatile long step;
+	volatile int n;
+	efi_uintn_t size;
+	int i;
+
+	can_lock = 1;
+	memset(chip, 0xff, SIZE);
+	memset(area, 0xff, sizeof(area));
+	start();
+	rt_data.secure_write = count_write;
+	put('a', &guid, VISIBLE, 1, 100);
+	put('b', &guid, VISIBLE, 2, 100);
+	put('c', &guid, VAR_NV | VAR_BOOT, 3, 100);
+
+	start_os();
+	memcpy(saved, chip, SIZE);
+	expect(put('a', &guid, VISIBLE, 11, 200) == EFI_SUCCESS, "change");
+	expect(put('a', &guid, VISIBLE, 12, 300) == EFI_SUCCESS, "second change");
+	expect(put('b', &guid, 0, 0, 0) == EFI_SUCCESS, "deletion");
+	expect(put('d', &guid, VISIBLE, 14, 50) == EFI_SUCCESS, "new variable");
+	expect(put('c', &guid, VISIBLE, 13, 50) != EFI_SUCCESS, "hidden variable");
+	memset(data, 9, sizeof(data));
+	expect(set_variable(db, &security, VISIBLE | VAR_AUTH | VAR_APPEND,
+			    sizeof(data), data) == EFI_SUCCESS, "signed change");
+	size = sizeof(data);
+	expect(get_variable(db, &security, NULL, &size, data) == EFI_NOT_FOUND,
+	       "a signed change counts before the check");
+	expect(!asked && has(0, 12, 300) && has(1, 0, 0) && has(3, 14, 50),
+	       "variables at runtime");
+	for (i = 0; i < SIZE; i++)
+		expect(saved[i] == chip[i], "the locked chip has changed");
+
+	/* Nothing of this may have an effect */
+	forge(u"c", VAR_NV | VAR_BOOT, 66, 0);
+	forge(u"c", VISIBLE, 66, 0);
+	forge(u"c", VISIBLE, 66, 6);
+	forge(u"c", VAR_NV | VAR_BOOT, 66, 6);
+	forge(u"e", VAR_NV | VAR_BOOT, 66, 0);
+	forge(u"e", VISIBLE | VAR_AUTH, 66, 0);
+	forge(u"e", VISIBLE | VAR_APPEND, 66, 0);
+	for (i = 1; i <= 5; i++)
+		forge(u"e", VISIBLE, 66, i);
+	/* But this is behind it */
+	expect(put('f', &guid, VISIBLE, 16, 40) == EFI_SUCCESS, "last change");
+	memcpy(saved_area, area, sizeof(area));
+
+	/* The power can fail while the changes are merged */
+	for (step = 0, n = 1; n; step++) {
+		memcpy(chip, saved, SIZE);
+		memcpy(area, saved_area, sizeof(area));
+		start();
+		asked = 0;
+		left = step;
+		n = setjmp(power_off);	/* 0 if it does not fail any more */
+		if (!n)
+			merge();
+		left = -1;
+		start();
+		merge();
+		expect(has(0, 12, 300) && has(1, 0, 0) && has(2, 3, 100) &&
+		       has(3, 14, 50) && has(4, 0, 0) && has(5, 16, 40),
+		       "variables after the merge");
+		expect(asked >= 1, "the signed change was not checked");
+		for (i = 0; i < (int)sizeof(area); i++)
+			expect(area[i] == 0xff, "the records are still there");
+		start();
+		merge();
+		expect(has(0, 12, 300) && has(1, 0, 0) && has(5, 16, 40),
+		       "variables after another reset");
+	}
+
+	/* When there is no more space, the variable stays as it was */
+	start_os();
+	for (i = 0; i < 100; i++)
+		if (put('a', &guid, VISIBLE, i, 500) != EFI_SUCCESS)
+			break;
+	expect(i > 5 && i < 100 && has(0, i - 1, 500), "a full list");
+	start();
+	merge();
+	expect(has(0, i - 1, 500), "variables after a full list");
+	return step;
+}
+
 int main(void)
 {
 	static uint8_t old[4];
@@ -219,6 +452,8 @@ int main(void)
 			start();
 			check("new variables after a reset", step);
 		}
+	torn = 0;
+	cuts += check_append();
 	printf("%ld power failures, PASS\n", cuts);
 	return 0;
 }

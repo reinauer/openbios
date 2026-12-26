@@ -14,6 +14,8 @@
 
 #include "flash.h"
 
+void *memcpy(void *dst, const void *src, unsigned long n);	/* runtime.c */
+
 #define flash	(rt_data.platform.flash)
 
 /* There is no clock to rely on. A register access takes 100 ns or more, and
@@ -284,6 +286,131 @@ static int cfi_erase(uint32_t offset)
 }
 
 /*
+ * coreboot writes to the flash in system management mode. The data goes
+ * through a buffer, where it has the same place as in the block of the flash.
+ */
+#define SMM_READ	5
+#define SMM_WRITE	6
+#define SMM_CLEAR	7
+#define SMM_LOCK	8
+#define SMM_APPEND	9
+
+struct smm_params {
+	uint32_t a, b, c;
+};
+
+/* The parameters are at an unused place of the buffer */
+static int smm_call(unsigned int command, uint32_t place, uint32_t a,
+		    uint32_t b, uint32_t c)
+{
+#ifdef __x86_64__
+	volatile struct smm_params *p = (void *)(flash.regs + place);
+	uint32_t eax = command << 8 | flash.smi_command;
+
+	p->a = a;
+	p->b = b;
+	p->c = c;
+	__asm__ __volatile__("outb %%al, $0xb2"
+			     : "+a" (eax) : "b" ((uint64_t)flash.buffer + place)
+			     : "memory");
+	return (uint8_t)eax ? -1 : 0;
+#else
+	return -1;
+#endif
+}
+
+/* Up to the end of half a block, so that the other half is free */
+static uint32_t smm_part(uint32_t addr, uint32_t size)
+{
+	uint32_t half = flash.block / 2, n = half - (addr & (half - 1));
+
+	return n < size ? n : size;
+}
+
+static int smm_transfer(unsigned int command, uint32_t addr, uint32_t size)
+{
+	uint32_t pos = addr & (flash.block - 1);
+
+	return smm_call(command, pos < flash.block / 2 ? flash.block / 2 : 0,
+			size, pos, addr / flash.block);
+}
+
+static int smm_read(uint32_t addr, uint8_t *p, uint32_t size)
+{
+	uint32_t n;
+
+	for (; size; size -= n, addr += n, p += n) {
+		n = smm_part(addr, size);
+		if (smm_transfer(SMM_READ, addr, n))
+			return -1;
+		memcpy(p, (void *)(flash.regs + (addr & (flash.block - 1))), n);
+	}
+	return 0;
+}
+
+static int smm_program(uint32_t addr, const uint8_t *p, uint32_t size)
+{
+	uint32_t n;
+
+	for (; size; size -= n, addr += n, p += n) {
+		n = smm_part(addr, size);
+		memcpy((void *)(flash.regs + (addr & (flash.block - 1))), p, n);
+		if (smm_transfer(SMM_WRITE, addr, n))
+			return -1;
+	}
+	return 0;
+}
+
+static int smm_clear(uint32_t addr)
+{
+	return smm_call(SMM_CLEAR, 0, addr / flash.block, 0, 0);
+}
+
+static int has_append(void)
+{
+	return flash.type == EFI_FLASH_SMM && flash.append_size;
+}
+
+int flash_lock(void)
+{
+	return has_append() ? smm_call(SMM_LOCK, 0, 0, 0, 0) : -1;
+}
+
+int flash_append(const void *head, uint32_t head_size, const void *data,
+		 uint32_t size)
+{
+	uint32_t place = flash.block - sizeof(uint64_t) * 2;
+
+	if (!has_append() || size > place - head_size)
+		return -1;
+	memcpy((void *)flash.regs, head, head_size);
+	memcpy((void *)(flash.regs + head_size), data, size);
+	return smm_call(SMM_APPEND, place, head_size + size, 0, 0);
+}
+
+int flash_read_append(uint32_t offset, void *buf, uint32_t size)
+{
+	if (!has_append() || offset > flash.append_size ||
+	    size > flash.append_size - offset)
+		return -1;
+	return smm_read(flash.append + offset, buf, size);
+}
+
+int flash_clear_append(void)
+{
+	uint32_t i;
+
+	if (!has_append())
+		return -1;
+	/* From the end. A cut off list of records would be fine as well, but
+	 * one without its start would not be found. */
+	for (i = flash.append_size; i; i -= flash.block)
+		if (smm_clear(flash.append + i - flash.block))
+			return -1;
+	return 0;
+}
+
+/*
  * All types
  */
 static int outside(uint32_t offset, uint32_t size)
@@ -298,6 +425,8 @@ int flash_read(uint32_t offset, void *buf, uint32_t size)
 
 	if (outside(offset, size))
 		return -1;
+	if (flash.type == EFI_FLASH_SMM)
+		return smm_read(flash.offset + offset, p, size);
 	if (flash.type != EFI_FLASH_CFI)
 		return spi_read(flash.offset + offset, p, size);
 	for (i = 0; i < size; i++)
@@ -309,6 +438,8 @@ int flash_program(uint32_t offset, const void *buf, uint32_t size)
 {
 	if (outside(offset, size))
 		return -1;
+	if (flash.type == EFI_FLASH_SMM)
+		return smm_program(flash.offset + offset, buf, size);
 	return flash.type == EFI_FLASH_CFI ? cfi_program(offset, buf, size) :
 	       spi_program(flash.offset + offset, buf, size);
 }
@@ -320,6 +451,8 @@ int flash_erase(uint32_t offset)
 	switch (flash.type) {
 	case EFI_FLASH_CFI:
 		return cfi_erase(offset);
+	case EFI_FLASH_SMM:
+		return smm_clear(flash.offset + offset);
 	case EFI_FLASH_SPI_HW:
 		return hw_cycle(CYCLE_ERASE, flash.offset + offset, 1);
 	default:

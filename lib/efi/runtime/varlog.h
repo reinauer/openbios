@@ -48,6 +48,13 @@ void varlog_load(void);
 uint32_t varlog_size(void);
 /* Write a variable that replaces old. Without data it deletes old. */
 efi_status_t varlog_write(struct variable *v, struct variable *old);
+/* From now on, changes only become records for the next start */
+void varlog_lock(void);
+/* Such a record, also for a change that somebody has to check first */
+efi_status_t varlog_append(const struct variable *v);
+/* Call take for each of these records, and delete them. They come from the
+ * operating system, so nothing in them can be trusted. */
+void varlog_merge(void *buf, uint32_t size, void (*take)(struct variable *v));
 
 #pragma GCC visibility pop
 

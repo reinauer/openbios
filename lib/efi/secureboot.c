@@ -709,6 +709,7 @@ void efi_secure_init(void)
 			       guid_x509_sha256, guid_x509_sha384,
 			       guid_x509_sha512 };
 	unsigned int i;
+	void *buf;
 
 	/* Older versions let the OS write these like others */
 	for (i = 0; i < N_LISTS; i++)
@@ -717,6 +718,11 @@ void efi_secure_init(void)
 		remove_other(names[i], &guid_global, ATTR_STATE);
 
 	efi_rt->secure_write = secure_write;
+	buf = efi_alloc(MAX_LIST);
+	if (buf) {
+		efi_rt->merge_changes(buf, MAX_LIST);
+		efi_free(buf);
+	}
 	update_state();
 	efi_rt->store_variable(u"SignatureSupport", &guid_global, ATTR_STATE,
 			       sizeof(types), types);
