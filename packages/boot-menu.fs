@@ -552,15 +552,15 @@ false value obic-ok?
   >r >r >r to ar-cy to ar-cx
   r> r> r>                             ( fg bg rim )
   rot >r                               ( bg rim  R: fg )
-  swap ar-cx ar-cy d# 9 ui-fill-circle
-  ar-cx ar-cy d# 9 1 ui-stroke-circle
+  swap ar-cx ar-cy 9 px ui-fill-circle
+  ar-cx ar-cy 9 px 1 px ui-stroke-circle
   r>                                   ( fg )
   \ Horizontal shaft
-  dup ar-cx d# 4 - ar-cy d# 8 ui-hline
+  dup ar-cx 4 px - ar-cy 8 px 1 px ui-rect
   \ Arrowhead chevron pointing right
-  d# 4 0 do
-    dup ar-cx d# 4 + i - ar-cy i - 1 ui-hline
-    dup ar-cx d# 4 + i - ar-cy i + 1 ui-hline
+  4 px 0 do
+    dup ar-cx 4 px + i - ar-cy i - 1 px ui-hline
+    dup ar-cx 4 px + i - ar-cy i + 1 px ui-hline
   loop
   drop
 ;
@@ -844,9 +844,9 @@ PW-MAX buffer: gui-pw-buf
 0 value lock-cy
 0 value pill-x
 0 value pill-y
-d# 204 constant PILL-W
-d# 28  constant PILL-H
-d# 14  constant PILL-R
+: PILL-W ( -- n ) d# 204 px ;
+: PILL-H ( -- n ) d# 28 px ;
+: PILL-R ( -- n ) d# 14 px ;
 
 0 value pw-px
 0 value pw-rim
@@ -855,41 +855,42 @@ d# 14  constant PILL-R
   to pw-rim
   pill-x + to pw-px
   \ Erase wider pill band to pure black so shake leaves zero trails
-  COL-LOCK-BG pill-x d# 10 - pill-y d# 2 - PILL-W d# 20 + PILL-H d# 4 + ui-rect
-  \ Draw bordered rounded pill box (1px crisp outline)
-  pw-rim COL-PILL-BG pw-px pill-y PILL-W PILL-H PILL-R 1 ui-bordered-rrect
+  COL-LOCK-BG pill-x d# 10 px - pill-y 2 px - PILL-W d# 20 px + PILL-H 4 px + ui-rect
+  \ Draw bordered rounded pill box (crisp outline)
+  pw-rim COL-PILL-BG pw-px pill-y PILL-W PILL-H PILL-R 1 px ui-bordered-rrect
   \ Draw circular right-arrow submit badge inside right end of pill
-  pw-px PILL-W + d# 15 - pill-y PILL-H 2/ +
+  pw-px PILL-W + d# 15 px - pill-y PILL-H 2/ +
   COL-BULLET COL-PILL-BG pw-rim ui-draw-right-arrow
   \ Draw masked bullet dots for entered password characters
   gui-pw-len d# 16 min 0 ?do
     COL-BULLET
-    pw-px d# 16 + i d# 10 * +
+    pw-px d# 16 px + i d# 10 px * +
     pill-y PILL-H 2/ +
-    d# 3
+    3 px
     ui-fill-circle
   loop
 ;
 
 : shake-pw-pill ( -- )
-  -6 COL-PILL-ERR draw-pw-pill d# 28 ms
-   6 COL-PILL-ERR draw-pw-pill d# 28 ms
-  -4 COL-PILL-ERR draw-pw-pill d# 28 ms
-   4 COL-PILL-ERR draw-pw-pill d# 28 ms
+  -6 px COL-PILL-ERR draw-pw-pill d# 28 ms
+   6 px COL-PILL-ERR draw-pw-pill d# 28 ms
+  -4 px COL-PILL-ERR draw-pw-pill d# 28 ms
+   4 px COL-PILL-ERR draw-pw-pill d# 28 ms
    0 COL-PILL-ERR draw-pw-pill
 ;
 
 : draw-lock-canvas ( demo? -- )
+  ui-max-scale ui-set-scale
   screen-width 2/ to lock-cx
   screen-height 2/ to lock-cy
   lock-cx PILL-W 2/ - to pill-x
-  lock-cy d# 32 + to pill-y
+  lock-cy d# 32 px + to pill-y
 
   \ Pure black background
   COL-LOCK-BG 0 0 screen-width screen-height ui-rect
 
   \ Centered anti-aliased padlock icon
-  ICON-LOCK BADGE-NONE lock-cx d# 32 - lock-cy d# 56 - COL-LOCK-BG ui-draw-icon
+  ICON-LOCK BADGE-NONE lock-cx d# 32 px - lock-cy d# 56 px - COL-LOCK-BG ui-draw-icon
 
   \ Password pill input
   0 COL-PILL-RIM draw-pw-pill
@@ -897,7 +898,7 @@ d# 14  constant PILL-R
   \ Subtle optional caption in demo mode (no firmware password set)
   if
     " Enter password (demo mode - press Enter or Esc)"
-    lock-cx pill-y d# 46 + COL-LOCK-SUB COL-LOCK-BG ui-draw-text-center
+    lock-cx pill-y d# 46 px + COL-LOCK-SUB COL-LOCK-BG ui-draw-text-center
   then
 ;
 
@@ -940,7 +941,7 @@ d# 14  constant PILL-R
         inc-bad-xt ?dup if execute then
         shake-pw-pill
         " Incorrect password"
-        lock-cx pill-y d# 46 + COL-LOCK-ERR COL-LOCK-BG ui-draw-text-center
+        lock-cx pill-y d# 46 px + COL-LOCK-ERR COL-LOCK-BG ui-draw-text-center
       endof
       KEY-BS of
         gui-pw-len 0> if
@@ -962,7 +963,7 @@ d# 14  constant PILL-R
           dup gui-pw-buf gui-pw-len + c!
           gui-pw-len 1+ to gui-pw-len
           \ Clear any previous error text
-          COL-LOCK-BG 0 pill-y d# 44 + screen-width ui-fh d# 4 + ui-rect
+          COL-LOCK-BG 0 pill-y d# 44 px + screen-width ui-fh 4 px + ui-rect
           0 COL-PILL-RIM draw-pw-pill
         then
       then
@@ -2281,14 +2282,14 @@ false value wn-pass?                   \ is a password being entered?
 : wn-usable? ( i -- flag ) wn-row >r 2drop 2drop r> wifi-usable-xt execute ;
 
 : wn-layout ( -- )
-  1 ui-set-scale
-  screen-width d# 40 - ui-fw d# 44 * d# 60 + min to wn-w
+  ui-max-scale ui-set-scale
+  screen-width d# 40 px - ui-fw d# 44 * d# 60 px + min to wn-w
   screen-width wn-w - 2/ to wn-x
-  ui-fh d# 14 + to wn-h
-  screen-height d# 280 - wn-h / 1 max d# 12 min to wn-rows
+  ui-fh d# 14 px + to wn-h
+  screen-height d# 280 px - wn-h / 1 max d# 12 min to wn-rows
   screen-height wn-rows wn-h * - 2/ to wn-y
   screen-width PILL-W - 2/ to pill-x
-  wn-y wn-rows wn-h * + d# 18 + to pill-y
+  wn-y wn-rows wn-h * + d# 18 px + to pill-y
 ;
 
 d# 64 buffer: wn-msg                   \ the message, to draw it again
@@ -2296,9 +2297,9 @@ d# 64 buffer: wn-msg                   \ the message, to draw it again
 0 value wn-msg-col
 
 : wn-draw-message ( -- )
-  COL-LOCK-BG 0 pill-y PILL-H + d# 8 + screen-width ui-fh d# 6 + ui-rect
+  COL-LOCK-BG 0 pill-y PILL-H + 8 px + screen-width ui-fh 6 px + ui-rect
   wn-msg wn-msg-len
-  screen-width 2/ pill-y PILL-H + d# 10 + wn-msg-col COL-LOCK-BG
+  screen-width 2/ pill-y PILL-H + d# 10 px + wn-msg-col COL-LOCK-BG
   ui-draw-text-center
 ;
 
@@ -2314,15 +2315,15 @@ d# 64 buffer: wn-msg                   \ the message, to draw it again
   then
   4 0 do                               ( x y level )
     dup i > if COL-BULLET else COL-PILL-RIM then
-    3 pick i d# 7 * +  3 pick ui-fh + i 1+ ui-fh * 4 / -
-    5 i 1+ ui-fh * 4 / ui-rect
+    3 pick i 7 px * +  3 pick ui-fh + i 1+ ui-fh * 4 / -
+    5 px i 1+ ui-fh * 4 / ui-rect
   loop
   3drop
 ;
 
 : wn-lock ( x y -- )
-  COL-LOCK-SUB 2 pick 6 + 2 pick ui-fh 2/ + 1- 5 2 ui-stroke-circle
-  COL-LOCK-SUB -rot ui-fh 2/ + d# 12 ui-fh 2/ 2 - ui-rect
+  COL-LOCK-SUB 2 pick 6 px + 2 pick ui-fh 2/ + 1 px - 5 px 2 px ui-stroke-circle
+  COL-LOCK-SUB -rot ui-fh 2/ + d# 12 px ui-fh 2/ 2 px - ui-rect
 ;
 
 : wn-draw-row ( slot -- )
@@ -2330,19 +2331,19 @@ d# 64 buffer: wn-msg                   \ the message, to draw it again
   swap wn-top + swap                   ( i y )
   over wn-sel = if
     COL-LOCK-BG wn-x 2 pick wn-w wn-h ui-rect
-    COL-PILL-RIM COL-PILL-BG wn-x 3 pick 1+ wn-w wn-h 2 - 6 1 ui-bordered-rrect
+    COL-PILL-RIM COL-PILL-BG wn-x 3 pick 1+ wn-w wn-h 2 - 6 px 1 px ui-bordered-rrect
     COL-PILL-BG
   else
     COL-LOCK-BG wn-x 2 pick wn-w wn-h ui-rect
     COL-LOCK-BG
   then to dt-x                         ( i y )
   over wn-count >= if 2drop exit then
-  d# 7 +                               ( i y )
+  7 px +                               ( i y )
   over wn-row                          ( i y name len channel signal security )
   swap >r nip                          ( i y name len security  R: signal )
-  wn-x wn-w + d# 48 - 4 pick r> wn-bars          ( i y name len security )
-  if wn-x wn-w + d# 76 - 3 pick wn-lock then     ( i y name len )
-  d# 32 min wn-x d# 14 + 3 pick        ( i y name len x y )
+  wn-x wn-w + d# 48 px - 4 pick r> wn-bars          ( i y name len security )
+  if wn-x wn-w + d# 76 px - 3 pick wn-lock then     ( i y name len )
+  d# 32 min wn-x d# 14 px + 3 pick        ( i y name len x y )
   5 pick wn-usable? if COL-BULLET else COL-LOCK-SUB then
   dt-x ui-draw-text                    ( i y )
   2drop
@@ -2356,18 +2357,18 @@ d# 64 buffer: wn-msg                   \ the message, to draw it again
 
 : wn-draw-pill ( -- )
   wn-pass? if 0 COL-PILL-RIM draw-pw-pill else
-    COL-LOCK-BG pill-x d# 10 - pill-y d# 2 - PILL-W d# 20 + PILL-H d# 4 + ui-rect
+    COL-LOCK-BG pill-x d# 10 px - pill-y 2 px - PILL-W d# 20 px + PILL-H 4 px + ui-rect
   then
 ;
 
 : wn-draw-hint ( -- )
-  COL-LOCK-BG 0 screen-height ui-fh - d# 14 - screen-width ui-fh d# 14 + ui-rect
+  COL-LOCK-BG 0 screen-height ui-fh - d# 14 px - screen-width ui-fh d# 14 px + ui-rect
   wn-pass? if
     " Enter Connect   Esc Back to the list"
   else
     " Up/Down Select   Enter Connect   R Rescan   Esc Back"
   then
-  screen-width 2/ screen-height ui-fh - d# 8 - COL-LOCK-SUB COL-LOCK-BG
+  screen-width 2/ screen-height ui-fh - 8 px - COL-LOCK-SUB COL-LOCK-BG
   ui-draw-text-center
 ;
 
@@ -2376,17 +2377,17 @@ d# 64 buffer: wn-msg                   \ the message, to draw it again
 false value wn-looking?
 
 : wn-heading ( -- )
-  COL-LOCK-BG 0 wn-y ui-fh - d# 10 - screen-width ui-fh ui-rect
+  COL-LOCK-BG 0 wn-y ui-fh - d# 10 px - screen-width ui-fh ui-rect
   wn-looking? if " Looking for wireless networks" else
     wn-count if " Choose a wireless network" else " No wireless networks found" then
   then
-  screen-width 2/ wn-y ui-fh - d# 10 - COL-BULLET COL-LOCK-BG
+  screen-width 2/ wn-y ui-fh - d# 10 px - COL-BULLET COL-LOCK-BG
   ui-draw-text-center
 ;
 
 : wn-canvas ( -- )
   COL-LOCK-BG 0 0 screen-width screen-height ui-rect
-  ICON-WIFI BADGE-NONE screen-width 2/ d# 32 - wn-y d# 64 - ui-fh - d# 18 -
+  ICON-WIFI BADGE-NONE screen-width 2/ d# 32 px - wn-y d# 64 px - ui-fh - d# 18 px -
   COL-LOCK-BG ui-draw-icon
   wn-heading
 ;
@@ -2410,9 +2411,9 @@ false value wn-looking?
 ;
 
 : wn-click ( -- kcode | 0 )
-  ptr-y screen-height ui-fh - d# 14 - >= if KEY-ESC exit then
+  ptr-y screen-height ui-fh - d# 14 px - >= if KEY-ESC exit then
   wn-pass? ptr-y pill-y pill-y PILL-H + between and
-  ptr-x pill-x PILL-W + d# 34 - pill-x PILL-W + between and if
+  ptr-x pill-x PILL-W + d# 34 px - pill-x PILL-W + between and if
     KEY-ENTER exit
   then
   ptr-x wn-x wn-x wn-w + between 0=  ptr-y wn-y < or if 0 exit then
