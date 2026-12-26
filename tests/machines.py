@@ -89,6 +89,9 @@ MACHINES = [
     Machine('riscv64-virt', 'riscv64', 'riscv64', '-M virt -m 256', BIOS,
             'pci usb flash', 64, disks=('virtio', 'nvme', 'sd', 'usb'),
             nics=('virtio-net-pci', 'e1000', 'rtl8139')),
+    Machine('visionfive2', 'visionfive2', 'riscv64', '-M visionfive2',
+            '-kernel {}/openbios-sbi.elf', 'pci usb visionfive2 mmio-only', 64,
+            disks=('nvme', 'usb')),
     Machine('ppc-mac99', 'ppc', 'ppc', '-M mac99,via=pmu -m 512', PPC,
             'pci mac newworld usb', big=True, disks=('ide', 'virtio', 'usb'),
             nics=('sungem', 'virtio-net-pci', 'e1000', 'rtl8139')),
@@ -135,6 +138,7 @@ def find_objdir(root, target):
     for pat in ('obj-' + target, '*/obj-' + target):
         for d in sorted(glob.glob(os.path.join(root, pat))):
             if (glob.glob(d + '/openbios-builtin.elf') or
+                    glob.glob(d + '/openbios-sbi.elf') or
                     glob.glob(d + '/openbios-qemu.elf')):
                 return os.path.abspath(d)
     return None

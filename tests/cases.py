@@ -119,12 +119,104 @@ def test_forth(t):
         equal(c.command('depth .').split()[0], '0', 'stack depth')
 
 
+@case('handoff', 'visionfive2', params=lambda m: (2, 4, 8))
+def test_visionfive2(t, gib):
+    """OpenSBI owns the low 2 MiB and starts a U74, never the S7."""
+    with t.boot(['-m', '%dG' % gib], reset=True) as c:
+        assert 'StarFive VisionFive 2 (4 x SiFive U74)' in c.text()
+        equal(cells(prop(c, '/chosen', 'boot-hartid')), [1], 'boot hart')
+        equal(cells(prop(c, '/cpus', 'timebase-frequency')), [4000000], 'timer')
+        for hart in range(1, 5):
+            cpu = '/cpus/cpu@%d' % hart
+            equal(cells(prop(c, cpu, 'reg')), [hart], cpu)
+            assert prop(c, cpu, 'riscv,isa').startswith(b'rv64imafdc')
+        equal(cells(prop(c, '/serial', 'reg-shift')), [2], 'UART spacing')
+        equal(cells(prop(c, '/serial', 'reg-io-width')), [4], 'UART width')
+        equal(cells(prop(c, '/serial', 'interrupts')), [32], 'UART IRQ')
+        size = (gib << 30) - 0x200000
+        equal(cells(prop(c, '/memory', 'reg')),
+              [0, 0x40200000, size >> 32, size & 0xffffffff], 'memory')
+        equal(cells(prop(c, '/pci', 'reg')), [9, 0x40000000, 0, 0x1000000],
+              'PCI configuration window')
+        equal(number(c, 'depth'), 0, 'stack depth')
+        if gib == 8:
+            start = len(c.log)
+            c.send('reset-all')
+            c.wait(re.compile(rb'(?s)OpenBIOS.*[\r\n]0 > $'), 60, start)
+        c.send('power-off')
+        equal(c.proc.wait(timeout=10), 0, 'shutdown')
+
+
+def visionfive2_dtb(t):
+    if not shutil.which('fdtput'):
+        raise Skip('fdtput is required to edit the board device tree')
+    dtb = t.path('boot.dtb')
+    qemu = t.machine.command(t.objdir)[0]
+    subprocess.run([qemu, '-M', 'visionfive2,dumpdtb=' + dtb,
+                    '-display', 'none'], check=True)
+    return dtb
+
+
+@case('boot-hart', 'visionfive2')
+def test_visionfive2_boot_hart(t):
+    """OpenSBI can pick a different U74 with one of the cores disabled."""
+    dtb = visionfive2_dtb(t)
+    subprocess.run(['fdtput', '-t', 'i', dtb, '/chosen',
+                    'starfive,boot-hart-id', '3'], check=True)
+    subprocess.run(['fdtput', '-t', 's', dtb, '/cpus/cpu@4',
+                    'status', 'disabled'], check=True)
+    with t.boot(['-dtb', dtb]) as c:
+        equal(cells(prop(c, '/chosen', 'boot-hartid')), [3], 'boot hart')
+        equal(cells(prop(c, '/cpus/cpu@3', 'mvendorid')), [0x489], 'vendor')
+        assert b'_zba' in prop(c, '/cpus/cpu@3', 'riscv,isa')
+        nodes = c.command('show-devs')
+        assert '/cpus/cpu@4' not in nodes and '/cpus/cpu@0' not in nodes
+
+
+@case('linux', 'visionfive2')
+def test_visionfive2_linux(t):
+    """Boot an EFI kernel from NVMe and mount a read-only USB root."""
+    kernel = os.getenv('VF2_KERNEL')
+    root = os.getenv('VF2_ROOTFS')
+    if not kernel or not root:
+        raise Skip('set VF2_KERNEL and VF2_ROOTFS for the Linux test')
+
+    # Use the same device tree as the board, with arguments for this root.
+    dtb = visionfive2_dtb(t)
+    subprocess.run(['fdtput', '-t', 's', dtb, '/chosen', 'bootargs',
+                    'console=ttyS0,115200 earlycon=sbi ro root=/dev/sda '
+                    'rootwait init=/bin/sh'], check=True)
+
+    # The default RISC-V boot path needs a VFAT long name.
+    esp = t.path('esp.img')
+    with open(esp, 'wb') as f:
+        f.write(image.fat16({'EFI/BOOT/TEMP.EFI': b''}, mib=48))
+    subprocess.run(['mcopy', '-i', esp, kernel, '::/EFI/BOOT/BOOTRISCV64.EFI'],
+                   check=True)
+    with open(esp, 'rb') as f:
+        args = t.disk('nvme', image.gpt([(image.ESP, f.read())]))
+    args += ['-dtb', dtb, '-device', 'qemu-xhci,id=x',
+             '-drive', 'if=none,id=u,format=raw,readonly=on,file=' + root,
+             '-device', 'usb-storage,bus=x.0,drive=u']
+    with t.boot(args, prompt=False) as c:
+        c.wait(re.compile(rb'Run /bin/sh as init process'), 120)
+        c.wait(re.compile(rb'# '), 15)
+        for line in ('EFI v2.10 by OpenBIOS', 'efivars: Registered',
+                     '4 CPUs', 'USB Mass Storage device detected',
+                     'VFS: Mounted root'):
+            assert line in c.text(), line
+        c.send('poweroff -f')
+        c.wait(re.compile(rb'Power down'), 15)
+        equal(c.proc.wait(timeout=10), 0, 'shutdown')
+
+
 # Nothing answers at these addresses
 NOTHING = {
     'amd64-pc': ('123456789000',),
     'arm-virt': ('60000000',),
     'arm64-virt': ('60000000', '123456789000'),
     'riscv64-virt': ('123456789000',),
+    'visionfive2': ('123456789000',),
     'ppc-mac99': ('70000000',), 'ppc-g3beige': ('70000000',),
     'ppc-40p': ('70000000',), 'ppc-g5': ('70000000',),
     'ppc64-g5': ('70000000', '123456789000'),
@@ -340,7 +432,20 @@ def test_disk(t, kind):
         c.command('dk close-dev')
 
 
-@case('usb-list', 'usb', params=lambda m: ('xhci', 'ehci', 'ohci', 'uhci'))
+def usb_controllers(machine):
+    # UHCI needs a PCI I/O window, even on a memory-mapped host.
+    return ('xhci', 'ohci') + (() if 'mmio-only' in machine.traits else ('uhci',))
+
+
+@case('pci-no-io', 'mmio-only')
+def test_pci_no_io(t):
+    """A card with a port BAR must not access an unmapped aperture."""
+    with t.boot(['-device', 'piix3-usb-uhci']) as c:
+        assert 'PCI: no room for BAR' in c.text(), c.text()
+        assert '8086:7020' in c.command('lspci')
+
+
+@case('usb-list', 'usb', params=lambda m: usb_controllers(m) + ('ehci',))
 def test_usb_list(t, kind):
     """All USB devices have a node, also without a driver, and lsusb lists
     them."""
@@ -380,7 +485,10 @@ def test_banner(t):
     """The banner tells the version, the date and how much memory there is."""
     with open(os.path.join(ROOT, 'VERSION')) as f:
         version = f.read().strip()
-    size = re.search(r'-m (\d+)', t.machine.args).group(1)
+    if t.machine.name == 'visionfive2':
+        size = 8192 - 2  # Default RAM minus the OpenSBI reservation
+    else:
+        size = re.search(r'-m (\d+)', t.machine.args).group(1)
     with t.boot() as c:
         out = c.command('banner')
         assert re.search(r'OpenBIOS v%s(?:-[0-9a-f]+)? '
@@ -496,7 +604,8 @@ def test_vpd(t):
 def test_lspci(t):
     """lspci lists the devices that have a node."""
     # Some machines have no cards
-    extra = ['-device', 'virtio-rng-pci'] if 'virt' in t.machine.name else []
+    empty = 'virt' in t.machine.name or t.machine.name == 'visionfive2'
+    extra = ['-device', 'virtio-rng-pci'] if empty else []
     with t.boot(extra) as c:
         out = c.command('lspci')
         lines = re.findall(r'(?m)^[0-9a-f]{2}:[0-9a-f]{2}\.[0-7] +'
@@ -1336,7 +1445,7 @@ def test_menu_pointer(t, kind):
         assert number(c, 'charges') > 0, 'the battery was not asked'
 
 
-@case('usb-keys', 'usb', params=lambda m: ('xhci', 'ohci', 'uhci'))
+@case('usb-keys', 'usb', params=usb_controllers)
 def test_usb_keys(t, kind):
     """What is typed on a USB keyboard arrives."""
     name = {'xhci': 'qemu-xhci', 'ohci': 'pci-ohci',
@@ -1438,7 +1547,7 @@ def held_keys(c, qmp, node):
     expect('no key at the end')
 
 
-@case('usb-held-keys', 'usb', params=lambda m: ('xhci', 'ohci', 'uhci'))
+@case('usb-held-keys', 'usb', params=usb_controllers)
 def test_usb_held_keys(t, kind):
     """What keys of a USB keyboard are held down."""
     name = {'xhci': 'qemu-xhci', 'ohci': 'pci-ohci',
@@ -3271,7 +3380,7 @@ def test_pci_binding(t):
     # A bridge with a card behind it, where the machine has a place for it
     extra = []
     if t.machine.name in ('x86-pc', 'amd64-pc', 'ppc-g3beige', 'arm64-virt',
-                          'riscv64-virt'):
+                          'riscv64-virt', 'visionfive2'):
         extra = ['-device', 'pci-bridge,id=br,chassis_nr=1',
                  '-device', 'virtio-rng-pci,bus=br,addr=3']
     errors = []

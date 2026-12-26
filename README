@@ -35,7 +35,9 @@ OpenBIOS build options
 
    make run        - run unix example.
 
-   
+   For StarFive VisionFive 2 builds and emulation, see
+   Documentation/README.visionfive2.
+
 How OpenBIOS works
 ------------------
 
