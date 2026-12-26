@@ -382,6 +382,7 @@ d# 64 constant /SYS-VALUE
 ;
 
 fload boot-platform.fs
+fload boot-tpm.fs
 
 \ ---------------------------------------------------------------------------
 \ Pages
@@ -392,6 +393,7 @@ fload boot-platform.fs
 2 constant PG-SYSTEM
 3 constant PG-LOG
 4 constant PG-PLATFORM
+5 constant PG-TPM
 
 0 value su-page
 
@@ -402,7 +404,7 @@ fload boot-platform.fs
 ;
 
 \ The pages that this machine has, in the order of the tabs
-5 buffer: su-tabs
+6 buffer: su-tabs
 0 value #tabs
 
 : add-tab ( page -- ) su-tabs #tabs + c! #tabs 1+ to #tabs ;
@@ -415,6 +417,7 @@ fload boot-platform.fs
   0 to #tabs
   PG-STARTUP add-tab PG-SECURITY add-tab
   platform-there? if PG-PLATFORM add-tab then
+  tpm-there? if PG-TPM add-tab then
   PG-SYSTEM add-tab
   log-there? if PG-LOG add-tab then
 ;
@@ -425,6 +428,7 @@ fload boot-platform.fs
     PG-SECURITY of " Security" exit endof
     PG-SYSTEM   of " System" exit endof
     PG-PLATFORM of " Platform" exit endof
+    PG-TPM      of " TPM" exit endof
   endcase
   " Log"
 ;
@@ -435,6 +439,7 @@ fload boot-platform.fs
     PG-SECURITY of #security exit endof
     PG-SYSTEM   of #system exit endof
     PG-PLATFORM of #platform exit endof
+    PG-TPM      of #tpm exit endof
   endcase
   0
 ;
@@ -445,6 +450,7 @@ fload boot-platform.fs
     PG-SECURITY of security-row exit endof
     PG-SYSTEM   of system-row exit endof
     PG-PLATFORM of platform-row exit endof
+    PG-TPM      of tpm-row exit endof
   endcase
   drop
 ;
@@ -454,6 +460,7 @@ fload boot-platform.fs
     PG-STARTUP  of startup-help exit endof
     PG-SECURITY of security-help exit endof
     PG-PLATFORM of platform-help exit endof
+    PG-TPM      of tpm-help exit endof
   endcase
   drop 0 0
 ;
@@ -464,6 +471,7 @@ fload boot-platform.fs
     PG-STARTUP  of startup-change exit endof
     PG-SECURITY of security-change exit endof
     PG-PLATFORM of platform-change exit endof
+    PG-TPM      of tpm-change exit endof
   endcase
   drop
 ;
@@ -483,9 +491,11 @@ false value su-asking?                 \ is a password being entered?
 0 value pn-rows                        \ visible ones
 
 : TAB-SZ ( -- n ) d# 80 px ;
-: TAB-STEP ( -- n ) d# 112 px ;
+: TAB-STEP ( -- n ) d# 112 px screen-width #tabs 1 max / min ;
 \ Rows that nobody has to hit with a finger can be closer together
-: ROW-GAP ( -- n ) su-page PG-SYSTEM = if d# 10 else d# 18 then px ;
+: ROW-GAP ( -- n )
+  su-page PG-SYSTEM = su-page PG-TPM = or if d# 10 else d# 18 then px
+;
 : ROW-H ( -- n ) ui-fh ROW-GAP + ;
 : tab-x ( page -- x )
   page-tab TAB-STEP * screen-width #tabs TAB-STEP * - 2/ +
@@ -496,8 +506,10 @@ false value su-asking?                 \ is a password being entered?
 : log-fw ( -- n ) con-width-xt execute ;
 : log-fh ( -- n ) con-height-xt execute ;
 
-\ The options of coreboot have longer explanations
-: HELP-LINES ( -- n ) su-page PG-PLATFORM = if 3 else 1 then ;
+\ The options of coreboot have longer explanations, and digests are long
+: HELP-LINES ( -- n )
+  su-page PG-PLATFORM = su-page PG-TPM = or if 3 else 1 then
+;
 
 : su-layout ( -- )
   ui-max-scale ui-set-scale
@@ -850,6 +862,7 @@ false value su-asking?                 \ is a password being entered?
 
 \ Headings cannot be chosen
 : head-row? ( row -- flag )
+  su-page PG-TPM = over 0 #tpm 1- between and if tpm-head? exit then
   su-page PG-PLATFORM = over 0 #pf 1- between and if
     pf-kind ROW-HEAD =
   else
@@ -867,6 +880,7 @@ false value su-asking?                 \ is a password being entered?
   su-page PG-PLATFORM = if
     pf-look 0 begin dup head-row? while 1+ repeat to su-sel
   then
+  su-page PG-TPM = if false to tp-cleared? 0 to tp-error tpm-look then
   su-layout
   su-page PG-LOG = if log-load else log-free then
   draw-tab su-page draw-tab
@@ -1087,7 +1101,7 @@ h# 10d constant KEY-TAB                \ click on a tab
   true to su-asking? su-draw false to su-asking?
   su-allowed? if su-page-draw su-loop then
   0 to scroll-h
-  leave-page pf-free log-free
+  leave-page pf-free tpm-free log-free
   COL-LOCK-BG to pill-canvas
   ['] ptr-click to ptr-click-xt
 ;
@@ -1140,7 +1154,7 @@ h# 10d constant KEY-TAB                \ click on a tab
     pf-store
     pf-failed? if ." The options could not be written to the flash." cr then
   then
-  pf-free
+  pf-free tpm-free
 ;
 
 : (text-setup) ( -- )
@@ -1148,6 +1162,7 @@ h# 10d constant KEY-TAB                \ click on a tab
   false to su-confirm?
   sec-mode if true ask-password-xt execute 0= if exit then then
   remember-command look-at-system find-tabs
+  tpm-there? if tpm-look then
   cf-root if pf-look then
   begin
     0 text-rows                        ( count )

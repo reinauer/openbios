@@ -33,7 +33,7 @@ $(foreach m,$(pkg-fcode-y),$(eval $(call add-fcode,packages/$(m).fs,fcode/$(m).f
 
 $(filter $(ODIR)/fcode/fat-file-system.fc,$(FCODE_FILES)): $(SRCDIR)/packages/fat-write.fs
 $(filter $(ODIR)/fcode/boot-menu.fc,$(FCODE_FILES)): $(SRCDIR)/packages/boot-setup.fs \
-	$(SRCDIR)/packages/boot-platform.fs
+	$(SRCDIR)/packages/boot-platform.fs $(SRCDIR)/packages/boot-tpm.fs
 
 ifeq ($(CONFIG_BOOT_MENU),y)
 $(eval $(call add-romasset,packages/boot-icons.bin,boot-icons))

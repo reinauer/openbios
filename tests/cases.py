@@ -1859,6 +1859,145 @@ def test_platform_options(t, kind):
         equal(values(setup(c, []))[:2], [threads, power], 'after a restart')
 
 
+def tpm_answer(body, tag=0x8001):
+    return struct.pack('>HII', tag, 10 + len(body), 0) + body
+
+
+@case('tpm-page', 'sound', params=lambda m: ('open', 'locked'))
+def test_tpm_page(t, kind):
+    """The setup screen shows a TPM on an I2C bus with its measurements and
+    their log, and clears it. The chip is not real. Firmware before us may
+    have given up its rights, then the ones of the OS are used."""
+    if t.machine.target not in ('amd64', 'x86'):
+        raise Skip('no driver')
+
+    def properties(*pairs):
+        return tpm_answer(b'\0' + struct.pack('>II', 6, len(pairs)) + b''.join(
+            struct.pack('>II', *p) for p in pairs))
+    pcrs = [bytes(32)] * 16
+    pcrs[2], pcrs[10] = bytes(range(32)), bytes(range(100, 132))
+
+    def registers(select, first):
+        return tpm_answer(
+            struct.pack('>IIHB', 1, 1, 11, 3) + bytes(select) +
+            struct.pack('>I', 8) +
+            b''.join(b'\0\x20' + p for p in pcrs[first:first + 8]))
+
+    def record(pcr, event, digests, data):
+        return (struct.pack('<III', pcr, event, len(digests)) +
+                b''.join(struct.pack('<H', a) + d for a, d in digests) +
+                struct.pack('<I', len(data)) + data)
+    spec = b'Spec ID Event03\0' + struct.pack('<IBBBBIHHB', 0, 0, 2, 0, 2, 1,
+                                              11, 32, 0)
+    log = (struct.pack('<II20xI', 0, 3, len(spec)) + spec +
+           record(2, 13, [(11, bytes(32))], b'CBFS: test'.ljust(50, b'\0')) +
+           record(10, 4, [(4, bytes(20)), (11, bytes(32))], bytes(4)) +
+           record(1, 13, [(11, bytes(32))], b'cut off')[:-3]).ljust(500, b'\0')
+    data = {
+        'fixed': properties((0x100, 0x322e3000), (0x102, 138),
+                            (0x105, 0x474f4f47), (0x106, 0x78434720),
+                            (0x107, 0x6654504d), (0x10b, 0x00010002),
+                            (0x10c, 0x00030004)),
+        'owned': properties((0x200, 1), (0x201, 0xf)),
+        'free': properties((0x200, 0), (0x201, 0xf)),
+        'banks': tpm_answer(b'\0' + struct.pack('>II', 5, 2) +
+                            b'\0\x04\3\0\0\0' + b'\0\x0b\3\xff\xff\xff'),
+        'low': registers((0xff, 0, 0), 0),
+        'high': registers((0, 0xff, 0), 8),
+        'done': tpm_answer(b'\0\0\0\0' + b'\0\0\1\0\0', 0x8002),
+        'refused': struct.pack('>HII', 0x8001, 10, 0x9a2),
+        'log': log,
+    }
+    lines = ['hex']
+    for name, value in data.items():
+        lines.append('create %s-data' % name)
+        lines += [' '.join('%x c,' % b for b in value[i:i + 16])
+                  for i in range(0, len(value), 16)]
+        lines.append(': %s %s-data %x ;' % (name, name, len(value)))
+    lines += [
+        '0 value reg 81 value acc 0 value in-n 0 value out 0 value left',
+        '0 value faults 0 value cleared create cmd 80 allot create st 4 allot',
+        ': fault 1 faults + to faults ;',
+        # Which authority clears it?
+        ': clear cmd d + c@ %s = if 1 to cleared done else refused then ;' %
+        ('c' if kind == 'open' else 'a'),
+        ': ask cmd d + c@ 5 = if banks exit then '
+        'cmd 10 + c@ 1 = if fixed exit then cleared if free else owned then ;',
+        ': run cmd 5 + c@ in-n <> if fault then cmd 9 + c@ case '
+        '7a of ask endof 7e of cmd 11 + c@ if low else high then endof '
+        '26 of clear endof >r fault refused r> endcase to left to out ;',
+        ': locality! ( addr n -- ) drop c@ 2 = if a1 else 81 then to acc ;',
+        ': control! ( addr n -- ) 4 <> if fault then c@ '
+        'dup 40 = if 0 to in-n 0 to left then 20 = if run then ;',
+        ': data! ( addr n -- ) dup 3e > acc a1 <> or if fault then '
+        'tuck cmd in-n + swap move in-n + to in-n ;',
+        ': chip! ( addr n -- ) reg case 0 of locality! endof '
+        '1 of control! endof 5 of data! endof '
+        '>r 2drop fault r> endcase ;',
+        ': phase ( -- n ) left if 90 exit then in-n 0= if 40 exit then '
+        'in-n 6 < if 88 exit then in-n cmd 5 + c@ < if 88 else 80 then ;',
+        ': status ( -- addr ) st 4 0 fill phase st c! '
+        'left if left 3f min else 3f then st 1+ c! st ;',
+        'create id e0 c, 1a c, 28 c, 0 c,',
+        # All that is offered has to be taken, or the rest is lost
+        ': data@ ( addr n -- ) dup left 3f min <> if fault then dup >r '
+        'out -rot move out r@ + to out left r> - to left ;',
+        ': chip@ ( addr n -- ) reg case 0 of drop acc swap c! endof '
+        '1 of status -rot move endof 5 of data@ endof '
+        '6 of id -rot move endof >r 2drop fault r> endcase ;',
+        ': send ( addr n -- ) dup 0= if 2drop exit then over c@ to reg '
+        '1- swap 1+ swap dup if chip! else 2drop then ;',
+        '" /" find-device new-device " bus" device-name',
+        '1 encode-int " #address-cells" property',
+        '0 encode-int " #size-cells" property',
+        ': open true ; : close ;',
+        ': i2c-transfer ( waddr wlen raddr rlen target -- ok? ) '
+        '50 <> if fault then 2swap send '
+        'dup if chip@ else 2drop then true ;',
+        'new-device 50 encode-int " reg" property',
+        '" tpm-gsc" eval-fcode-module finish-device finish-device device-end',
+        ': (tpm-log) log ;', 'decimal']
+
+    with t.boot() as c:
+        for line in lines:
+            out = c.command(line)
+            assert not BAD.search(out), out
+
+        def press(key):
+            begin = len(c.log)
+            c.proc.stdin.write(key)
+            c.wait(re.compile(rb'Quit: $'), 40, begin)
+            return c.text(begin)
+
+        def value(out, name):
+            return re.search(r'%s +(.*?) *\r?\n' % name, out).group(1)
+        out = press(b'setup\r')
+        equal(value(out, 'Maker'), 'Google xCG fTPM', 'maker')
+        equal(value(out, 'Version'), '2.0, revision 1.38', 'version')
+        equal(value(out, 'TPM\r?\n(?:.*\r?\n){2} +Firmware'), '1.2.3.4',
+              'firmware')
+        equal(value(out, 'Measured with'), 'SHA-256', 'algorithm')
+        equal(re.findall(r'PCR (\d+) +([0-9a-f]{64})', out),
+              [('2', pcrs[2].hex()), ('10', pcrs[10].hex())], 'registers')
+        equal(value(out, 'CBFS: test'), 'PCR 2', 'first event')
+        equal(value(out, 'End of the firmware'), 'PCR 10', 'second event')
+        assert 'cut off' not in out, out
+        equal(value(out, 'Owner password'), 'Set', 'before')
+        row = re.search(r'(\d)\. Clear the TPM', out).group(1).encode()
+        out = press(row)
+        equal(value(out, 'Clear the TPM'), 'Press again to erase its keys',
+              'question')
+        equal(value(out, 'Owner password'), 'Set', 'only asked')
+        out = press(row)
+        equal(value(out, 'Clear the TPM'), 'Done', 'result')
+        equal(value(out, 'Owner password'), 'Not set', 'after')
+        begin = len(c.log)
+        c.proc.stdin.write(b'q')
+        c.wait(PROMPT, 30, begin)
+        equal(number(c, 'faults'), 0, 'faults of the driver')
+        equal(number(c, 'depth'), 0, 'depth')
+
+
 @case('varlog', 'flash', 'efi')
 def test_varlog(t):
     """UEFI variables survive a loss of power at any time."""
