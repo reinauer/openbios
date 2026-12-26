@@ -359,7 +359,7 @@ defer fb-emit ( x -- )
   postpone literal
   ['] (fb8-color!) compile,
   is-func-end
-  s" : write dup >r bounds do i c@ fb-emit loop r> ; " evaluate
+  s" : write dup >r bounds ?do i c@ fb-emit loop r> ; " evaluate
   s" : draw-logo draw-logo ; " evaluate
   s" : restore reset-screen ; " evaluate
   s" : color@ fb8-color@ ; " evaluate

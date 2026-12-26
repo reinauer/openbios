@@ -261,6 +261,26 @@ def test_fcode(t):
             equal(got and cells(got), [want], name)
 
 
+@case('loops')
+def test_loops(t):
+    """A loop goes up to a limit below its start, and nothing is done for a
+    length of zero."""
+    with t.boot() as c:
+        loop = '-1 1 do i . i 5 >= if leave then loop'
+        c.command(': loop-test %s ;' % loop)
+        for text in loop, 'loop-test':
+            equal(c.command(text).split()[:-1], list('12345'), text)
+        for name in 'wbflips', 'lwflips', 'lbflips':
+            assert not BAD.search(c.command('here 0 ' + name)), name
+        c.command('0 value ih  " screen" open-dev to ih')
+        if number(c, 'ih'):
+            for size in 1, 0:
+                equal(number(c, '" x" drop %d " write" ih $call-method' %
+                             size), size, 'write')
+            c.command('ih close-dev')
+        equal(number(c, 'depth'), 0, 'depth')
+
+
 @case('tree')
 def test_tree(t):
     """Every node can be selected and its properties shown."""
