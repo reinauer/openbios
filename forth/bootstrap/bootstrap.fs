@@ -34,6 +34,14 @@ hex
 : here! ( addr -- ) dp ! ;
 
 0 value my-self
+
+\ An error can come from a method of another instance. That is not the current
+\ one any more afterwards, and may even be closed.
+: catch ( ... xt -- ... error )
+  my-self >r
+  catch
+  dup if r@ to my-self then
+  r> drop ;
 0 value active-package
 true value vocabularies?
 

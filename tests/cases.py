@@ -2083,6 +2083,18 @@ def test_map_in(t):
         assert checked, addrs
 
 
+@case('catch-instance')
+def test_catch_instance(t):
+    """After an error in a method, the current instance is the one of the
+    caller again."""
+    with t.boot() as c:
+        c.command('dev /packages/elf-loader : fails -1 throw ; device-end')
+        c.command('0 value ih " /packages/elf-loader" open-dev to ih')
+        c.command(': try my-self " fails" ih [\'] $call-method catch '
+                  '-1 = >r 3drop my-self = r> and ;')
+        equal(number(c, 'try 1 and'), 1, 'instance')
+
+
 @case('nvram-reset', 'newworld')
 def test_nvram_reset(t):
     """Settings are kept when the machine is reset."""
