@@ -64,6 +64,19 @@ variable QUIESCE-list
   DIAG-list begin list-get while @ execute repeat
 ;
 
+\ The empty screen gets the messages that are there after a start
+: (greeting) ( -- )
+  0 to line# 0 to column#
+  banner
+  (run-diag)
+;
+
+\ The boot menu and the password screen have cleared the screen. If they were
+\ the first thing to be seen, (show-prompt) does the rest.
+: (after-gui) ( -- )
+  boot-colors? 0= if (greeting) then
+;
+
 \ The prompt has its own color, and the messages that were left out before
 : (show-prompt) ( -- )
   false to unattended?
@@ -73,10 +86,8 @@ variable QUIESCE-list
   prompt-bg-color to default-bg-color
   default-bg-color to background-color
   default-fg-color to foreground-color
-  0 to line# 0 to column#
   fb8-erase-screen
-  banner
-  (run-diag)
+  (greeting)
 ;
 
 \ boot-command, unless a key is pressed. The words for a quiet start look at

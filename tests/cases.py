@@ -1672,6 +1672,30 @@ def test_two_consoles(t):
         equal(c.command('depth .').split()[0], '0', 'stack depth')
 
 
+@case('menu-leave', params=lambda m: ('boot-menu', 'password-screen'))
+def test_menu_leave(t, word):
+    """The menu and the password screen leave the banner and the text about
+    the help on the screen, and nothing on the stack."""
+    with t.boot() as c:
+        if 'yes' not in c.command('" screen" find-dev '
+                                  '[if] drop ." y" ." es" [then]'):
+            raise Skip('no display')
+        c.command('0 value lines 0 value helps '
+                  ':noname helps 1+ to helps ; DIAG-initializer')
+        # Not every machine has its serial console at ttya
+        serial = c.command('output-device type')
+        serial = re.search(r'(/\S+?|ttya) +ok', serial).group(1)
+        start = len(c.log)
+        c.send('" screen" output %s line# to lines " %s" output' %
+               (word, serial))
+        time.sleep(3)
+        c.proc.stdin.write(b'\x1b' if word == 'boot-menu' else b'\r')
+        c.wait(PROMPT, 20, start)
+        assert number(c, 'lines') > 3, 'no banner'
+        equal(number(c, 'helps'), 1, 'texts about the help')
+        equal(number(c, 'depth'), 0, 'depth')
+
+
 @case('display', params=lambda m: ('normal', '1280x1024', '1600x1200',
                                    '1800x1200', '1920x1080'))
 def test_display(t, size):
