@@ -529,9 +529,9 @@ create slots max-slots 1+ cells allot
 : q>event  ( q -- addr )  6 cells + ;  \ ... and the next one for an event
 : q>copy   ( q -- addr )  7 cells + ;
 : q>blks   ( q -- addr )  8 cells + ;  \ pages with the buffers
-: q>lens   ( q -- addr )  d# 24 cells + ;  \ how much is in the buffers
-d# 16 constant max-buffers
-d# 40 cells constant /queue
+d# 32 constant max-buffers             \ keyboards and mice ask for 20
+: q>lens   ( q -- addr )  8 max-buffers + cells + ;  \ how much is in the buffers
+8 max-buffers 2* + cells constant /queue
 
 \ An event has the number of bytes that are missing in the buffer
 : queue-event ( q -- )

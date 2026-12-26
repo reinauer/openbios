@@ -877,6 +877,30 @@ def test_menu_pointer(t, kind):
         assert number(c, 'charges') > 0, 'the battery was not asked'
 
 
+@case('usb-keys', 'usb', params=lambda m: ('xhci', 'ohci', 'uhci'))
+def test_usb_keys(t, kind):
+    """What is typed on a USB keyboard arrives."""
+    name = {'xhci': 'qemu-xhci', 'ohci': 'pci-ohci',
+            'uhci': 'piix3-usb-uhci'}[kind]
+    path = os.path.join(t.dir, 'mon')
+    with t.boot(['-device', name + ',id=x', '-device', 'usb-kbd,bus=x.0',
+                 '-monitor', 'unix:%s,server=on,wait=off' % path]) as c, \
+            socket.socket(socket.AF_UNIX) as monitor:
+        monitor.connect(path)
+        nodes = re.findall(r'(/\S*usb\S*/keyboard\S*)',
+                           c.command('show-devs', 60))
+        assert nodes, 'no keyboard'
+        c.command('" %s" open-dev value kb' % nodes[0])
+        assert number(c, 'kb'), 'the keyboard does not open'
+        c.command('create k 0 c,')
+        c.command(': typed ( ms -- char ) get-msecs + begin '
+                  'k 1 " read" kb $call-method 1 = if drop k c@ exit then '
+                  'dup get-msecs - 0< until drop 0 ;')
+        for key in 'ab':
+            monitor.sendall(b'sendkey %s\n' % key.encode())
+            equal(number(c, 'd# 2000 typed'), ord(key), 'key')
+
+
 @case('menu-turned', 'sound', params=lambda m: ('small', 'large'))
 def test_menu_turned(t, size):
     """The boot menu follows a laptop that is held like a sheet of paper, and
