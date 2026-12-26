@@ -13,9 +13,11 @@ import shutil
 import socket
 import struct
 import subprocess
+import uuid
 import time
 
 import image
+import signing
 import machines
 import wifiap
 from console import ConsoleError, PROMPT
@@ -778,6 +780,133 @@ def test_boot_entries(t, kind):
                   [] if wanted is None else [names[wanted]], command)
 
 
+@case('secure-boot', 'efi', params=first_disk)
+def test_secure_boot(t, kind):
+    """With Secure Boot, only signed programs start, and only the owners of
+    the keys can change the lists."""
+    if t.machine.target != 'amd64':
+        raise Skip('the test programs are for x86_64')
+    if not shutil.which('openssl'):
+        raise Skip('no OpenSSL')
+    s = signing.Signing(shutil.which('openssl'), t.dir)
+    pk, kek = s.certificate('pk'), s.certificate('kek')
+    vendor, other = s.certificate('vendor'), s.certificate('other')
+    s.certificate('build', 'vendor', ca=False)
+    s.certificate('bad', 'vendor', ca=False)
+    bad = s.run('x509', '-in', 'bad.pem', '-outform', 'DER')
+
+    apps = {}
+
+    def app(text):
+        return image.efi_app('x86_64', text + '\r\n')
+
+    def program(name, data):
+        apps[name.upper() + '.EFI'] = data
+    program('plain', app('It runs'))
+    program('good', s.program(app('It runs'), 'build'))
+    program('strange', s.program(app('It runs'), 'other'))
+    program('two', s.program(app('It runs'), 'other', 'build'))
+    program('hash', app('It runs as well'))
+    program('revoked', s.program(app('It runs too'), 'build'))
+    program('badkey', s.program(app('It runs'), 'bad'))
+    # Changed after it was signed: the text, and where a section is
+    good = apps['GOOD.EFI']
+    at = good.index('It'.encode('utf-16le'))
+    program('text', good[:at] + b'X' + good[at + 1:])
+    at = good.index(struct.pack('<II', 512, 512), 328)
+    program('section', good[:at] + struct.pack('<II', 512, 1024) +
+            good[at + 8:])
+    # Signatures that are not all there
+    program('cut', signing.set_table(good, *struct.unpack_from(
+        '<II', good, 232))[:-64])
+    # The table is part of the file, and the unsigned program follows
+    program('swap', apps['PLAIN.EFI'] + good[1536:])
+
+    def x509(cert):
+        return signing.sig_list(signing.X509, cert)
+
+    def change(file, name, lists, time, signer=None, append=False,
+               by='build'):
+        group = image.GLOBAL if name in ('PK', 'KEK') else image.SECURITY
+        attributes = 0x27 | (0x40 if append else 0)
+        setter = image.efi_variables_app(
+            [(name, s.variable(name, lists, time, signer, group, append))],
+            group, attributes, status=True)
+        program(file, s.program(setter, by))
+    digests = signing.sig_list(
+        signing.SHA256, signing.program_digest(apps['HASH.EFI']))
+    revoked = signing.sig_list(
+        signing.SHA256, bytes(32), signing.program_digest(app('It runs too')))
+    change('db0', 'db', x509(vendor), 1)
+    change('dbx0', 'dbx', revoked, 1)
+    change('kek0', 'KEK', x509(kek), 1)
+    change('pkbad', 'PK', x509(pk), 1, 'other')
+    change('pk0', 'PK', x509(pk), 1, 'pk')
+    change('dbno', 'db', x509(other), 2)
+    change('dbbad', 'db', x509(other), 2, 'other')
+    change('dbold', 'db', x509(other), 1, 'kek')
+    change('dbadd', 'db', digests, 2, 'kek', append=True)
+    change('dbxadd', 'dbx', x509(bad), 2, 'kek', append=True)
+    change('kekbad', 'KEK', x509(other), 2, 'kek')
+    change('kekend', 'KEK', b'', 2, 'pk')
+    change('pkend', 'PK', b'', 2, 'pk')
+    for file, name in ('state', 'SecureBoot'), ('setup', 'SetupMode'):
+        program(file, s.program(image.efi_variables_app(
+            [(name, b'\0')], status=True), 'build'))
+    apps['PLAIN.FTH'] = b'\\ tag: test\n.( It runs) cr\n'
+    disk = image.gpt([(image.ESP, image.fat16(apps))])
+
+    OK, REFUSED, PROTECTED = 0, 26, 8
+    with t.boot(t.disk(kind, disk)) as c:
+        def start(name):
+            return c.command('boot disk:1,\\%s.EFI' % name.upper())
+
+        def runs(name, wanted, why):
+            out = start(name)
+            equal('It runs' in out, wanted, '%s, %s: %s' % (name, why, out))
+            if not wanted:
+                assert 'Secure Boot' in out, out
+
+        def sets(name, wanted):
+            found = re.search(r'returned status (\w+)', start(name))
+            equal(int(found.group(1), 16) & 0xffff if found else 0, wanted,
+                  name)
+        # Without a key, everything is allowed
+        c.command('setenv secure-boot? true')
+        runs('plain', True, 'setup mode')
+        script = 'boot disk:1,\\PLAIN.FTH'
+        assert 'It runs' in c.command(script), 'script in setup mode'
+        for name in 'db0', 'dbx0', 'kek0':
+            sets(name, OK)
+        sets('pkbad', REFUSED)
+        runs('plain', True, 'still setup mode')
+        sets('pk0', OK)
+
+        for name in 'good', 'two':
+            runs(name, True, 'signed')
+        for name in ('plain', 'strange', 'hash', 'revoked', 'text', 'section',
+                     'cut', 'swap'):
+            runs(name, False, 'not signed')
+        out = c.command(script)
+        assert 'It runs' not in out and 'Secure Boot' in out, out
+        for name in 'dbno', 'dbbad', 'dbold', 'kekbad':
+            sets(name, REFUSED)
+        for name in 'state', 'setup':
+            sets(name, PROTECTED)
+        runs('strange', False, 'no change')
+        sets('dbadd', OK)
+        runs('hash', True, 'its digest is known now')
+        runs('good', True, 'the key is still there')
+        runs('badkey', True, 'signed')
+        sets('dbxadd', OK)
+        runs('badkey', False, 'the key is revoked')
+        runs('revoked', False, 'still revoked')
+        runs('good', True, 'the other key is not')
+        sets('kekend', OK)
+        sets('pkend', OK)
+        runs('plain', False, 'until the next reset')
+
+
 @case('uefi-tpm', 'efi', params=first_disk)
 def test_uefi_tpm(t, kind):
     """What is started is measured into a TPM, after the firmware has given
@@ -823,7 +952,16 @@ def test_uefi_tpm(t, kind):
     def extended(pcr, what):
         return (pcr, hashlib.sha256(what).hexdigest(),
                 hashlib.sha384(what).hexdigest())
-    wanted = ([extended(4, b'Calling EFI Application from Boot Option')] +
+
+    def variable(name, data, group=image.GLOBAL):
+        return extended(7, uuid.UUID(group).bytes_le +
+                        struct.pack('<QQ', len(name), len(data)) +
+                        name.encode('utf-16le') + data)
+    wanted = ([variable('SecureBoot', b'\0'), variable('PK', b''),
+               variable('KEK', b''),
+               variable('db', b'', image.SECURITY),
+               variable('dbx', b'', image.SECURITY),
+               extended(4, b'Calling EFI Application from Boot Option')] +
               [extended(i, bytes(4)) for i in range(8)] +
               [extended(4, signed)])
 

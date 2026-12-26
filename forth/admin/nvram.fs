@@ -601,6 +601,10 @@ s" 0"        s" security-#badlogins"   int-config     \ 7.4.6
 s" security-mode"       no-reset-config
 s" security-password"   no-reset-config
 s" security-#badlogins" no-reset-config
+[IFDEF] CONFIG_EFI
+s" false"    s" secure-boot?"         bool-config    \ for UEFI programs
+s" secure-boot?"        no-reset-config
+[THEN]
 
 \ --- devices ---
 s" -1"       s" pci-probe-mask"       hex-config

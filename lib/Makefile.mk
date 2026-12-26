@@ -23,7 +23,7 @@ endif
 ifeq ($(CONFIG_HOST_UNIX),)
 lib-y                       += elf_info.o heap.o memmap.o runtime.o
 lib-$(CONFIG_COREBOOT)      += coreboot_info.o
-lib-$(CONFIG_EFI)           += $(addprefix efi/,bootmgr.o boottime.o bridge.o console.o disk.o file.o graphics.o image.o memory.o runtime_load.o)
+lib-$(CONFIG_EFI)           += $(addprefix efi/,bootmgr.o boottime.o bridge.o console.o disk.o file.o graphics.o image.o memory.o runtime_load.o secureboot.o)
 lib-$(CONFIG_EFI)           += pkcs7.o rsa.o sha512.o
 lib-$(if $(CONFIG_DRIVER_TPM),$(CONFIG_EFI)) += efi/tcg2.o
 lib-$(if $(CONFIG_ARM64)$(CONFIG_RISCV64),$(CONFIG_EFI)) += efi/qemu_acpi.o

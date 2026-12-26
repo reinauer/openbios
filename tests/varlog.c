@@ -147,11 +147,18 @@ static void set(int i, uint8_t value, uint32_t size)
 {
 	efi_char16_t name[2] = { 'a' + i, 0 };
 	static uint8_t buf[4096];
+	efi_status_t status;
 
-	memset(buf, value, size);
+	memset(buf, value, sizeof(buf));
 	next[i] = value;
 	next_size[i] = size;
-	if (set_variable(name, &guid, VAR_NV | VAR_BOOT, size, buf) != EFI_SUCCESS)
+	/* The last one has a time before its data, that nobody gets to see */
+	if (i == 3)
+		status = store_variable(name, &guid, VAR_NV | VAR_BOOT | VAR_AUTH,
+					size ? size + sizeof(efi_time_t) : 0, buf);
+	else
+		status = set_variable(name, &guid, VAR_NV | VAR_BOOT, size, buf);
+	if (status != EFI_SUCCESS)
 		fail("set_variable", done);
 	now[i] = value;
 	now_size[i] = size;

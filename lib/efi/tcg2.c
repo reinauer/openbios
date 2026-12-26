@@ -33,14 +33,17 @@
 
 #define MAX_COMMAND	4096
 #define MAX_PCR		23
+#define PCR_SECURE_BOOT	7
 
 /* Events */
 #define EV_NO_ACTION		3
 #define EV_SEPARATOR		4
+#define EV_EFI_VARIABLE_DRIVER_CONFIG	0x80000001
 #define EV_EFI_BOOT_APPLICATION	0x80000003
 #define EV_EFI_BOOT_DRIVER	0x80000004
 #define EV_EFI_RUNTIME_DRIVER	0x80000005
 #define EV_EFI_ACTION		0x80000007
+#define EV_EFI_VARIABLE_AUTHORITY	0x800000e0
 
 #define LOG_FORMAT_TCG2		2
 #define LOG_SIZE		0x10000
@@ -371,6 +374,33 @@ static void measure_action(uint32_t pcr, const char *text)
 	measure(pcr, EV_EFI_ACTION, text, strlen(text));
 }
 
+static void measure_variable(uint32_t type, const efi_guid_t *vendor,
+			     const efi_char16_t *name, const void *data,
+			     uint32_t len)
+{
+	uint64_t chars = 0, size = len;
+	uint8_t *event, *p;
+
+	while (name[chars])
+		chars++;
+	event = p = efi_alloc(sizeof(*vendor) + 16 + 2 * chars + len);
+	if (!event)
+		return;
+	p = add(p, vendor, sizeof(*vendor));
+	p = add(p, &chars, 8);
+	p = add(p, &size, 8);
+	p = add(p, name, 2 * chars);
+	p = add(p, data, len);
+	measure(PCR_SECURE_BOOT, type, event, p - event);
+	efi_free(event);
+}
+
+static void measure_config(const efi_guid_t *vendor, const efi_char16_t *name,
+			   const void *data, uint32_t len)
+{
+	measure_variable(EV_EFI_VARIABLE_DRIVER_CONFIG, vendor, name, data, len);
+}
+
 /* After this, the registers belong to what is started */
 static void end_firmware(void)
 {
@@ -380,9 +410,34 @@ static void end_firmware(void)
 	if (separated)
 		return;
 	separated = 1;
+	efi_secure_state(measure_config);
 	measure_action(4, "Calling EFI Application from Boot Option");
 	for (pcr = 0; pcr < 8; pcr++)
 		measure(pcr, EV_SEPARATOR, zero, sizeof(zero));
+}
+
+/* Each one counts only once */
+void efi_measure_authority(const efi_guid_t *vendor, const efi_char16_t *name,
+			   const void *data, uint32_t len)
+{
+	static uint8_t seen[16][SHA256_SIZE];
+	static unsigned int n_seen;
+	uint8_t digest[SHA256_SIZE];
+	struct hash h;
+	unsigned int i;
+
+	if (!present)
+		return;
+	end_firmware();
+	hash_init(&h, &hash_sha256);
+	hash_update(&h, data, len);
+	hash_final(&h, digest);
+	for (i = 0; i < n_seen; i++)
+		if (!memcmp(seen[i], digest, sizeof(digest)))
+			return;
+	if (n_seen < sizeof(seen) / sizeof(seen[0]))
+		memcpy(seen[n_seen++], digest, sizeof(digest));
+	measure_variable(EV_EFI_VARIABLE_AUTHORITY, vendor, name, data, len);
 }
 
 void efi_measure_image(const void *file, efi_uintn_t size,

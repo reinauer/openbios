@@ -15,6 +15,7 @@
 #define VAR_NV		0x01
 #define VAR_BOOT	0x02
 #define VAR_RUNTIME	0x04
+#define VAR_AUTH	0x20		/* the data starts with a time */
 #define VAR_APPEND	0x40
 #define VAR_KNOWN	(VAR_NV | VAR_BOOT | VAR_RUNTIME | VAR_APPEND)
 

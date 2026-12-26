@@ -40,6 +40,11 @@ uint64_t efi_msecs(void)
 	return POP();
 }
 
+int efi_secure_wanted(void)
+{
+	return !eword("secure-boot?", 0) && POP();
+}
+
 #ifdef CONFIG_DRIVER_TPM
 int efi_tpm_there(void)
 {
@@ -416,6 +421,7 @@ static int init_once(void)
 	}
 	done = 1;
 	efi_boottime_init();
+	efi_secure_init();
 #ifdef __riscv
 	efi_riscv_init();
 #endif
@@ -424,6 +430,12 @@ static int init_once(void)
 	efi_disk_init();
 	efi_tcg2_init();
 	return 1;
+}
+
+/* ( -- flag ) Do programs need a signature? */
+static void secure(void)
+{
+	PUSH(efi_secure_wanted() && init_once() && efi_secure_enforced() ? -1 : 0);
 }
 
 /* ( -- ) Called by the pe-loader package */
@@ -515,4 +527,5 @@ void efi_bind_forth(void)
 	PUSH_xt(bind_noname_func(boot_device));
 	feval("to (efi-boot)");
 	bind_func("(efi-init-program)", init_program);
+	bind_func("(efi-secure?)", secure);
 }

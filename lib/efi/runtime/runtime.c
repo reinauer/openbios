@@ -298,7 +298,7 @@ static efi_status_t EFIAPI get_variable(const efi_char16_t *name,
 					void *buf)
 {
 	struct variable *v;
-	efi_uintn_t have;
+	efi_uintn_t have, skip;
 
 	if (!name || !vendor || !size)
 		return EFI_INVALID_PARAMETER;
@@ -308,12 +308,13 @@ static efi_status_t EFIAPI get_variable(const efi_char16_t *name,
 	if (attributes)
 		*attributes = v->attributes;
 	have = *size;
-	*size = v->data_size;
-	if (have < v->data_size)
+	skip = v->attributes & VAR_AUTH ? sizeof(efi_time_t) : 0;
+	*size = v->data_size - skip;
+	if (have < *size)
 		return EFI_BUFFER_TOO_SMALL;
 	if (!buf)
 		return EFI_INVALID_PARAMETER;
-	memcpy(buf, VAR_DATA(v), v->data_size);
+	memcpy(buf, VAR_DATA(v) + skip, *size);
 	return EFI_SUCCESS;
 }
 
@@ -345,24 +346,46 @@ static efi_status_t EFIAPI get_next_variable_name(efi_uintn_t *size,
 	return EFI_SUCCESS;
 }
 
-static efi_status_t EFIAPI set_variable(const efi_char16_t *name,
-					const efi_guid_t *vendor,
-					uint32_t attributes, efi_uintn_t size,
-					const void *buf)
+static int variable_time(const efi_char16_t *name, const efi_guid_t *vendor,
+			 efi_time_t *time)
+{
+	struct variable *v = find_any(name, vendor);
+
+	if (!v || !(v->attributes & VAR_AUTH))
+		return 0;
+	memcpy(time, VAR_DATA(v), sizeof(*time));
+	return 1;
+}
+
+/* Only the firmware may change these, after it has checked who wants it */
+static int is_secure(const efi_char16_t *name, const efi_guid_t *vendor)
+{
+	static const efi_guid_t guid_global =
+		{ 0x8be4df61, 0x93ca, 0x11d2,
+		  { 0xaa, 0x0d, 0x00, 0xe0, 0x98, 0x03, 0x2b, 0x8c } };
+	static const efi_guid_t guid_security =
+		{ 0xd719b2cb, 0x3d3a, 0x4596,
+		  { 0xa3, 0xbc, 0xda, 0xd0, 0x0e, 0x67, 0x65, 0x6f } };
+
+	if (same_guid(vendor, &guid_security))
+		return same_name(name, u"db") || same_name(name, u"dbx");
+	return same_guid(vendor, &guid_global) &&
+	       (same_name(name, u"PK") || same_name(name, u"KEK") ||
+		same_name(name, u"SecureBoot") || same_name(name, u"SetupMode") ||
+		same_name(name, u"SignatureSupport"));
+}
+
+static efi_status_t store_variable(const efi_char16_t *name,
+				   const efi_guid_t *vendor,
+				   uint32_t attributes, efi_uintn_t size,
+				   const void *buf)
 {
 	struct variable *old, *v;
 	uint32_t append = attributes & VAR_APPEND;
 	uint32_t name_size, old_size, need, i;
 	efi_status_t status;
 
-	if (!name || !*name || !vendor || (size && !buf))
-		return EFI_INVALID_PARAMETER;
-	if (attributes & ~VAR_KNOWN)
-		return EFI_UNSUPPORTED;		/* authenticated variables */
 	attributes &= ~VAR_APPEND;
-	if ((attributes & VAR_RUNTIME) && !(attributes & VAR_BOOT))
-		return EFI_INVALID_PARAMETER;
-
 	old = find_variable(name, vendor);
 	if (rt_data.at_runtime && old && !(old->attributes & VAR_NV))
 		return EFI_WRITE_PROTECTED;
@@ -425,12 +448,34 @@ static efi_status_t EFIAPI set_variable(const efi_char16_t *name,
 	return EFI_SUCCESS;
 }
 
+static efi_status_t EFIAPI set_variable(const efi_char16_t *name,
+					const efi_guid_t *vendor,
+					uint32_t attributes, efi_uintn_t size,
+					const void *buf)
+{
+	if (!name || !*name || !vendor || (size && !buf))
+		return EFI_INVALID_PARAMETER;
+	if (attributes & ~(VAR_KNOWN | VAR_AUTH))
+		return EFI_UNSUPPORTED;
+	if ((attributes & VAR_RUNTIME) && !(attributes & VAR_BOOT))
+		return EFI_INVALID_PARAMETER;
+	if (is_secure(name, vendor)) {
+		/* The code for this does not stay in memory */
+		if (rt_data.at_runtime || !rt_data.secure_write)
+			return EFI_WRITE_PROTECTED;
+		return rt_data.secure_write(name, vendor, attributes, size, buf);
+	}
+	if (attributes & VAR_AUTH)
+		return EFI_UNSUPPORTED;
+	return store_variable(name, vendor, attributes, size, buf);
+}
+
 static efi_status_t EFIAPI query_variable_info(uint32_t attributes, uint64_t *max,
 					       uint64_t *remaining, uint64_t *max_size)
 {
 	if (!max || !remaining || !max_size || !attributes)
 		return EFI_INVALID_PARAMETER;
-	if (attributes & ~VAR_KNOWN)
+	if (attributes & ~(VAR_KNOWN | VAR_AUTH))
 		return EFI_UNSUPPORTED;
 	*max = VAR_STORE_SIZE - VAR_RESERVED;
 	if ((attributes & VAR_NV) && varlog_size() && varlog_size() < *max)
@@ -515,6 +560,8 @@ void rt_init(void)
 	rt.query_variable_info = query_variable_info;
 
 	rt_data.load_variables = varlog_load;
+	rt_data.store_variable = store_variable;
+	rt_data.variable_time = variable_time;
 	rt_data.st.firmware_vendor = rt_data.vendor;
 	rt_data.st.runtime_services = &rt;
 	rt_data.st.configuration_table = rt_data.config_tables;
