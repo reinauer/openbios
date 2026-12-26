@@ -163,6 +163,21 @@ false value screen-console?            \ no serial port, but a framebuffer
   then
 [THEN]
 
+[IFDEF] CONFIG_DRIVER_TPM
+  \ PCs have it at a fixed address. Without one, the bus floats.
+  h# fed40000 0 h# 1000 " (pci-map-io)" $find if execute else 2drop 2drop then
+  dup rb@ h# ff <> over h# f00 + rl@ h# ffffffff <> and if
+    " /" find-device
+    new-device
+      " tpm" device-name
+      h# fed40000 encode-int h# 1000 encode-int encode+ " reg" property
+      dup encode-int " address" property
+      " tpm-tis" eval-fcode-module
+    finish-device
+  then
+  drop
+[THEN]
+
 [IFDEF] CONFIG_DRIVER_IDE
   " /pci/isa" find-dev if
     active-package!
