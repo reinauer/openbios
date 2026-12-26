@@ -402,7 +402,7 @@ create (net-path) d# 128 allot
 : (banner-advance) ( logo-h -- )
   char-height 1 max >r
   r@ 1- + r> /
-  (bn-start-line) +
+  (bn-start-line) +  1+                \ one empty line below the logo
   begin dup line# (bn-scrolls) + > while
     (bn-cr)
   repeat
