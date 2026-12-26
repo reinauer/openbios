@@ -605,6 +605,12 @@ static inline void efi_measure_image(const void *file, efi_uintn_t size,
 static inline void efi_measure_exit(int step) {}
 #endif
 
+/* bootmgr.c */
+/* Start the entries of BootNext and BootOrder that are on the device, or on
+ * any if it is 0. Returns nonzero if one was successful. */
+int efi_boot_entries(unsigned long device);
+void efi_no_fallback_reset(void);
+
 /* disk.c */
 void efi_disk_init(void);
 /* The next volume with a file system on the device, or on any if it is 0 */

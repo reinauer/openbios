@@ -288,7 +288,50 @@ def efi_app(arch, text):
         code = struct.pack('<8I', 0xa9bf7bfd, 0xf9402020, 0x100000c1,
                            0xf9400402, 0xd63f0040, 0xd2800000, 0xa8c17bfd,
                            0xd65f03c0)
-    code = (code + text.encode('utf-16le') + b'\0\0').ljust(512, b'\0')
+    return _efi_file(machine, code + text.encode('utf-16le') + b'\0\0')
+
+
+def efi_variables_app(variables):
+    """A UEFI application for x86_64 that sets variables in the group of the
+    boot entries. VARIABLES are (name, value) pairs."""
+    group = uuid.UUID('8be4df61-93ca-11d2-aa0d-00e098032b8c').bytes_le
+    # push rbx; sub rsp,48; mov rbx,[rdx+88] ... xor eax,eax; add rsp,48
+    # pop rbx; ret
+    start = bytes.fromhex('53 4883ec30 488b5a58')
+    end = bytes.fromhex('31c0 4883c430 5b c3')
+    each = 7 + 7 + 6 + 6 + 7 + 5 + 3
+    place = len(start) + each * len(variables) + len(end)
+    code, data = start, group
+    for name, value in variables:
+        at = len(code)
+        text = name.encode('utf-16le') + b'\0\0'
+        name_at = place + len(data)
+        data += text + value
+        # lea rcx,name; lea rdx,group; mov r8d,6; mov r9d,size; lea rax,value
+        # mov [rsp+32],rax; call [rbx+88]
+        code += b'\x48\x8d\x0d' + struct.pack('<i', name_at - (at + 7))
+        code += b'\x48\x8d\x15' + struct.pack('<i', place - (at + 14))
+        code += b'\x41\xb8' + struct.pack('<I', 6)
+        code += b'\x41\xb9' + struct.pack('<I', len(value))
+        code += b'\x48\x8d\x05' + struct.pack(
+            '<i', name_at + len(text) - (at + 33))
+        code += bytes.fromhex('4889442420 ff5358')
+    return _efi_file(0x8664, code + end + data)
+
+
+def boot_entry(path, partition, active=True):
+    """A boot entry for a file on a partition of gpt(), counted from 1."""
+    disk = struct.pack('<BBHIQQ16sBB', 4, 1, 42, partition, 0, 0,
+                       uuid.UUID(int=partition).bytes_le, 2, 2)
+    name = path.encode('utf-16le') + b'\0\0'
+    nodes = (disk + struct.pack('<BBH', 4, 4, 4 + len(name)) + name +
+             struct.pack('<BBH', 0x7f, 0xff, 4))
+    return (struct.pack('<IH', int(active), len(nodes)) +
+            'Test'.encode('utf-16le') + b'\0\0' + nodes)
+
+
+def _efi_file(machine, code):
+    code = code.ljust(512, b'\0')
     assert len(code) == 512
     # An empty relocation block, so that the image can go anywhere
     reloc = struct.pack('<IIHH', 0x1000, 12, 0, 0).ljust(512, b'\0')
