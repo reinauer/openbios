@@ -184,7 +184,21 @@ VARIABLE LAST-HDR                 \ newest header in any word list
 : WORDLIST (: -- wid:addr )
   ALIGN HERE 0 , VOC-LINK @ , DUP VOC-LINK ! ;
 
+\ The ends of the regions for data, meta and code. 0: not known, no check.
+VARIABLE D-END
+VARIABLE M-END
+VARIABLE C-END
+
+\ Keep some room, for one more definition and for strings behind HERE.
+: ROOM? (: a:addr end:addr -- flag:bool )
+  DUP 0= IF 2DROP TRUE EXIT THEN $4000 - U< ;
+
+: CHECK-ROOM (: -- )
+  HERE D-END @ ROOM?  META-DP @ M-END @ ROOM? AND  JIT-DP @ C-END @ ROOM? AND
+  0= IF -8 THROW THEN ;
+
 : MK-HDR (: a:addr u:int flags:int -- hdr:addr )
+  CHECK-ROOM
   ALIGN HERE >R
   CURRENT @ @ , , 0 , 0 , 0 , 0 , 0 , 0 ,
   DUP ,

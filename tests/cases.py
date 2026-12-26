@@ -272,6 +272,21 @@ def test_tree(t):
         equal(c.command('depth .').split()[0], '0', 'stack depth')
 
 
+@case('dictionary-full')
+def test_dictionary_full(t):
+    """A full dictionary is an error and does not damage the names behind it."""
+    with t.boot() as con:
+        left = con.command('hex d-end @ here - 10000 < .')
+        assert ' 0 ' in left, left
+        con.command('variable old-dp  here old-dp !')
+        con.command('d-end @ here - 1000 - allot')
+        full = con.command(': too-much 1 ;')
+        assert 'dictionary full' in full, full
+        con.command('old-dp @ here - allot')
+        out = con.command(': fits 1234 . ; fits  here old-dp @ u> .')
+        assert '1234' in out, out
+
+
 @case('disk', params=lambda m: m.disks)
 def test_disk(t, kind):
     """Blocks have the right contents, at several places and sizes."""

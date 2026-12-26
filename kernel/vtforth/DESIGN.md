@@ -361,14 +361,16 @@ Limits: the return-stack underflow guard at `RP0` is not 16K-aligned, so it is n
 
 `backend_openbios.fs`, `os_openbios.fs`, and `openbios_boot.fs` emit a self-contained, position-independent `VTF1` firmware image for embedding VTForth inside a C host (OpenBIOS) on all nine supported architectures (`aarch64`, `arm`, `riscv64`, `amd64`, `i386`, `ppc`, `ppc64`, `sparc`, `sparc64`).
 
-**Compact 5 MiB PIE Arena Layout:** `OB-EMIT-HEADER-IMPL` enables `PIE-MODE` and calls `B-SET-PIE-LAYOUT` with compact segment offsets relative to `pie_base`:
+**Compact PIE Arena Layout (5 MiB, or 6 MiB with 64-bit cells):** `OB-EMIT-HEADER-IMPL` enables `PIE-MODE` and calls `B-SET-PIE-LAYOUT` with compact segment offsets relative to `pie_base`:
 
 | Offset | Size | Segment |
 | :--- | :--- | :--- |
 | `$000000` | 2 MiB | Code (AOT words, trampolines, and runtime JIT buffer) |
-| `$200000` | 1 MiB | Data (variables, headers, Forth dictionary) |
-| `$300000` | 1 MiB | Meta (packed IR and word names) |
-| `$400000` | 1 MiB | Stack (`sp0` at `+$080000`, `rp0` at `+$0FF000`) |
+| `$200000` | 1 MiB, or 2 MiB with 64-bit cells | Data (variables, headers, Forth dictionary) |
+| `$300000` or `$400000` | 1 MiB | Meta (packed IR and word names) |
+| `$400000` or `$500000` | 1 MiB | Stack (`sp0` at `+$080000`, `rp0` at `+$0FF000`) |
+
+The host stores the ends of the regions in `D-END`, `M-END` and `C-END`. `MK-HDR` then throws -8 when a region is full; a value of 0 turns the check off.
 
 **80-Byte `VTF1` Image Header (`OB-HDR-SZ = 80`):** All fields are 32-bit unsigned integers in target byte order (so the magic word `0x56544631` appears on disk as `VTF1` on big-endian targets and `1FTV` on little-endian targets):
 
@@ -385,7 +387,7 @@ Limits: the return-stack underflow guard at `RP0` is not 16K-aligned, so it is n
 | `+64..+68` | `forth_off`, `forth_size` | Optional appended Forth source bundle (zeroed by VTForth, filled by pack tools) |
 | `+72..+76` | `reserved0`, `reserved1` | Reserved (zero) |
 
-**C-ABI Context Struct (`vtf_ctx`) and Host Callbacks:** The host loader allocates the 5 MiB arena at `pie_base`, copies Code/Data/Meta, applies the `reloc_count` cell relocations (`*(uintptr_t *)(pie_base + off) += pie_base`), populates `vtf_ctx`, and invokes `vtf_enter_asm(ctx, pie_base + init_off)`. Every field in `vtf_ctx` is one target cell (`4` or `8` bytes):
+**C-ABI Context Struct (`vtf_ctx`) and Host Callbacks:** The host loader allocates the arena at `pie_base`, copies Code/Data/Meta, applies the `reloc_count` cell relocations (`*(uintptr_t *)(pie_base + off) += pie_base`), populates `vtf_ctx`, and invokes `vtf_enter_asm(ctx, pie_base + init_off)`. Every field in `vtf_ctx` is one target cell (`4` or `8` bytes):
 
 | Cell | Field | Purpose |
 | :--- | :--- | :--- |

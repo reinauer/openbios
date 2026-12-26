@@ -61,8 +61,9 @@ static void init_memory(void)
 			continue;
 		if (end > (1ULL << 32))
 			end = (1ULL << 32);
-		/* The dictionary alone takes 5 MB */
-		heap_size = (end - base > (128UL << 20) ? 16UL : 8UL) << 20;
+		/* The dictionary alone takes 5 MB, or 6 MB with 64 bits */
+		heap_size = (end - base > (128UL << 20) ? 16UL :
+			     sizeof(long) == 8 ? 9UL : 8UL) << 20;
 		if (prog_phys > base + heap_size && prog_phys <= end) {
 			/* Avoid crossing 32-bit virtual address 0x00000000 wrap-around
 			 * when subtracting virt_offset in phys_to_virt(). */
