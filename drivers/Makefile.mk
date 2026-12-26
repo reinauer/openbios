@@ -86,7 +86,7 @@ $(filter $(ODIR)/fcode/virtio-%.fc,$(FCODE_FILES)): $(SRCDIR)/drivers/virtio-pci
 $(filter $(addprefix $(ODIR)/fcode/,nvme.fc sdmmc.fc),$(FCODE_FILES)): \
 	$(SRCDIR)/drivers/pci-disk.fs
 $(filter $(addprefix $(ODIR)/fcode/,ich-spi.fc cfi-flash.fc),$(FCODE_FILES)): \
-	$(SRCDIR)/drivers/nor-flash.fs
+	$(SRCDIR)/drivers/nor-flash.fs $(SRCDIR)/drivers/option-store.fs
 $(filter $(addprefix $(ODIR)/fcode/,sungem.fc e1000.fc rtl8139.fc rtl8168.fc iwm.fc),$(FCODE_FILES)): \
 	$(SRCDIR)/drivers/pci-nic.fs $(SRCDIR)/drivers/pci-nic-methods.fs
 $(filter $(ODIR)/fcode/hda%.fc,$(FCODE_FILES)): \
