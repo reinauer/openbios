@@ -5,6 +5,8 @@
  *   writable Forth dictionary) to Forth via find-fcode-module and
  *   (fcode-module-at).
  *
+ *   The modules are compressed, and unpacked when they are first used.
+ *
  *   This program is free software; you can redistribute it and/or
  *   modify it under the terms of the GNU General Public License
  *   version 2
@@ -12,9 +14,27 @@
 
 #include "config.h"
 #include "libc/string.h"
+#include "kernel/kernel.h"
 #include "libopenbios/bindings.h"
 #include "libopenbios/fcode_modules.h"
 #include "fcode-modules.h"
+
+static const unsigned char *
+fcode_module_data(const struct fcode_module_entry *e, unsigned int *size_out)
+{
+	struct fcode_module_data *d = e->data;
+
+	if (d->data == NULL) {
+		d->data = vtfz_unpack(d->packed, d->packed_size, &d->size);
+		if (d->data == NULL) {
+			printk("%s: cannot unpack this module\n", e->name);
+			return NULL;
+		}
+	}
+	if (size_out != NULL)
+		*size_out = d->size;
+	return d->data;
+}
 
 const unsigned char *
 fcode_module_find(const char *name, unsigned int name_len,
@@ -25,10 +45,7 @@ fcode_module_find(const char *name, unsigned int name_len,
 	for (e = fcode_modules; e->name != NULL; e++) {
 		if (strlen(e->name) == name_len &&
 		    memcmp(e->name, name, name_len) == 0) {
-			if (size_out != NULL) {
-				*size_out = e->size;
-			}
-			return e->data;
+			return fcode_module_data(e, size_out);
 		}
 	}
 	return NULL;
@@ -59,13 +76,18 @@ forth_fcode_module_at(void)
 {
 	ucell idx = POP();
 	ucell i;
+	const unsigned char *data;
+	unsigned int size = 0;
 
 	for (i = 0; fcode_modules[i].name != NULL; i++) {
 		if (i == idx) {
+			data = fcode_module_data(&fcode_modules[i], &size);
+			if (data == NULL)
+				break;
 			PUSH(pointer2cell((void *)(uintptr_t)fcode_modules[i].name));
 			PUSH(strlen(fcode_modules[i].name));
-			PUSH(pointer2cell((void *)(uintptr_t)fcode_modules[i].data));
-			PUSH(fcode_modules[i].size);
+			PUSH(pointer2cell((void *)(uintptr_t)data));
+			PUSH(size);
 			PUSH(-1);
 			return;
 		}
