@@ -48,6 +48,7 @@ drv-fcode-$(CONFIG_DRIVER_TPM)        += tpm-tis.fs:tpm-tis
 drv-fcode-$(CONFIG_DRIVER_TPM)        += tpm-gsc.fs:tpm-gsc
 drv-fcode-$(CONFIG_DRIVER_CHROMEEC)   += chromeec.fs:chromeec
 drv-fcode-$(CONFIG_DRIVER_CFI_FLASH)  += cfi-flash.fs:cfi-flash
+drv-fcode-$(CONFIG_DRIVER_SMM_FLASH)  += smm-flash.fs:smm-flash
 drv-fcode-$(CONFIG_DRIVER_LSI_53C810) += lsi.fs:pci1000,1:pci1000,3:pci1000,f
 drv-fcode-$(CONFIG_DRIVER_SBUS)       += tcx.fs:QEMU,tcx
 drv-fcode-$(CONFIG_DRIVER_SBUS)       += cgthree.fs:QEMU,cgthree
@@ -87,7 +88,7 @@ $(foreach spec,$(drv-fcode-y),\
 $(filter $(ODIR)/fcode/virtio-%.fc,$(FCODE_FILES)): $(SRCDIR)/drivers/virtio-pci.fs
 $(filter $(addprefix $(ODIR)/fcode/,nvme.fc sdmmc.fc),$(FCODE_FILES)): \
 	$(SRCDIR)/drivers/pci-disk.fs
-$(filter $(addprefix $(ODIR)/fcode/,ich-spi.fc cfi-flash.fc),$(FCODE_FILES)): \
+$(filter $(addprefix $(ODIR)/fcode/,ich-spi.fc cfi-flash.fc smm-flash.fc),$(FCODE_FILES)): \
 	$(SRCDIR)/drivers/nor-flash.fs $(SRCDIR)/drivers/option-store.fs
 $(filter $(addprefix $(ODIR)/fcode/,sungem.fc e1000.fc rtl8139.fc rtl8168.fc iwm.fc),$(FCODE_FILES)): \
 	$(SRCDIR)/drivers/pci-nic.fs $(SRCDIR)/drivers/pci-nic-methods.fs

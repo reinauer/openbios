@@ -437,6 +437,10 @@ variable loader-list
 
   \ The TPM shall not take the program for the firmware
   s" (tpm-lock)" $find if execute else 2drop then
+  \ UEFI programs can change the flash until they leave the boot services
+  load-state >ls.file-type @ pe <> if
+    s" (flash-lock)" $find if execute else 2drop then
+  then
 
   \ Call any architecture-specific code
   s" (arch-go)" $find if
