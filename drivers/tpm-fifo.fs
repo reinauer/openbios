@@ -17,7 +17,11 @@
 \   (tpm-log)     ( -- addr len )
 \
 \ with the log of what the firmware has measured. The length is that of the
-\ area for it, or 0 without a log.
+\ area for it, or 0 without a log. Before a program starts,
+\
+\   (tpm-lock)    ( -- )
+\
+\ gives up the rights of the firmware until the next reset.
 \
 \ Copyright (C) 2026 Stefan Reinauer
 \
@@ -171,6 +175,21 @@ d# 128 constant /tpm-path
   r> " close-dev" (find-xt) execute
 ;
 
+\ TPM2_HierarchyControl: turn the platform hierarchy off, which has no password
+create lock-cmd
+  h# 80 c, h# 02 c, 0 c, 0 c, 0 c, d# 32 c, 0 c, 0 c, h# 01 c, h# 21 c,
+  h# 40 c, 0 c, 0 c, h# 0c c,          \ by the platform
+  0 c, 0 c, 0 c, 9 c, h# 40 c, 0 c, 0 c, 9 c, 0 c, 0 c, 0 c, 0 c, 0 c,
+  h# 40 c, 0 c, 0 c, h# 0c c, 0 c,     \ the platform, off
+d# 64 buffer: lock-answer
+false value locked?
+
+: tpm-lock ( -- )
+  locked? if exit then
+  lock-cmd d# 32 lock-answer d# 64 tpm-command drop
+  true to locked?
+;
+
 \ The ACPI table TPM2 knows where the log is
 : log-word@ ( addr -- u16 ) dup c@ swap 1+ c@ bwjoin ;
 : log-long@ ( addr -- u32 ) dup log-word@ swap 2+ log-word@ wljoin ;
@@ -203,5 +222,6 @@ d# 128 constant /tpm-path
   " get-package-path" (find-xt) execute
   /tpm-path min dup to tpm-plen tpm-path swap move
   " (tpm-log)" ['] tpm-log (is-user-word)
+  " (tpm-lock)" ['] tpm-lock (is-user-word)
   " (tpm-command)" ['] tpm-command (is-user-word)
 ;
