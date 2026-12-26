@@ -113,22 +113,27 @@ defer status
   status
   depth . 3e emit space ;
 
+\ A line for the prompt. A break on a serial line ends this with an exception.
+: (read-command) ( -- interpret? )
+  ib #ib @ 0 fill
+  (refill-ib)
+
+  s" (check-command-security)" $find if
+    ib span @ rot execute
+  else
+    2drop true
+  then ;
+
 defer outer-interpreter
 :noname
   (fence) 0= if here to (fence) then
   cr
   begin
     print-prompt
-    ib #ib @ 0 fill
-    (refill-ib)
-
-    s" (check-command-security)" $find if
-      ib span @ rot execute
+    ['] (read-command) catch ?dup if
+      print-status
     else
-      2drop true
-    then
-    if
-      ['] interpret catch print-status
+      if ['] interpret catch print-status then
     then
     terminate?
   until

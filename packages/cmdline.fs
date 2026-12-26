@@ -712,6 +712,20 @@ d# 16 constant max-wids
   endcase
 ;
 
+: next-key ( -- ) key handle-key ;
+
+\ A break on a serial line, or ^C on a keyboard, can come at any time while
+\ this waits for a key. It ends the line, and maybe in another instance.
+: do-next-key ( -- )
+  my-self >r
+  ['] next-key catch
+  r> set-my-self
+  ?dup if
+    do-print-status
+    true to need-prompt?
+  then
+;
+
 external
 
 : open ( -- flag )
@@ -779,7 +793,7 @@ external
       0 to line-len
       0 to hist-pos
     then
-    key handle-key
+    do-next-key
     done?
   until
   clear-terminate

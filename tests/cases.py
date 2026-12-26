@@ -2130,6 +2130,20 @@ def test_catch_instance(t):
         equal(number(c, 'try 1 and'), 1, 'instance')
 
 
+@case('abort-prompt')
+def test_abort_prompt(t):
+    """A break while the prompt waits for a line only ends that line."""
+    with t.boot() as c:
+        c.command('0 value breaks 0 value alarm-xt')
+        c.command(': break-once breaks 1+ to breaks '
+                  'alarm-xt 0 alarm user-abort ;')
+        c.command("' break-once to alarm-xt")
+        for count in 1, 2:
+            c.command('alarm-xt d# 300 alarm')
+            time.sleep(1)
+            equal(number(c, 'breaks'), count, 'breaks')
+
+
 @case('nvram-reset', 'newworld')
 def test_nvram_reset(t):
     """Settings are kept when the machine is reset."""
