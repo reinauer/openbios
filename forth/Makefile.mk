@@ -86,4 +86,8 @@ OPENBIOS_DICT_SRCS += \
 # Embedded binary ROM assets (.rodata)
 $(eval $(call add-romasset,forth/device/font_8x8.bin,romfont-8x8))
 $(eval $(call add-romasset,forth/device/font_8x16.bin,romfont-8x16))
+$(eval $(call add-romasset,forth/device/font_10x20.bin,romfont-10x20))
+$(eval $(call add-romasset,forth/device/font_12x24.bin,romfont-12x24))
+$(eval $(call add-romasset,forth/device/font_14x28.bin,romfont-14x28))
+$(eval $(call add-romasset,forth/device/font_16x32.bin,romfont-16x32))
 $(eval $(call add-romasset,forth/device/logo-color.bin,romlogo-color))

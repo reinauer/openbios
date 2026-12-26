@@ -103,61 +103,61 @@ defer fb-emit ( x -- )
 \ 5.3.6.2 Frame-buffer support routines
 \ 
 
-\ On a screen with many pixels, text and logo are twice as large. The boot
-\ menu has the same limit.
-: (large-screen?) ( -- flag )
-  openbios-video-width openbios-video-height max d# 1600 >=
-;
+\ For screens with 4K: 32x64, made from the 16x32 font
+0 value (double-font)
 
-0 value (large-font)                   \ 16x32, made from the 8x16 font
-
-: (large-line) ( bits to -- )          \ each pixel becomes 2 x 2
+: (double-byte) ( bits to -- )         \ each pixel becomes 2 x 2
   >r
   0 8 0 do                             ( bits line )
     over 1 i lshift and if 3 i 2* lshift or then
   loop
   nip
-  dup 8 rshift dup r@ c! r@ 2 + c!
-  ff and dup r@ 1+ c! r> 3 + c!
+  dup 8 rshift dup r@ c! r@ 4 + c!
+  ff and dup r@ 1+ c! r> 5 + c!
 ;
 
-: (make-large-font) ( -- ok? )
-  (large-font) if true exit then
-  (romfont-8x16) dup 0= if exit then   ( font )
-  4000 ['] alloc-mem catch if 2drop false exit then
-  to (large-font)
-  1000 0 do
-    dup i + c@ (large-font) i 4 * + (large-line)
+: (make-double-font) ( -- ok? )
+  (double-font) if true exit then
+  (romfont-16x32) dup 0= if exit then  ( font )
+  10000 ['] alloc-mem catch if 2drop false exit then
+  to (double-font)
+  4000 0 do                            \ two bytes in each line
+    dup i + c@
+    i 2/ 8 * i 1 and 2* + (double-font) + (double-byte)
   loop
   drop true
 ;
 
+\ The largest font that has 120 characters in a line, which is enough for
+\ the banner. Smaller screens have fewer characters.
 : (select-romfont) ( -- )
-  (large-screen?) if
-    (make-large-font) if
-      (large-font) to (romfont)
-      d# 16 to (romfont-width)
-      d# 32 to (romfont-height)
-      exit
-    then
-  then
   openbios-video-width d# 640 >=
-  openbios-video-height d# 480 >= and if
-    (romfont-8x16) to (romfont)
-    d# 8 to (romfont-width)
-    d# 16 to (romfont-height)
-  else
+  openbios-video-height d# 480 >= and 0= if
     (romfont-8x8) to (romfont)
     d# 8 to (romfont-width)
     d# 8 to (romfont-height)
+    exit
   then
+  openbios-video-width d# 3840 >= if
+    (make-double-font) if
+      (double-font) to (romfont)
+      d# 32 to (romfont-width)
+      d# 64 to (romfont-height)
+      exit
+    then
+  then
+  openbios-video-width d# 120 / 2/ 2* 8 max d# 16 min
+  dup (romfont-wide) 0= if drop 8 then
+  dup (romfont-wide) to (romfont)
+  dup to (romfont-width)
+  2* to (romfont-height)
   ;
 
 \ The last scan line of a character is always empty and not a part of the
 \ font, so the height is one more than the number of lines in the font.
 : default-font ( -- addr width height advance min-char #glyphs )
   (select-romfont)
-  (romfont) (romfont-width) (romfont-height) 1+ (romfont-width) 8 / 0 100
+  (romfont) (romfont-width) (romfont-height) 1+ (romfont-width) 7 + 8 / 0 100
   ;
 
 : set-font ( addr width height advance min-char #glyphs -- )
@@ -835,8 +835,13 @@ defer fb8-invertrect
 0 value cl-y
 0 value cl-big                         \ enlarged copy of the pixels
 
-\ The logo goes with the font
-: (logo-scale) ( -- n ) (romfont-width) 8 / 1 max ;
+\ The logo is larger on a screen with many pixels. The boot menu has the
+\ same limit.
+: (logo-scale) ( -- n )
+  openbios-video-width openbios-video-height max
+  dup d# 3840 >= if drop 4 exit then
+  d# 1600 >= if 2 else 1 then
+;
 
 : (rgb>pixel) ( r g b -- pix )
   depth-bits case
@@ -858,20 +863,25 @@ defer fb8-invertrect
   swap or
 ;
 
-\ Each pixel becomes 2 x 2
 : (enlarge-logo) ( -- )
-  (logo-scale) 1 = if exit then
-  cl-w cl-h * 4 * ['] alloc-mem catch if drop exit then to cl-big
+  (logo-scale) dup 1 = if drop exit then
+  cl-w cl-h * over dup * * ['] alloc-mem catch if 2drop exit then to cl-big
+  cl-big                               ( scale to )
   cl-h 0 do
-    cl-big i cl-w * 4 * +              ( to )
     cl-w 0 do
-      cl-pix j cl-w * + i + c@         ( to pixel )
-      over i 2* + 2dup c! 1+ c!
+      cl-pix j cl-w * + i + c@         ( scale to pixel )
+      >r 2dup swap r> fill
+      over +
     loop
-    dup cl-w 2* + cl-w 2* move
+    \ The line is there once, copy it for the others
+    over 1 ?do
+      over cl-w * 2dup - over 3 pick swap move  ( scale to line-size )
+      +
+    loop
   loop
+  drop
   cl-big to cl-pix
-  cl-w 2* to cl-w  cl-h 2* to cl-h
+  dup cl-w * to cl-w  cl-h * to cl-h
 ;
 
 \ Render the embedded 100x100 color boot logo at a specific text line# via stdout

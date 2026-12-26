@@ -9,6 +9,12 @@ and demonstrates how an operating system can use the OpenFirmware
 client interface. This example should work on PPC and x86 without
 changes.
 
+gen-fonts.py
+------------
+
+Makes the fonts of the console (forth/device/font_*.bin) from the BDF
+files of the Terminus Font.
+
 romheaders
 ----------
 Romheaders is a small utility that dumps PCI expansion rom header

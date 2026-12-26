@@ -35,6 +35,7 @@ fcode-version3
 " (rgb>pixel)"        find-xt value rgb>pix-xt
 " (fb-pix24!)"        find-xt value pix24!-xt
 " (romfont-8x16)"     find-xt value font16-xt
+" (romfont-16x32)"    find-xt value font32-xt
 " (romfont-8x8)"      find-xt value font8-xt
 " find-fcode-module"  find-xt value find-mod-xt
 " get-package-path"   find-xt value pkg-path-xt
@@ -227,13 +228,13 @@ false value obic-ok?
 
 \ Active font for UI text rendering
 0 value ui-font
+0 value ui-large-font                  \ or 0
 0 value ui-fw
 0 value ui-fh
 
 \ On a screen with many pixels, the picker is drawn twice as large
 1 value ui-max-scale
 1 value ui-scale
-create glyph-buf d# 64 allot           \ one large character
 
 : px ( n -- n' ) ui-scale * ;
 
@@ -278,7 +279,9 @@ create glyph-buf d# 64 allot           \ one large character
     d# 8 to ui-fh
   then
   1 to ui-scale
-  screen-width screen-height max d# 1600 >= ui-fh d# 16 = and if 2 else 1 then
+  font32-xt ?dup if execute else 0 then to ui-large-font
+  screen-width screen-height max d# 1600 >= ui-fh d# 16 = and
+  ui-large-font 0<> and if 2 else 1 then
   to ui-max-scale
 ;
 
@@ -566,24 +569,6 @@ create glyph-buf d# 64 allot           \ one large character
 0 value ch-fg
 0 value ch-bg
 
-: stretch ( byte -- word )             \ each bit twice
-  0 8 0 do                             ( byte word )
-    over 1 i lshift and if 3 i 2* lshift or then
-  loop
-  nip
-;
-
-: large-glyph ( glyph -- glyph' )
-  d# 16 0 do
-    dup i + c@ stretch
-    dup 8 rshift swap h# ff and        ( glyph left right )
-    glyph-buf i 4 * +                  ( glyph left right to )
-    2dup 1+ c! 2dup 3 + c! nip         ( glyph left to )
-    2dup c! 2 + c!
-  loop
-  drop glyph-buf
-;
-
 : ui-draw-char ( ch x y fg bg -- )
   to ch-bg to ch-fg
   ui-font 0= blitmask-xt 0= or if 2drop drop exit then
@@ -591,8 +576,8 @@ create glyph-buf d# 64 allot           \ one large character
   over 0< 2 pick ui-fw + screen-width > or if 2drop drop exit then
   disp-stride * frame-buffer-adr +
   swap disp-dbytes * +                 ( ch fbaddr )
-  swap h# ff and ui-fh ui-scale / * ui-font +  ( fbaddr glyph )
-  ui-scale 1 > if large-glyph then
+  swap h# ff and ui-fh * ui-scale *    ( fbaddr offset )
+  ui-scale 1 > if ui-large-font else ui-font then +  ( fbaddr glyph )
   ui-fw ui-fh ch-fg ch-bg              ( fbaddr glyph w h fg bg )
   blitmask-xt execute
 ;
