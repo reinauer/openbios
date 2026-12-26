@@ -103,8 +103,9 @@ void *efi_read_fw_cfg(const char *name, uint32_t *size)
 	return cell2pointer(POP());
 }
 
-/* See nor-efi-region in drivers/nor-flash.fs */
-void efi_find_flash(struct efi_flash *flash)
+/* See nor-efi-region in drivers/nor-flash.fs. Returns nonzero if there is a
+ * place for the variables, but it can not be used. */
+int efi_find_flash(struct efi_flash *flash)
 {
 	uint32_t type;
 
@@ -112,11 +113,13 @@ void efi_find_flash(struct efi_flash *flash)
 	if (!POP()) {
 		POP();
 		POP();
-		return;
+		return 0;
 	}
 	POP();
-	if (eword("(efi-flash)", 0) || !POP())
-		return;
+	if (eword("(efi-flash)", 0))
+		return -1;
+	if (!POP())
+		return 0;
 	flash->block = POP();
 	flash->size = POP();
 	flash->offset = POP();
@@ -133,13 +136,14 @@ void efi_find_flash(struct efi_flash *flash)
 			flash->append_size = POP();
 			flash->append = POP() - store;
 		}
-		return;
+		return 0;
 	}
 	flash->erase_command = type >> 8;
 	flash->bank_width = type >> 8;
 	flash->device_width = type >> 16;
 	if (flash->type == EFI_FLASH_CFI)
 		flash->regs += flash->offset;
+	return 0;
 }
 
 void efi_quiesce(void)
@@ -461,7 +465,7 @@ static int init_once(void)
 /* ( -- flag ) Do programs need a signature? */
 static void secure(void)
 {
-	PUSH(efi_secure_wanted() && init_once() && efi_secure_enforced() ? -1 : 0);
+	PUSH(efi_secure_wanted() && (!init_once() || efi_secure_enforced()) ? -1 : 0);
 }
 
 /* ( -- #pk #kek #db #dbx stored? started? enforced? true | false ) */

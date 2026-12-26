@@ -263,10 +263,11 @@ h# 8320 h# edb8 wljoin constant crc-poly
 ;
 
 \ For persistent UEFI variables, see lib/efi/runtime/flash.c. The flash has
-\ to stay writable for the operating system.
+\ to stay writable for the operating system. If that does not work, this is
+\ an error, and not the same as a flash without such a region.
 : nor-efi-region ( -- registers type offset size block true | false )
   " OPENBIOS_EFIVARS" find-region 0= if false exit then
-  chip-unlock 0= if 2drop false exit then
+  chip-unlock 0= if -1 throw then
   chip-efi 2swap /block true
 ;
 

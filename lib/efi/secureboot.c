@@ -14,6 +14,9 @@
  * has their signer or their digest, and dbx does not. Without PK the machine
  * is in setup mode: lists can be changed without a signature, and every
  * program starts.
+ *
+ * If the lists cannot be read, nobody knows if there is a PK. Then no program
+ * starts, unless the user of the machine turns Secure Boot off.
  */
 
 #include "config.h"
@@ -260,7 +263,7 @@ static void set_state(const efi_char16_t *name, uint8_t value)
 static int setup_mode(void)
 {
 	struct blob pk;
-	int empty = !read_list(PK, &pk) && !pk.len;
+	int empty = !read_list(PK, &pk) && !pk.len && !efi_rt->variables_lost;
 
 	free_list(pk);
 	return empty;
@@ -336,6 +339,8 @@ static int change_allowed(int which, uint32_t attributes,
 	if (read_list(PK, &pk))
 		return 0;
 	if (!pk.len) {
+		if (efi_rt->variables_lost)
+			return 0;
 		/* The owner has to have the key for the certificate */
 		if (which != PK || !data.len)
 			return 1;
@@ -644,6 +649,12 @@ efi_status_t efi_check_program(const void *file, efi_uintn_t size)
 
 	if (!enforced)
 		return EFI_SUCCESS;
+	/* What is missing may be what forbids this program */
+	if (efi_rt->variables_lost) {
+		printk("Secure Boot: the keys could not be read, so no program "
+		       "can start.\nTry a restart, or turn Secure Boot off.\n");
+		return EFI_ACCESS_DENIED;
+	}
 	memset(&p, 0, sizeof(p));
 	memset(&found, 0, sizeof(found));
 	p.file = file;
@@ -705,6 +716,8 @@ int efi_secure_count(int which)
 	struct blob list;
 	int n;
 
+	if (efi_rt->variables_lost)
+		return -2;
 	if (which < 0 || which >= N_LISTS || read_list(which, &list))
 		return -1;
 	n = count_entries(list, 0);
@@ -724,7 +737,7 @@ static int remove_list(int which)
 /* Without the first one, the others mean nothing */
 int efi_secure_clear(void)
 {
-	int i, bad = 0;
+	int i, bad = efi_rt->variables_lost;
 
 	for (i = PK; !bad && i < N_LISTS; i++)
 		bad = remove_list(i);
@@ -814,6 +827,8 @@ void efi_secure_init(void)
 	if (buf) {
 		efi_rt->merge_changes(buf, MAX_LIST);
 		efi_free(buf);
+	} else {
+		efi_rt->variables_lost = 1;
 	}
 	update_state();
 	efi_rt->store_variable(u"SignatureSupport", &guid_global, ATTR_STATE,

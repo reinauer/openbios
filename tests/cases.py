@@ -1023,6 +1023,51 @@ def test_secure_page(t, kind):
         equal(number(c, 'depth'), 0, 'depth')
 
 
+@case('secure-lost', 'efi', params=first_disk)
+def test_secure_lost(t, kind):
+    """If the flash with the keys can not be read, Secure Boot does not
+    take that for a machine without keys."""
+    if t.machine.target != 'amd64':
+        raise Skip('the test programs are for x86_64')
+    disk = image.gpt([(image.ESP, image.fat16({
+        'PLAIN.EFI': image.efi_app('x86_64', 'It runs\r\n'),
+        'PLAIN.FTH': b'\\ tag: test\n.( It runs) cr\n'}))])
+    broken = {
+        # It can not be made writable
+        'locked': [': (efi-flash) -1 throw ;'],
+        # Nobody answers the calls that would read it
+        'silent': ['hex 20000 alloc-mem ffff + ffff invert and value buf',
+                   ': (efi-flash) buf fe04 0 20000 10000 true ;', 'decimal'],
+    }
+    for name, lines in broken.items():
+        for wanted in False, True:
+            with t.boot(t.disk(kind, disk)) as c:
+                for line in lines:
+                    out = c.command(line)
+                    assert not BAD.search(out), out
+                c.command('setenv secure-boot? %s' %
+                          ('true' if wanted else 'false'))
+                for file in 'PLAIN.EFI', 'PLAIN.FTH':
+                    out = c.command('boot disk:1,\\' + file)
+                    equal('It runs' in out, not wanted,
+                          '%s, %s: %s' % (name, file, out))
+                    if wanted and file == 'PLAIN.EFI':
+                        assert 'could not be read' in out, out
+                if 'defined' not in c.command("' setup drop"):
+                    begin = len(c.log)
+                    c.proc.stdin.write(b'setup\r')
+                    c.wait(re.compile(rb'Quit: $'), 40, begin)
+                    out = c.text(begin)
+                    equal(out.count('Can not be read'), 4, 'lists: ' + out)
+                    equal('No keys, nothing can start' in out, wanted, out)
+                    assert not re.search(r'\d\. (Install|Remove all)', out), out
+                    begin = len(c.log)
+                    c.proc.stdin.write(b'q')
+                    c.wait(PROMPT, 30, begin)
+                equal(number(c, '(secure-clear)'), 0, 'keys removed')
+                equal(number(c, 'depth'), 0, 'depth')
+
+
 @case('uefi-tpm', 'efi', params=first_disk)
 def test_uefi_tpm(t, kind):
     """What is started is measured into a TPM, after the firmware has given

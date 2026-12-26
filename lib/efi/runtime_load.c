@@ -32,7 +32,8 @@ static void add_flash(struct efi_flash *flash)
 	const uint64_t mask = RT_PAGES * EFI_PAGE_SIZE - 1;
 	uint64_t size;
 
-	efi_find_flash(flash);
+	if (efi_find_flash(flash))
+		efi_rt->variables_lost = 1;
 	if (flash->type == EFI_FLASH_SMM) {
 		/* coreboot has reserved it */
 		efi_set_memory_type(flash->buffer, EFI_PAGES(flash->block),
@@ -44,8 +45,10 @@ static void add_flash(struct efi_flash *flash)
 	if (flash->type &&
 	    efi_add_runtime_mmio(flash->regs & ~mask,
 				 ((flash->regs & mask) + size + mask) / (mask + 1) *
-				 RT_PAGES))
+				 RT_PAGES)) {
 		flash->type = EFI_FLASH_NONE;
+		efi_rt->variables_lost = 1;
+	}
 }
 
 int efi_runtime_init(void)

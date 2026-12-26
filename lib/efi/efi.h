@@ -516,6 +516,7 @@ struct efi_rt_data {
 	efi_config_table_t config_tables[EFI_MAX_CONFIG_TABLES];
 	struct efi_platform platform;
 	int at_runtime;			/* boot services are gone */
+	int variables_lost;		/* some of them could not be read */
 	void (*load_variables)(void);	/* when platform is set */
 
 	/* Secure Boot, see secureboot.c. The runtime image leaves changes of
@@ -576,7 +577,7 @@ efi_status_t efi_reserve(uint64_t base, uint64_t size, uint32_t type);
 efi_uintn_t efi_memory_map_key(void);
 void efi_set_memory_type(uint64_t memory, efi_uintn_t pages, uint32_t type);
 int efi_add_runtime_mmio(uint64_t addr, efi_uintn_t pages);	/* 0: ok */
-void efi_find_flash(struct efi_flash *flash);	/* bridge.c */
+int efi_find_flash(struct efi_flash *flash);	/* bridge.c, 0: ok */
 void *efi_alloc(efi_uintn_t size);	/* zeroed boot services data */
 void efi_free(void *p);
 efi_status_t EFIAPI efi_allocate_pages(uint32_t how, uint32_t type,
@@ -616,7 +617,9 @@ void efi_secure_init(void);
 int efi_secure_enforced(void);
 void efi_secure_start(void);
 int efi_secure_started(void);
-/* For PK, KEK, db and dbx, in this order. The last two return 0 if ok. */
+/* For PK, KEK, db and dbx, in this order. The last two return 0 if ok. The
+ * first one returns -1 if the list is damaged, and -2 if the variables could
+ * not be read. */
 int efi_secure_count(int which);
 int efi_secure_clear(void);
 int efi_secure_install(const void *const data[4], const uint32_t size[4]);

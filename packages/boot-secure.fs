@@ -65,10 +65,14 @@ false value sc-failed?
 : #secure ( -- n ) sc-ok? if 9 else 1 then ;
 : secure-head? ( row -- flag ) SC-HEAD = sc-ok? and ;
 
+\ Could the variables not be read?
+: sc-lost? ( -- flag ) sc-pk -2 = ;
+
 : sc-state$ ( -- str len )
   sc-wanted? if
     sc-pk 0= if " No keys, everything can start" exit then
     sc-started? sc-enforced? 0= and if " On after a restart" exit then
+    sc-lost? if " No keys, nothing can start" exit then
     " Only signed programs can start" exit
   then
   sc-enforced? if " Off after a restart" else " Everything can start" then
@@ -80,6 +84,7 @@ false value sc-failed?
 ;
 
 : sc-count$ ( n -- str len )
+  dup -2 = if drop " Can not be read" exit then
   dup 0< if drop " Damaged" exit then
   dup 0= if drop " None" exit then
   probe-reset dup probe-cat-num
@@ -101,11 +106,11 @@ false value sc-failed?
     SC-INSTALL of
       " Install the standard keys" SC-INSTALL sc-action$
       sc-files? 0= if 2drop " Not in this ROM" then
-      ROW-ACTION sc-files? row!
+      ROW-ACTION sc-files? sc-lost? 0= and row!
     endof
     SC-REMOVE of
       " Remove all keys" SC-REMOVE sc-action$
-      ROW-ACTION sc-pk sc-kek or sc-db or sc-dbx or 0<> row!
+      ROW-ACTION sc-pk sc-kek or sc-db or sc-dbx or 0<> sc-lost? 0= and row!
     endof
     SC-HEAD of " Keys" 0 0 ROW-HEAD false row! endof
     5 of " Owner of the machine (PK)" sc-pk sc-count$ ROW-INFO true row! endof
@@ -120,6 +125,12 @@ false value sc-failed?
   case
     SC-SWITCH of
       sc-pk 0= sc-wanted? 0= and if " This needs keys first." exit then
+      sc-lost? if
+        " The flash with the keys can not be read. Try a restart. As long as "
+        probe-reset probe-cat
+        " Secure Boot is on, nothing starts." probe-cat
+        probe-buf probe-len exit
+      then
       " Only programs start that are signed with a known key. "
       probe-reset probe-cat
       " Open Firmware programs do not have signatures." probe-cat

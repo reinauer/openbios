@@ -213,8 +213,10 @@ void varlog_merge(void *buf, uint32_t size, void (*take)(struct variable *v))
 			take(v);
 	}
 	/* Try again at the next start, with what is there */
-	if (end < 0)
+	if (end < 0) {
+		rt_data.variables_lost = 1;
 		return;
+	}
 	if (pos || (!flash_read_append(0, &rec, sizeof(rec)) && rec.size != ERASED))
 		flash_clear_append();
 }
@@ -269,5 +271,6 @@ void varlog_load(void)
 failed:
 	/* Not the same as damaged records. A new log would replace good ones. */
 	unreadable = 1;
+	rt_data.variables_lost = 1;
 	bank_size = 0;
 }

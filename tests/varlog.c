@@ -175,6 +175,7 @@ static void start(void)
 	log_broken = 0;
 	locked = chip_locked = 0;
 	rt_data.at_runtime = 0;
+	rt_data.variables_lost = 0;
 	rt_data.platform.flash = (struct efi_flash){
 		.type = EFI_FLASH_CFI, .size = SIZE, .block = BLOCK
 	};
@@ -439,6 +440,10 @@ static long check_read_errors(void)
 		merge();
 		if (read_fails >= 0)
 			break;
+		/* Reading back what was written can fail without harm */
+		expect(rt_data.variables_lost ||
+		       (has(0, 3, 100) && has(1, 2, 100) && has(2, 4, 100)),
+		       "a read error that nobody notices");
 		if (failed) {
 			expect(put('d', &guid, VISIBLE, 5, 100) == EFI_DEVICE_ERROR,
 			       "a change without the old variables");
