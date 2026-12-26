@@ -391,6 +391,19 @@ def make_log():
     return add_shadow(img, dy=8, blur=9, opacity=95)
 
 
+def make_platform():
+    """A chip on a violet tile."""
+    img = make_rounded_tile((160, 132, 226), (102, 72, 178), (74, 50, 136, 255))
+    d = ImageDraw.Draw(img)
+    white = (244, 248, 255, 255)
+    for k in (98, 128, 158):
+        d.rounded_rectangle((k - 6, 54, k + 6, 202), radius=5, fill=white)
+        d.rounded_rectangle((54, k - 6, 202, k + 6), radius=5, fill=white)
+    d.rounded_rectangle((76, 76, 180, 180), radius=12, fill=white)
+    d.rounded_rectangle((100, 100, 156, 156), radius=8, fill=(112, 82, 188, 255))
+    return add_shadow(img, dy=8, blur=9, opacity=95)
+
+
 def make_lock():
     """Sleek modern Apple-style firmware padlock on pure black background."""
     img = Image.new("RGBA", (SW, SH), (0, 0, 0, 255))
@@ -550,6 +563,7 @@ def main():
         make_security,
         make_system,
         make_log,
+        make_platform,
     ]
     raw_icons = [fn().resize((W, H), Image.Resampling.LANCZOS) for fn in makers]
 
