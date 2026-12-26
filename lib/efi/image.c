@@ -15,12 +15,9 @@
 
 #define PE_SIGNATURE		0x00004550	/* "PE\0\0" */
 #define PE32PLUS_MAGIC		0x20b
+#define PE_DIR_SECURITY		4
 #define PE_DIR_BASERELOC	5
 #define PE_RELOCS_STRIPPED	0x0001
-
-#define SUBSYSTEM_APPLICATION		10
-#define SUBSYSTEM_BOOT_DRIVER		11
-#define SUBSYSTEM_RUNTIME_DRIVER	12
 
 #define REL_ABSOLUTE	0
 #define REL_HIGHLOW	3
@@ -86,6 +83,7 @@ struct image {
 	efi_device_path_t *path;
 	void *entry;
 	uint64_t base;
+	uint64_t link_base;
 	efi_uintn_t pages;
 	uint16_t subsystem;
 	int started;
@@ -156,6 +154,60 @@ static uint32_t check_headers(const uint8_t *file, efi_uintn_t size)
 	return offset;
 }
 
+/* This leaves out the checksum, the signatures, and the entry that tells
+ * where they are. The sections are taken in the order of the file. */
+int efi_hash_image(const void *data, efi_uintn_t size,
+		   void (*update)(void *, const void *, efi_uintn_t),
+		   void *context)
+{
+	const uint8_t *file = data;
+	const struct pe_header *pe;
+	const struct pe_section *s, *next;
+	uint32_t offset = check_headers(file, size), signatures = 0;
+	uint64_t pos, done, last = 0;
+	int i, left = 0;
+
+	if (!offset)
+		return -1;
+	pe = (const struct pe_header *)(file + offset);
+	pos = (const uint8_t *)&pe->checksum - file;
+	update(context, file, pos);
+	pos += sizeof(pe->checksum);
+	if (pe->n_dirs > PE_DIR_SECURITY) {
+		uint64_t entry = (const uint8_t *)&pe->dir[PE_DIR_SECURITY] - file;
+
+		update(context, file + pos, entry - pos);
+		pos = entry + sizeof(pe->dir[0]);
+		signatures = pe->dir[PE_DIR_SECURITY].size;
+	}
+	if (pos > pe->headers_size)
+		return -1;
+	update(context, file + pos, pe->headers_size - pos);
+	done = pe->headers_size;
+
+	s = (const struct pe_section *)((const uint8_t *)pe + 24 +
+					pe->optional_size);
+	for (i = 0; i < pe->n_sections; i++)
+		if (s[i].raw_size)
+			left++;
+	/* Two at the same place would leave some of them out */
+	for (; left; left--) {
+		next = NULL;
+		for (i = 0; i < pe->n_sections; i++)
+			if (s[i].raw_size && s[i].raw_offset >= last &&
+			    (!next || s[i].raw_offset < next->raw_offset))
+				next = &s[i];
+		if (!next || (uint64_t)next->raw_offset + next->raw_size > size)
+			return -1;
+		update(context, file + next->raw_offset, next->raw_size);
+		done += next->raw_size;
+		last = (uint64_t)next->raw_offset + 1;
+	}
+	if (done + signatures < size)
+		update(context, file + done, size - signatures - done);
+	return 0;
+}
+
 static efi_status_t load_pe(struct image *image, const uint8_t *file,
 			    efi_uintn_t size)
 {
@@ -175,15 +227,15 @@ static efi_status_t load_pe(struct image *image, const uint8_t *file,
 		return EFI_UNSUPPORTED;
 
 	switch (pe->subsystem) {
-	case SUBSYSTEM_APPLICATION:
+	case EFI_SUBSYSTEM_APPLICATION:
 		code_type = EFI_LOADER_CODE;
 		data_type = EFI_LOADER_DATA;
 		break;
-	case SUBSYSTEM_BOOT_DRIVER:
+	case EFI_SUBSYSTEM_BOOT_DRIVER:
 		code_type = EFI_BOOT_SERVICES_CODE;
 		data_type = EFI_BOOT_SERVICES_DATA;
 		break;
-	case SUBSYSTEM_RUNTIME_DRIVER:
+	case EFI_SUBSYSTEM_RUNTIME_DRIVER:
 		code_type = EFI_RUNTIME_SERVICES_CODE;
 		data_type = EFI_RUNTIME_SERVICES_DATA;
 		break;
@@ -241,6 +293,7 @@ static efi_status_t load_pe(struct image *image, const uint8_t *file,
 		arch_hooks.sync_icache((char *)base, (char *)base + pe->image_size);
 
 	image->subsystem = pe->subsystem;
+	image->link_base = pe->image_base;
 	image->entry = base + pe->entry;
 	image->info.image_base = base;
 	image->info.image_size = pe->image_size;
@@ -339,6 +392,9 @@ efi_status_t EFIAPI efi_load_image(efi_bool_t boot_policy, efi_handle_t parent,
 	image->info.system_table = &efi_st;
 
 	status = load_pe(image, source, source_size);
+	if (status == EFI_SUCCESS)
+		efi_measure_image(source, source_size, &image->info,
+				  image->link_base, image->subsystem, path);
 	efi_free_pool(data);
 	if (status == EFI_SUCCESS)
 		status = efi_bs.install_multiple(&image->handle,
@@ -417,7 +473,7 @@ efi_status_t EFIAPI efi_start_image(efi_handle_t handle, efi_uintn_t *data_size,
 		efi_free_pool(image->exit_data);
 
 	/* Drivers stay in memory if they were successful */
-	if (image->subsystem == SUBSYSTEM_APPLICATION || status != EFI_SUCCESS)
+	if (image->subsystem == EFI_SUBSYSTEM_APPLICATION || status != EFI_SUCCESS)
 		unload(image);
 	return status;
 }

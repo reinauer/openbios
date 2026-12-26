@@ -17,7 +17,11 @@
 \   (tpm-log)     ( -- addr len )
 \
 \ with the log of what the firmware has measured. The length is that of the
-\ area for it, or 0 without a log. Before a program starts,
+\ area for it, or 0 without a log. The OS finds another one after
+\
+\   (tpm-log!)    ( phys len -- )
+\
+\ Before a program starts,
 \
 \   (tpm-lock)    ( -- )
 \
@@ -198,22 +202,45 @@ false value locked?
   0 swap " (pci-map-io)" (find-xt) ?dup if execute else 2drop then
 ;
 
-: tpm-log ( -- addr len )
-  " (acpi-rsdp)" (find-xt) ?dup 0= if 0 0 exit then
-  execute ?dup 0= if 0 0 exit then
-  h# 10 + log-long@ ?dup 0= if 0 0 exit then
+h# 4c constant /tpm2-table            \ with the place of the log
+
+: tpm2-table ( -- table | 0 )
+  " (acpi-rsdp)" (find-xt) ?dup 0= if 0 exit then
+  execute ?dup 0= if 0 exit then
+  h# 10 + log-long@ ?dup 0= if 0 exit then
   dup h# 24 log-map 4 + log-long@      ( phys len )
   tuck log-map swap                    ( rsdt len )
   h# 24 ?do
-    dup i + log-long@ h# 4c log-map    ( rsdt table )
-    dup " TPM2" comp 0= over 4 + log-long@ h# 4c >= and if
-      nip dup d# 68 + log-long@ swap d# 64 + log-long@  ( phys len )
-      over 0= over 0= or if 2drop 0 0 unloop exit then
-      tuck log-map swap unloop exit
+    dup i + log-long@ /tpm2-table log-map  ( rsdt table )
+    dup " TPM2" comp 0= over 4 + log-long@ /tpm2-table >= and if
+      nip unloop exit
     then
     drop
   4 +loop
-  drop 0 0
+  drop 0
+;
+
+: tpm-log ( -- addr len )
+  tpm2-table ?dup 0= if 0 0 exit then
+  dup d# 68 + log-long@ swap d# 64 + log-long@  ( phys len )
+  over 0= over 0= or if 2drop 0 0 exit then
+  tuck log-map swap
+;
+
+: log-long! ( n addr -- )
+  4 0 do 2dup i + c! swap 8 rshift swap loop
+  2drop
+;
+
+\ The sum of all bytes of a table is 0
+: tpm-log! ( phys len -- )
+  tpm2-table ?dup 0= if 2drop exit then
+  tuck d# 64 + log-long!               ( phys table )
+  2dup d# 68 + log-long!
+  nip 0 over d# 72 + log-long!
+  0 over 9 + c!
+  0 over dup 4 + log-long@ bounds ?do i c@ + loop
+  negate swap 9 + c!
 ;
 
 : tpm-init ( -- )
@@ -222,6 +249,7 @@ false value locked?
   " get-package-path" (find-xt) execute
   /tpm-path min dup to tpm-plen tpm-path swap move
   " (tpm-log)" ['] tpm-log (is-user-word)
+  " (tpm-log!)" ['] tpm-log! (is-user-word)
   " (tpm-lock)" ['] tpm-lock (is-user-word)
   " (tpm-command)" ['] tpm-command (is-user-word)
 ;

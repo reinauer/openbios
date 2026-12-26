@@ -577,6 +577,34 @@ efi_status_t EFIAPI efi_exit(efi_handle_t handle, efi_status_t status,
 			     efi_uintn_t data_size, efi_char16_t *data);
 efi_status_t EFIAPI efi_unload_image(efi_handle_t handle);
 
+#define EFI_SUBSYSTEM_APPLICATION	10
+#define EFI_SUBSYSTEM_BOOT_DRIVER	11
+#define EFI_SUBSYSTEM_RUNTIME_DRIVER	12
+
+/* Call update for all parts of a PE file that its signature covers. Returns
+ * nonzero if the file is not valid. */
+int efi_hash_image(const void *file, efi_uintn_t size,
+		   void (*update)(void *, const void *, efi_uintn_t),
+		   void *context);
+
+/* tcg2.c */
+enum { EFI_EXIT_CALLED, EFI_EXIT_FAILED, EFI_EXIT_DONE };
+#ifdef CONFIG_DRIVER_TPM
+void efi_tcg2_init(void);
+/* A program that has just been loaded from the file */
+void efi_measure_image(const void *file, efi_uintn_t size,
+		       const efi_loaded_image_t *image, uint64_t link_base,
+		       uint32_t subsystem, const efi_device_path_t *path);
+void efi_measure_exit(int step);
+#else
+static inline void efi_tcg2_init(void) {}
+static inline void efi_measure_image(const void *file, efi_uintn_t size,
+				     const efi_loaded_image_t *image,
+				     uint64_t link_base, uint32_t subsystem,
+				     const efi_device_path_t *path) {}
+static inline void efi_measure_exit(int step) {}
+#endif
+
 /* disk.c */
 void efi_disk_init(void);
 /* The next volume with a file system on the device, or on any if it is 0 */
@@ -599,6 +627,12 @@ void efi_putchar(int c);
 int efi_getchar(void);			/* -1 if there is none */
 uint64_t efi_msecs(void);
 void efi_quiesce(void);
+int efi_tpm_there(void);
+/* Returns the length of the answer, or 0 */
+uint32_t efi_tpm_command(const void *cmd, uint32_t len, void *answer,
+			 uint32_t max);
+const void *efi_tpm_log(uint32_t *len);
+void efi_set_tpm_log(const void *log, uint32_t len);
 void *efi_read_fw_cfg(const char *name, uint32_t *size);
 
 struct efi_disk_info {

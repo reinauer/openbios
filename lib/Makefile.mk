@@ -15,7 +15,8 @@ lib-y := \
 
 lib-$(CONFIG_DRIVER_FW_CFG) += fw_cfg.o
 lib-$(CONFIG_OFMEM)         += ofmem_common.o
-lib-$(CONFIG_WIFI)          += $(addprefix wifi/,aes.o hash.o sae.o words.o)
+lib-$(CONFIG_WIFI)          += $(addprefix wifi/,aes.o sae.o words.o)
+lib-$(or $(CONFIG_WIFI),$(CONFIG_DRIVER_TPM)) += wifi/hash.o
 ifneq ($(filter y,$(CONFIG_ARM) $(CONFIG_ARM64) $(CONFIG_RISCV64)),)
 lib-$(if $(CONFIG_HOST_UNIX),,y) += fdt.o startup.o
 endif
@@ -23,6 +24,7 @@ ifeq ($(CONFIG_HOST_UNIX),)
 lib-y                       += elf_info.o heap.o memmap.o runtime.o
 lib-$(CONFIG_COREBOOT)      += coreboot_info.o
 lib-$(CONFIG_EFI)           += $(addprefix efi/,boottime.o bridge.o console.o disk.o file.o graphics.o image.o memory.o runtime_load.o)
+lib-$(if $(CONFIG_DRIVER_TPM),$(CONFIG_EFI)) += efi/tcg2.o sha512.o
 lib-$(if $(CONFIG_ARM64)$(CONFIG_RISCV64),$(CONFIG_EFI)) += efi/qemu_acpi.o
 lib-$(if $(CONFIG_RISCV64),$(CONFIG_EFI)) += efi/riscv.o
 endif

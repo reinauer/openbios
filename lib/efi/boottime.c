@@ -968,8 +968,11 @@ static efi_status_t EFIAPI efi_exit_boot_services(efi_handle_t handle,
 {
 	struct efi_event *e;
 
-	if (key != efi_memory_map_key())
+	efi_measure_exit(EFI_EXIT_CALLED);
+	if (key != efi_memory_map_key()) {
+		efi_measure_exit(EFI_EXIT_FAILED);
 		return EFI_INVALID_PARAMETER;
+	}
 
 	/* Timers stop first */
 	for (e = events; e; e = e->next)
@@ -977,10 +980,13 @@ static efi_status_t EFIAPI efi_exit_boot_services(efi_handle_t handle,
 	signal_guid(&guid_before_exit_boot_services);
 	dispatch();
 	/* The handlers may have changed the memory map */
-	if (key != efi_memory_map_key())
+	if (key != efi_memory_map_key()) {
+		efi_measure_exit(EFI_EXIT_FAILED);
 		return EFI_INVALID_PARAMETER;
+	}
 	signal_guid(&guid_exit_boot_services);
 	dispatch();
+	efi_measure_exit(EFI_EXIT_DONE);
 	efi_quiesce();
 
 	/* No calls into Forth from here on */
