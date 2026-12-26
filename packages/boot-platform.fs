@@ -232,10 +232,11 @@ false value pf-heads?                  \ more than one, so show their names
   drop true
 ;
 
-\ With this one, only SMM can write to the flash. We do not use SMM for it,
-\ so all settings would be read-only from then on, and this one as well.
+\ With this one, only SMM can write to the flash. If we don't use SMM for it,
+\ all settings are read-only from then on, and this one as well.
 : pf-lock? ( row -- flag )
   dup pf-value if drop false exit then
+  " (efi-append)" find-xt if drop false exit then
   pf-rec CF-OPTION-NAME cf-text " bios_lock" $=
 ;
 

@@ -2171,6 +2171,10 @@ def test_platform_options(t, kind):
         # Nothing could be stored any more with this one
         assert re.search(r'\n    Lock +Off', out), out
         equal(values(out), [*old, '40', '7'], 'values at the start')
+        # That is different when coreboot writes to the flash for us
+        c.command(': (efi-append) 0 0 ;')
+        out = setup(c, [])
+        assert re.search(r'\n +\d+\. Lock +Off', out), out
         first = int(re.search(r'(\d+)\. Threads', out).group(1))
 
         def press(row):
