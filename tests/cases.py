@@ -1668,10 +1668,11 @@ def test_two_consoles(t):
         equal(c.command('depth .').split()[0], '0', 'stack depth')
 
 
-@case('display', params=lambda m: ('normal', 'large'))
+@case('display', params=lambda m: ('normal', '1280x1024', '1600x1200',
+                                   '1800x1200', '1920x1080'))
 def test_display(t, size):
-    """What is written to the display can be seen there. With many pixels, the
-    text and the logo are twice as large."""
+    """What is written to the display can be seen there. The text is larger on
+    a large screen, and so is the logo."""
     # The name of a socket has a limited length
     path = os.path.join(t.dir, 'mon')
     with t.boot(['-chardev', 'socket,id=mon,server=on,wait=off,path=' + path,
@@ -1682,18 +1683,21 @@ def test_display(t, size):
         c.command('" screen" open-dev value display')
         assert 'yes' in c.command('display [if] ." y" ." es" [then]')
         cell = 8 * 16
-        if size == 'large':
+        if size != 'normal':
+            width, height = map(int, size.split('x'))
+            font = {1280: 10, 1600: 12, 1800: 14, 1920: 16}[width]
             if 'yes' not in c.command('" set-mode" display ihandle>phandle '
                                       'find-method [if] drop ." y" ." es" '
                                       '[then]'):
                 raise Skip('one mode only')
-            if not number(c, 'd# 1600 d# 1200 depth-bits " set-mode" display '
-                             '$call-method'):
+            if not number(c, 'd# %d d# %d depth-bits " set-mode" display '
+                             '$call-method' % (width, height)):
                 raise Skip('no large mode')
-            cell = 16 * 32
+            cell = 2 * font * font
             equal([number(c, w) for w in ('char-width', 'char-height',
                                           '(logo-scale)')],
-                  [16, 33, 2], 'size of the text')
+                  [font, 2 * font + 1, 1 + (width >= 1600)],
+                  'size of the text')
         bits = number(c, '0 ascii H >font char-height 1- fontbytes * bounds '
                       'do i c@ 8 0 do dup 1 and rot + swap 2/ loop drop loop')
         with socket.socket(socket.AF_UNIX) as monitor:
