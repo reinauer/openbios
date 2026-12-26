@@ -305,10 +305,13 @@ h# 8320 h# edb8 wljoin constant crc-poly
   finish-device
 ;
 
+fload option-store.fs
+
 : nor-flash-init ( -- )
   fmap 0= if exit then
   nor-flash-node
   nor-nvram-init
+  option-store-init
   " (efi-flash)" (find-xt) 0= if
     " (efi-flash)" ['] nor-efi-region (is-user-word)
   then
