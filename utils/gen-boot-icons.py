@@ -330,6 +330,67 @@ def make_shell():
     return add_shadow(img, dy=8, blur=9, opacity=95)
 
 
+def make_setup():
+    """Three sliders on a graphite tile."""
+    img = make_rounded_tile((142, 146, 156), (84, 88, 98), (62, 66, 74, 255))
+    d = ImageDraw.Draw(img)
+    white = (244, 248, 255, 255)
+    for y, knob in ((80, 158), (128, 96), (176, 142)):
+        d.rounded_rectangle((60, y - 5, 196, y + 5), radius=5, fill=white)
+        d.ellipse((knob - 18, y - 18, knob + 18, y + 18), fill=white)
+        d.ellipse((knob - 9, y - 9, knob + 9, y + 9), fill=(96, 100, 110, 255))
+    return add_shadow(img, dy=8, blur=9, opacity=95)
+
+
+def make_startup():
+    """The symbol of a power switch on a green tile."""
+    img = make_rounded_tile((104, 196, 112), (44, 142, 62), (30, 108, 46, 255))
+    d = ImageDraw.Draw(img)
+    white = (244, 248, 255, 255)
+    d.arc((72, 76, 184, 188), start=-52, end=232, fill=white, width=15)
+    d.rounded_rectangle((120, 58, 136, 130), radius=8, fill=white)
+    return add_shadow(img, dy=8, blur=9, opacity=95)
+
+
+def make_security():
+    """A padlock on an orange tile."""
+    img = make_rounded_tile((250, 176, 64), (222, 118, 24), (170, 86, 14, 255))
+    d = ImageDraw.Draw(img)
+    white = (244, 248, 255, 255)
+    d.arc((94, 60, 162, 144), start=180, end=360, fill=white, width=14)
+    d.rectangle((94, 100, 107, 124), fill=white)
+    d.rectangle((149, 100, 162, 124), fill=white)
+    d.rounded_rectangle((76, 116, 180, 194), radius=14, fill=white)
+    d.ellipse((117, 136, 139, 158), fill=(222, 118, 24, 255))
+    d.rounded_rectangle((123, 148, 133, 176), radius=4, fill=(222, 118, 24, 255))
+    return add_shadow(img, dy=8, blur=9, opacity=95)
+
+
+def make_system():
+    """An "i" for information on a blue tile."""
+    img = make_rounded_tile((72, 164, 242), (34, 96, 188), (24, 72, 148, 255))
+    d = ImageDraw.Draw(img)
+    white = (244, 248, 255, 255)
+    d.ellipse((114, 60, 142, 88), fill=white)
+    d.rounded_rectangle((98, 104, 140, 118), radius=6, fill=white)
+    d.rounded_rectangle((118, 104, 140, 190), radius=6, fill=white)
+    d.rounded_rectangle((94, 178, 164, 193), radius=6, fill=white)
+    return add_shadow(img, dy=8, blur=9, opacity=95)
+
+
+def make_log():
+    """A sheet of paper with lines of text."""
+    img = Image.new("RGBA", (SW, SH), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    d.rounded_rectangle((50, 26, 206, 230), radius=16, fill=(250, 250, 252, 255),
+                        outline=(120, 124, 132, 255), width=4)
+    ink = (96, 100, 110, 255)
+    for i, right in enumerate((178, 160, 182, 138, 172, 150, 120)):
+        col = (210, 60, 54, 255) if i == 3 else ink
+        d.rounded_rectangle((76, 56 + i * 22, right, 64 + i * 22), radius=4, fill=col)
+    return add_shadow(img, dy=8, blur=9, opacity=95)
+
+
 def make_lock():
     """Sleek modern Apple-style firmware padlock on pure black background."""
     img = Image.new("RGBA", (SW, SH), (0, 0, 0, 255))
@@ -484,6 +545,11 @@ def main():
         make_badge_bsd,
         make_badge_win,
         make_wifi,
+        make_setup,
+        make_startup,
+        make_security,
+        make_system,
+        make_log,
     ]
     raw_icons = [fn().resize((W, H), Image.Resampling.LANCZOS) for fn in makers]
 

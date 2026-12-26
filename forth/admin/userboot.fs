@@ -83,6 +83,12 @@ defer (boot-menu-xt)
 : boot-menu     ( -- ) interactive-boot ;
 : multi-boot    ( -- ) interactive-boot ;
 
+defer (setup-xt)
+' (no-boot-menu) to (setup-xt)
+
+\ The settings of the firmware, on the screen or as a list
+: setup ( -- ) (setup-xt) ;
+
 \ ---------------------------------------------------------------------------
 \ Keys while the machine starts by itself. On a keyboard, Esc is for the
 \ prompt and F4 for the boot menu. A serial console sends F4 as a sequence

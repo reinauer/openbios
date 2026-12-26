@@ -166,6 +166,11 @@ d# 31 constant COL-PILL-OK     \ #74c476 subtle unlock confirmation ring
 
 d# 240 constant COL-PTR         \ three colors of the mouse pointer
 d# 243 constant COL-BATT-OK     \ #2e9e3c level of a full battery
+d# 244 constant COL-PANEL       \ #d4d4d6 rows of the setup screen
+d# 245 constant COL-ROW-SEL     \ #eeeef0 the selected row
+d# 246 constant COL-LOG-ERR     \ #b02020 errors in the log
+d# 247 constant COL-LOG-WARN    \ #8a5200 warnings in the log
+d# 248 constant COL-DIM         \ #98989c what cannot be changed now
 
 \ Icon IDs matching packages/boot-icons.bin (64x64 hardware media + overlays)
 0  constant ICON-HDD
@@ -183,6 +188,8 @@ d# 243 constant COL-BATT-OK     \ #2e9e3c level of a full battery
 9  constant BADGE-BSD
 10 constant BADGE-WIN
 11 constant ICON-WIFI
+12 constant ICON-SETUP
+13 constant ICON-STARTUP               \ the pages of the setup screen
 
 \ 16 UI palette entries (R, G, B triples for indices 16..31)
 create ui-theme-rgb
@@ -203,8 +210,13 @@ create ui-theme-rgb
   d# 232 c, d# 96  c, d# 96  c,  \ 30 COL-LOCK-ERR
   d# 116 c, d# 196 c, d# 118 c,  \ 31 COL-PILL-OK
 
-create batt-ok-rgb
-  d# 46 c, d# 158 c, d# 60 c,
+create batt-ok-rgb                     \ and the colors behind it
+  d#  46 c, d# 158 c, d#  60 c,
+  d# 212 c, d# 212 c, d# 214 c,
+  d# 238 c, d# 238 c, d# 240 c,
+  d# 176 c, d#  32 c, d#  32 c,
+  d# 138 c, d#  82 c, d#   0 c,
+  d# 152 c, d# 152 c, d# 156 c,
 
 \ Runtime graphics state (allocated on enter, freed on leave)
 0 value saved-pal       \ 768 bytes (256 * 3)
@@ -340,8 +352,8 @@ false value obic-ok?
   ui-theme-rgb cur-pal d# 16 d# 3 * + d# 16 d# 3 * move
   ui-theme-rgb d# 16 d# 16 " set-colors" disp-ih $call-method
 
-  batt-ok-rgb cur-pal COL-BATT-OK d# 3 * + d# 3 move
-  batt-ok-rgb COL-BATT-OK 1 " set-colors" disp-ih $call-method
+  batt-ok-rgb cur-pal COL-BATT-OK d# 3 * + d# 18 move
+  batt-ok-rgb COL-BATT-OK 6 " set-colors" disp-ih $call-method
 
   \ Install OBIC icon palette [obic-base .. obic-base + obic-ncol - 1]
   obic-ok? if
@@ -852,12 +864,13 @@ PW-MAX buffer: gui-pw-buf
 
 0 value pw-px
 0 value pw-rim
+COL-LOCK-BG value pill-canvas          \ behind the field
 
 : draw-pw-pill ( x-off rim-col -- )
   to pw-rim
   pill-x + to pw-px
-  \ Erase wider pill band to pure black so shake leaves zero trails
-  COL-LOCK-BG pill-x d# 10 px - pill-y 2 px - PILL-W d# 20 px + PILL-H 4 px + ui-rect
+  \ Erase a wider band, so that shaking leaves nothing behind
+  pill-canvas pill-x d# 10 px - pill-y 2 px - PILL-W d# 20 px + PILL-H 4 px + ui-rect
   \ Draw bordered rounded pill box (crisp outline)
   pw-rim COL-PILL-BG pw-px pill-y PILL-W PILL-H PILL-R 1 px ui-bordered-rrect
   \ Draw circular right-arrow submit badge inside right end of pill
@@ -1001,6 +1014,7 @@ d# 24  constant ENT-SUB-MAX
 h# 10 constant FLAG-ROOT                \ holds a system, but no boot loader for UEFI
 h# 40 constant FLAG-WIFI
 h# 20 constant FLAG-RAW                 \ no file system that we know
+h# 80 constant FLAG-SETUP
 
 0 constant MEDIA-HDD
 1 constant MEDIA-CD
@@ -1634,8 +1648,9 @@ d# 512 buffer: blk0-buf
       scan-tree-node
     then
   then
-  \ Always append an OpenBIOS Prompt tile as the final item
+  \ The prompt and the settings are always there
   " " " OpenBIOS" " OF Prompt" ICON-SHELL BADGE-NONE FLAG-SHELL add-entry
+  " " " Setup" " Settings" ICON-SETUP BADGE-NONE FLAG-SETUP add-entry
 ;
 
 \ ---------------------------------------------------------------------------
@@ -2552,6 +2567,8 @@ false value wn-looking?
   wifi-name cur-sel set-label
 ;
 
+fload boot-setup.fs
+
 \ ---------------------------------------------------------------------------
 \ Text-Mode Fallback Boot Picker (for -nographic serial consoles)
 \ ---------------------------------------------------------------------------
@@ -2579,7 +2596,11 @@ false value wn-looking?
         h# 31 - dup 0>= over num-entries < and if
           to cur-sel
           cur-sel ent-flags FLAG-SHELL and if exit then
-          try-boot-selected drop
+          cur-sel ent-flags FLAG-SETUP and if
+            run-text-setup
+          else
+            try-boot-selected drop
+          then
         else
           drop
         then
@@ -2625,6 +2646,9 @@ false value wn-looking?
 \ Start the selected entry without a message, unless it fails. Returns false
 \ for the prompt, and true with the menu on the screen again.
 : boot-from-gui ( -- menu? )
+  cur-sel ent-flags FLAG-SETUP and if
+    run-setup-screen draw-picker-screen true exit
+  then
   cur-sel ent-flags FLAG-SHELL and cur-sel ent-path nip 0<= or if
     picker-leave false exit
   then
@@ -2666,6 +2690,8 @@ false value wn-looking?
       endof
       h# 77 of choose-network draw-picker-screen endof         \ w
       h# 57 of choose-network draw-picker-screen endof         \ W
+      h# 73 of run-setup-screen draw-picker-screen endof       \ s
+      h# 53 of run-setup-screen draw-picker-screen endof       \ S
       KEY-PICK of
         cur-sel scroll-off
         click-sel to cur-sel
@@ -2895,6 +2921,13 @@ external
   then
 ;
 
+: setup ( -- )
+  gui-ready? 0= if run-text-setup exit then
+  picker-enter 0= if exit then
+  run-setup-screen
+  picker-leave
+;
+
 \ Start the system on the disk. Returns if the user prefers something else;
 \ the flag tells whether that is the boot menu.
 : start-os ( -- menu? )
@@ -2938,6 +2971,10 @@ headerless
   " boot-menu" (call-boot-menu)
 ;
 
+: (gui-setup) ( -- )
+  " setup" (call-boot-menu)
+;
+
 : (menu-start-os) ( -- menu? )
   " " " boot-menu" find-package if
     open-package ?dup if
@@ -2970,6 +3007,12 @@ headerless
 
 \ Wire deferred hooks in core Forth dictionary if present
 ['] (gui-boot-menu) " (boot-menu-xt)" find-xt ?dup if
+  to-xt ?dup if execute else 2drop then
+else
+  drop
+then
+
+['] (gui-setup) " (setup-xt)" find-xt ?dup if
   to-xt ?dup if execute else 2drop then
 else
   drop
