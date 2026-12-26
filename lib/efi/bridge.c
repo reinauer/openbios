@@ -42,7 +42,14 @@ uint64_t efi_msecs(void)
 
 int efi_secure_wanted(void)
 {
-	return !eword("secure-boot?", 0) && POP();
+	return !eword("secure-boot?", 0) && POP() != 0;
+}
+
+/* See drivers/nor-flash.fs */
+int efi_settings_lost(void)
+{
+	feval("\" (nvram-lost?)\" $find if execute else 2drop false then");
+	return POP() != 0;
 }
 
 #ifdef CONFIG_DRIVER_TPM
@@ -477,12 +484,20 @@ static void secure_state(void)
 		PUSH(0);
 		return;
 	}
+	efi_secure_remember();
 	for (i = 0; i < 4; i++)
 		PUSH(efi_secure_count(i));
 	PUSH(efi_rt->platform.flash.type ? -1 : 0);
 	PUSH(efi_secure_started() ? -1 : 0);
 	PUSH(efi_secure_enforced() ? -1 : 0);
 	PUSH(-1);
+}
+
+/* ( -- ) Before anything can start. The user can still change the setting. */
+static void secure_restore(void)
+{
+	if (efi_settings_lost() && init_variables() && efi_secure_remembered())
+		feval("\" true\" \" secure-boot?\" ($setenv)");
 }
 
 /* ( pk$ kek$ db$ dbx$ -- ok? ) */
@@ -596,6 +611,7 @@ void efi_bind_forth(void)
 	bind_func("(efi-init-program)", init_program);
 	bind_func("(efi-secure?)", secure);
 	bind_func("(secure-state)", secure_state);
+	bind_func("(secure-restore)", secure_restore);
 	bind_func("(secure-install)", secure_install);
 	bind_func("(secure-clear)", secure_clear);
 }

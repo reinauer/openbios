@@ -121,6 +121,11 @@ h# 10 constant /head
 0 value nv-now                         \ copy of the valid slot
 0 value nv-new
 0 value nv-check                       \ for reading back
+false value nv-lost?                   \ was there something we can not read?
+
+: nv-read ( addr offset len -- ok? )
+  chip-read dup 0= if true to nv-lost? then
+;
 
 h# 8320 h# edb8 wljoin constant crc-poly
 
@@ -150,7 +155,7 @@ h# 8320 h# edb8 wljoin constant crc-poly
 : newest-slot ( limit -- slot | -1 )
   -1 to sl-best 0 to sl-seq
   nv-slots 0 ?do
-    nv-check i slot>offset /head chip-read if
+    nv-check i slot>offset /head nv-read if
       nv-check slot-head? if
         nv-check 4 + le-l@             ( limit seq )
         2dup u>= over sl-seq u>= and if
@@ -165,7 +170,7 @@ h# 8320 h# edb8 wljoin constant crc-poly
 ;
 
 : load-slot ( slot -- ok? )
-  nv-now swap slot>offset /slot chip-read
+  nv-now swap slot>offset /slot nv-read
   nv-now slot-head? and
   nv-now slot-crc nv-now d# 12 + le-l@ = and
 ;
@@ -246,7 +251,11 @@ h# 8320 h# edb8 wljoin constant crc-poly
   nv-slot -1 = if empty-nvram else nv-now /head + swap /nv move then
 ;
 
+\ Without the old settings, the new ones would only be the defaults
 : nor-nvram-put ( buf -- )
+  nv-lost? if
+    drop ." The settings could not be read, so changes are not saved" cr exit
+  then
   nv-slot -1 <> if
     dup nv-now /head + /nv same-bytes? if drop exit then
   then
@@ -271,6 +280,8 @@ h# 8320 h# edb8 wljoin constant crc-poly
   chip-efi 2swap /block true
 ;
 
+: nor-nvram-lost? ( -- flag ) nv-lost? ;
+
 : nor-nvram-init ( -- )
   " (arch-nvram-size)" (find-xt) if exit then
   " OPENBIOS_NVRAM" find-region 0= if exit then
@@ -282,6 +293,7 @@ h# 8320 h# edb8 wljoin constant crc-poly
   " (arch-nvram-size)" ['] nor-nvram-size (is-user-word)
   " (arch-nvram-get)"  ['] nor-nvram-get  (is-user-word)
   " (arch-nvram-put)"  ['] nor-nvram-put  (is-user-word)
+  " (nvram-lost?)"     ['] nor-nvram-lost? (is-user-word)
 ;
 
 \ The node. It only reads; the settings are changed with setenv.

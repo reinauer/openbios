@@ -142,6 +142,7 @@ variable QUIESCE-list
 
   boot-colors? (stdout-display?) and 0= if (run-diag) then
 
+  s" (secure-restore)" $find if execute else 2drop then
   s" (security-init)" $find if execute else 2drop then
 
   device-end

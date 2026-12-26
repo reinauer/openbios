@@ -507,6 +507,11 @@ typedef struct {
 						   uint64_t *);
 } efi_runtime_services_t;
 
+/* For variables that belong to the firmware alone */
+#define EFI_GUID_OPENBIOS \
+	{ 0x97e640aa, 0xd376, 0x45b5, \
+	  { 0xaa, 0x07, 0x13, 0xca, 0x21, 0x7f, 0x86, 0xff } }
+
 #define EFI_MAX_CONFIG_TABLES	16
 
 /* The part of the runtime image that the boot services use as well */
@@ -617,6 +622,10 @@ void efi_secure_init(void);
 int efi_secure_enforced(void);
 void efi_secure_start(void);
 int efi_secure_started(void);
+/* A copy of the setting secure-boot? is next to the keys, for a start where
+ * the settings can not be read */
+void efi_secure_remember(void);
+int efi_secure_remembered(void);
 /* For PK, KEK, db and dbx, in this order. The last two return 0 if ok. The
  * first one returns -1 if the list is damaged, and -2 if the variables could
  * not be read. */
@@ -682,6 +691,7 @@ int efi_getchar(void);			/* -1 if there is none */
 uint64_t efi_msecs(void);
 void efi_quiesce(void);
 int efi_secure_wanted(void);		/* the setting secure-boot? */
+int efi_settings_lost(void);		/* could they not be read? */
 int efi_tpm_there(void);
 /* Returns the length of the answer, or 0 */
 uint32_t efi_tpm_command(const void *cmd, uint32_t len, void *answer,

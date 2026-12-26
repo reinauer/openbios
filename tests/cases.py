@@ -1068,6 +1068,50 @@ def test_secure_lost(t, kind):
                 equal(number(c, 'depth'), 0, 'depth')
 
 
+GUID_OPENBIOS = '97e640aa-d376-45b5-aa07-13ca217f86ff'
+
+
+@case('secure-copy', 'efi', params=first_disk)
+def test_secure_copy(t, kind):
+    """The switch for Secure Boot has a copy next to the keys, for a start
+    where the settings can not be read."""
+    if t.machine.target != 'amd64':
+        raise Skip('the test programs are for x86_64')
+    writer = image.efi_variables_app([('SecureBootWanted', b'\0')],
+                                     GUID_OPENBIOS, 3, status=True)
+    disk = image.gpt([(image.ESP, image.fat16({'WRITER.EFI': writer}))])
+    with t.boot(t.disk(kind, disk)) as c:
+        c.command('0 value lost')
+        c.command(': (nvram-lost?) lost ;')
+        c.command(': look (secure-state) clear ;')
+
+        def restored(wanted, why):
+            c.command('setenv secure-boot? false')
+            c.command('true to lost look (secure-restore)')
+            equal(number(c, 'secure-boot? 1 and'), wanted, why)
+            c.command('false to lost')
+        restored(0, 'never switched on')
+        c.command('setenv secure-boot? true')
+        c.command('look')
+        restored(1, 'switched on')
+        restored(1, 'a wrong setting changes nothing')
+        c.command('setenv secure-boot? false')
+        out = c.command('boot disk:1,\\WRITER.EFI')
+        found = re.search(r'returned status (\w+)', out)
+        assert found and int(found.group(1), 16) & 0xffff == 8, out
+        restored(0, 'switched off before the program started')
+        c.command('setenv secure-boot? true')
+        c.command('look')
+        c.command('setenv secure-boot? false')
+        c.command('look')
+        restored(0, 'switched off')
+        c.command('setenv secure-boot? true')
+        c.command('look setenv secure-boot? false')
+        c.command('(secure-restore)')
+        equal(number(c, 'secure-boot? 1 and'), 0, 'the settings are fine')
+        equal(number(c, 'depth'), 0, 'depth')
+
+
 @case('uefi-tpm', 'efi', params=first_disk)
 def test_uefi_tpm(t, kind):
     """What is started is measured into a TPM, after the firmware has given

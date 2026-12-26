@@ -86,6 +86,8 @@ GUID(guid_x509_sha384, 0x7076876e, 0x80c2, 0x4ee6,
 GUID(guid_x509_sha512, 0x446dbf63, 0x2502, 0x4cda,
      0xbc, 0xfa, 0x24, 0x65, 0xd2, 0xb0, 0xfe, 0x9d);
 
+static const efi_guid_t guid_openbios = EFI_GUID_OPENBIOS;
+
 enum { PK, KEK, DB, DBX, N_LISTS };
 
 static const struct {
@@ -696,9 +698,37 @@ void efi_secure_state(void (*measure)(const efi_guid_t *vendor,
 	}
 }
 
+static const efi_char16_t copy_name[] = u"SecureBootWanted";
+
+int efi_secure_remembered(void)
+{
+	efi_runtime_services_t *rt = efi_st.runtime_services;
+	efi_uintn_t size = 1;
+	uint8_t value;
+
+	return rt->get_variable(copy_name, &guid_openbios, NULL, &size,
+				&value) == EFI_SUCCESS && value;
+}
+
+void efi_secure_remember(void)
+{
+	uint8_t value = 1;
+	int wanted = efi_secure_wanted();
+
+	/* Then the setting is not the one that the user has made */
+	if (efi_settings_lost() || efi_rt->variables_lost ||
+	    wanted == efi_secure_remembered())
+		return;
+	if (efi_rt->store_variable(copy_name, &guid_openbios,
+				   wanted ? ATTR_NV | ATTR_BOOT : 0, wanted,
+				   &value) != EFI_SUCCESS)
+		printk("Secure Boot: the setting is not next to the keys\n");
+}
+
 /* Before the first program */
 void efi_secure_start(void)
 {
+	efi_secure_remember();
 	armed = 1;
 	update_state();
 }

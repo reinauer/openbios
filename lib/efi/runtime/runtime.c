@@ -366,7 +366,10 @@ static int is_secure(const efi_char16_t *name, const efi_guid_t *vendor)
 	static const efi_guid_t guid_security =
 		{ 0xd719b2cb, 0x3d3a, 0x4596,
 		  { 0xa3, 0xbc, 0xda, 0xd0, 0x0e, 0x67, 0x65, 0x6f } };
+	static const efi_guid_t guid_openbios = EFI_GUID_OPENBIOS;
 
+	if (same_guid(vendor, &guid_openbios))
+		return 1;
 	if (same_guid(vendor, &guid_security))
 		return same_name(name, u"db") || same_name(name, u"dbx");
 	return same_guid(vendor, &guid_global) &&
