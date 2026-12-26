@@ -2083,6 +2083,18 @@ def test_map_in(t):
         assert checked, addrs
 
 
+@case('open-close')
+def test_open_close(t):
+    """An instance goes away when it is closed: the next one is in the same
+    place, however often this happens."""
+    with t.boot() as c:
+        c.command(': once ( -- ih ) " /packages/elf-loader" open-dev '
+                  'dup close-dev ;')
+        c.command('once drop once value first')
+        c.command(': often true 100 0 do once first = and loop ;')
+        equal(number(c, 'often 1 and'), 1, 'same place')
+
+
 @case('display-instance')
 def test_display_instance(t):
     """The instance to draw with is one that is still open, also after the

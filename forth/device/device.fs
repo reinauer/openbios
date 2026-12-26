@@ -158,9 +158,6 @@ variable device-tree
 : create-instance ( phandle -- ihandle|0 )
   dup >dn.isize @ ['] alloc-mem catch if 2drop 0 exit then
   >r
-  \ we need to save the size in order to be able to release it properly
-  dup >dn.isize @ r@ >in.alloced-size !
-
   \ clear memory (we only need to clear the head; all other data is copied)
   r@ inst-node.size 0 fill
   
@@ -172,6 +169,8 @@ variable device-tree
 
   \ instantiate 
   dup >dn.itemplate r@ inst-node.size move
+  \ we need to save the size in order to be able to release it properly
+  dup >dn.isize @ r@ >in.alloced-size !
   r@ r@ >in.instance-data !
   my-self r@ >in.my-parent !
   drop
