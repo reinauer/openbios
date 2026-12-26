@@ -489,6 +489,9 @@ static void boot_device(void)
 	if (!init_once())
 		return;
 	lock_tpm();
+	if (efi_boot_entries(device))
+		return;
+	efi_no_fallback_reset();
 	while ((volume = efi_next_volume(volume, device))) {
 		dp = efi_append_node(efi_get_protocol(volume, &efi_guid_device_path),
 				     EFI_DP_MEDIA, EFI_DP_FILE, path, sizeof(path));

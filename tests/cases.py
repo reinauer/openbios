@@ -746,6 +746,38 @@ def test_uefi(t, kind):
         equal(c.command('1 2 + .').split()[0], '3', 'prompt after the program')
 
 
+@case('boot-entries', 'efi', params=first_disk)
+def test_boot_entries(t, kind):
+    """Boot entries in UEFI variables go before the default boot loader. An
+    entry can be for the next start only."""
+    if t.machine.target != 'amd64':
+        raise Skip('the test program is for x86_64')
+
+    def number(*n):
+        return struct.pack('<%dH' % len(n), *n)
+    setter = image.efi_variables_app([
+        ('Boot0001', image.boot_entry('\\ONE.EFI', 1, active=False)),
+        ('Boot00AB', image.boot_entry('\\TWO.EFI', 1)),
+        # The first two are missing and not active
+        ('BootOrder', number(5, 1, 0xab)),
+        ('BootNext', number(1))])
+    esp = image.fat16({
+        'EFI/BOOT/BOOTX64.EFI': image.efi_app('x86_64', 'The default\r\n'),
+        'SET.EFI': setter,
+        'ONE.EFI': image.efi_app('x86_64', 'Number one\r\n'),
+        'TWO.EFI': image.efi_app('x86_64', 'Number two\r\n')})
+    disk = image.gpt([(image.ESP, esp)])
+    with t.boot(t.disk(kind, disk)) as c:
+        names = ('The default', 'Number one', 'Number two')
+        for command, wanted in (('efi-boot', 0),
+                                ('boot disk:1,\\SET.EFI', None),
+                                ('efi-boot', 1), ('efi-boot', 2),
+                                ('efi-boot', 2)):
+            out = c.command(command)
+            equal([n for n in names if n in out],
+                  [] if wanted is None else [names[wanted]], command)
+
+
 @case('uefi-tpm', 'efi', params=first_disk)
 def test_uefi_tpm(t, kind):
     """What is started is measured into a TPM, after the firmware has given
@@ -2003,7 +2035,8 @@ def test_tpm_page(t, kind):
         '1 of control! endof 5 of data! endof '
         '>r 2drop fault r> endcase ;',
         ': phase ( -- n ) left if 90 exit then ended if 80 exit then '
-        'in-n 0= if 40 exit then in-n 6 < if 88 exit then in-n cmd 5 + c@ < if 88 else 80 then ;',
+        'in-n 0= if 40 exit then in-n 6 < if 88 exit then '
+        'in-n cmd 5 + c@ < if 88 else 80 then ;',
         ': status ( -- addr ) st 4 0 fill phase st c! '
         'left if left 3f min else 3f then st 1+ c! st ;',
         'create id e0 c, 1a c, 28 c, 0 c,',
