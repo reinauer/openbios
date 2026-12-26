@@ -429,6 +429,9 @@ variable loader-list
     exit
   then
 
+  \ The TPM shall not take the program for the firmware
+  s" (tpm-lock)" $find if execute else 2drop then
+
   \ Call any architecture-specific code
   s" (arch-go)" $find if
     execute
