@@ -64,6 +64,7 @@ ICON_NAMES = [
     "b_bsd",
     "b_win",
     "wifi",
+    "tpm",
 ]
 
 
@@ -404,6 +405,19 @@ def make_platform():
     return add_shadow(img, dy=8, blur=9, opacity=95)
 
 
+def make_tpm():
+    """A key on a gold tile."""
+    img = make_rounded_tile((238, 196, 92), (196, 138, 30), (140, 94, 14, 255))
+    d = ImageDraw.Draw(img)
+    white = (255, 252, 244, 255)
+    d.ellipse((56, 90, 132, 166), fill=white)
+    d.ellipse((78, 112, 110, 144), fill=(212, 158, 48, 255))
+    d.rounded_rectangle((122, 119, 204, 137), radius=6, fill=white)
+    d.rounded_rectangle((184, 128, 202, 166), radius=6, fill=white)
+    d.rounded_rectangle((154, 128, 170, 156), radius=6, fill=white)
+    return add_shadow(img, dy=8, blur=9, opacity=95)
+
+
 def make_lock():
     """Sleek modern Apple-style firmware padlock on pure black background."""
     img = Image.new("RGBA", (SW, SH), (0, 0, 0, 255))
@@ -564,6 +578,7 @@ def main():
         make_system,
         make_log,
         make_platform,
+        make_tpm,
     ]
     raw_icons = [fn().resize((W, H), Image.Resampling.LANCZOS) for fn in makers]
 
