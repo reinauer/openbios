@@ -333,7 +333,10 @@ create volume-guid
 
 : option-store-init ( -- )
   " (option@)" (find-xt) if exit then
-  " SMMSTORE" find-region 0= if exit then
+  \ With more in that region, only a part of it is for the options
+  " SMMSTORE_OPTIONS" find-region 0= if
+    " SMMSTORE" find-region 0= if exit then
+  then
   dup /os-block 1- and if 2drop exit then
   to os-size to os-offset
   " (option@)"     ['] option@      (is-user-word)

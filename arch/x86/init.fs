@@ -54,6 +54,20 @@ false value screen-console?            \ no serial port, but a framebuffer
   finish-device
 [THEN]
 
+[IFDEF] CONFIG_DRIVER_SMM_FLASH
+  \ This has to come before the drivers for the flash chip
+  " /firmware/coreboot" find-dev if
+    " smmstore-command" rot get-package-property 0= if
+      2drop
+      " /" find-device
+      new-device
+        " smm-flash" device-name
+        " smm-flash" eval-fcode-module
+      finish-device
+    then
+  then
+[THEN]
+
 [IFDEF] CONFIG_DRIVER_PCI
   " /" find-device
   " /" open-dev to my-self
