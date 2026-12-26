@@ -295,6 +295,17 @@ static void vtf_bind_builtin_cfunc(const char *name, void (*fn)(void))
 	enterforth(is_cfunc);
 }
 
+/* Executing a variable gives its address */
+static void vtf_set_variable(const char *name, uintptr_t value)
+{
+	xt_t xt = findword(name);
+
+	if (!xt)
+		return;
+	enterforth(xt);
+	*(uintptr_t *)cell2pointer(POP()) = value;
+}
+
 static struct vtf_host_ops ob_host_ops = {
 	.ob_emit        = ob_host_emit,
 	.ob_type        = ob_host_type,
@@ -430,6 +441,11 @@ int vtf_load_image(const void *image, uintptr_t image_size)
 	/* Run OB-BOOT-INIT inside VTForth to wire system & JIT hooks */
 	if (hdr->init_off)
 		enterforth((xt_t)(uintptr_t)(vtf_arena + hdr->init_off));
+
+	/* Tell the kernel where the regions of the arena end */
+	vtf_set_variable("D-END", (uintptr_t)(vtf_arena + VTF_ARENA_META_OFF));
+	vtf_set_variable("M-END", (uintptr_t)(vtf_arena + VTF_ARENA_STACK_OFF));
+	vtf_set_variable("C-END", (uintptr_t)(vtf_arena + VTF_ARENA_DATA_OFF));
 
 	/* Register architecture port I/O primitives used by pci.fs and table.fs */
 	vtf_bind_builtin_cfunc("ioc@", ob_ioc_fetch);

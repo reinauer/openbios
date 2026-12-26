@@ -91,6 +91,7 @@ defer value>sym ( n1 -- n1 false | n2 addr len true )
        -4 of s" Stack Underflow." type clear endof
        -5 of s" Return Stack Overflow." type endof
        -6 of s" Return Stack Underflow." type endof
+       -8 of s" dictionary full." type endof
       -13 of s" undefined word." type endof
       -15 of s" out of memory." type endof
       -21 of s" undefined method." type endof
