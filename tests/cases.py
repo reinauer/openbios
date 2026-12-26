@@ -2139,6 +2139,167 @@ def test_varlog(t):
     assert out.returncode == 0 and 'PASS' in out.stdout, out.stdout
 
 
+@case('signatures', 'efi')
+def test_signatures(t):
+    """Signed programs and data: who has signed them, and what is refused."""
+    cc, tool = shutil.which('cc'), shutil.which('openssl')
+    if t.machine.name != 'amd64-q35':
+        raise Skip('the same on all machines')
+    if not cc or not tool:
+        raise Skip('no C compiler or OpenSSL for the host')
+
+    def run(*args):
+        r = subprocess.run(args, cwd=t.dir, capture_output=True, text=True)
+        assert r.returncode == 0, '%s: %s' % (args, r.stderr)
+        return r.stdout
+    os.mkdir(t.path('asm'))
+    os.mkdir(t.path('libc'))
+    for name, text in (('asm/types.h', '#include <stdint.h>\n'),
+                       ('libc/string.h', '#include <string.h>\n'),
+                       ('config.h', '')):
+        with open(t.path(name), 'w') as f:
+            f.write(text)
+    run(cc, '-O2', '-g', '-Wall', '-fsanitize=address,undefined',
+        '-fno-sanitize-recover', '-I', t.dir,
+        '-I', os.path.join(ROOT, 'include'), '-o', 'check',
+        os.path.join(HERE, 'signature.c'))
+
+    def certificate(name, issuer=None, ca=True, bits=2048, digest='sha256',
+                    subject=None):
+        with open(t.path('ext'), 'w') as f:
+            f.write('basicConstraints=critical,CA:%s\n' %
+                    ('TRUE' if ca else 'FALSE'))
+        run(tool, 'req', '-newkey', 'rsa:%d' % bits, '-nodes', '-subj',
+            '/CN=' + (subject or name), '-keyout', name + '.key',
+            '-out', 'csr')
+        sign = (['-CA', issuer + '.pem', '-CAkey', issuer + '.key'] if issuer
+                else ['-signkey', name + '.key'])
+        run(tool, 'x509', '-req', '-in', 'csr', '-days', '1', '-extfile',
+            'ext', '-set_serial', str(1000 + len(name)), '-' + digest,
+            '-out', name + '.pem', *sign)
+        run(tool, 'x509', '-in', name + '.pem', '-outform', 'DER', '-out',
+            name + '.der')
+    certificate('root')
+    certificate('middle', 'root', bits=3072, digest='sha384')
+    certificate('signer', 'middle', ca=False, digest='sha512')
+    certificate('big', 'root', ca=False, bits=4096)
+    certificate('fake', subject='root')         # the right name only
+    certificate('below', 'signer', ca=False)    # signer must not do that
+    certificate('small', 'root', ca=False, bits=1024)
+    certificate('old', 'root', ca=False, digest='sha1')
+
+    content = image.pattern(500)
+    with open(t.path('content'), 'wb') as f:
+        f.write(content)
+    with open(t.path('changed'), 'wb') as f:
+        f.write(content[:-1] + b'x')
+
+    def sign(name, signer, *args, others=()):
+        with open(t.path('others'), 'w') as f:
+            for x in others:
+                with open(t.path(x + '.pem')) as g:
+                    f.write(g.read())
+        run(tool, 'cms', '-sign', '-binary', '-in', 'content', '-outform',
+            'DER', '-signer', signer + '.pem', '-inkey', signer + '.key',
+            '-out', name, *args,
+            *(['-certfile', 'others'] if others else []))
+
+    def check(name, what, digest, *anchors):
+        return run('./check', name, what, digest,
+                   *(a + '.der' for a in anchors)).strip()
+    sign('apart', 'signer', others=['middle'])
+    for anchors, answer in ((['root'], 'good'), (['middle'], 'good'),
+                            (['signer'], 'good'), (['big', 'root'], 'good'),
+                            ([], 'not trusted'), (['big'], 'not trusted'),
+                            (['fake'], 'not trusted')):
+        equal(check('apart', 'content', '-', *anchors), answer, anchors)
+    equal(check('apart', 'changed', '-', 'root'), 'bad signature', 'changed')
+    equal(check('apart', '-', '-', 'root'), 'bad signature', 'no content')
+    sign('missing', 'signer')
+    equal(check('missing', 'content', '-', 'root'), 'not trusted',
+          'without the certificate between')
+    equal(check('missing', 'content', '-', 'middle'), 'good', 'its issuer')
+    sign('plain', 'big', '-noattr', '-md', 'sha512')
+    equal(check('plain', 'content', '-', 'root'), 'good', 'no attributes')
+    equal(check('plain', 'changed', '-', 'root'), 'bad signature',
+          'no attributes, changed')
+
+    # All of the padding counts. Else signatures can be made without the key
+    # if the exponent is small.
+    info = (bytes.fromhex('3051300d060960864801650304020305000440') +
+            hashlib.sha512(content).digest())
+    with open(t.path('plain'), 'rb') as f:
+        plain = f.read()
+    for block, answer in (
+            (b'\0\1' + b'\xff' * (509 - len(info)) + b'\0' + info, 'good'),
+            (b'\0\1' + b'\xff' * 8 + b'\0' + bytes(501 - len(info)) + info,
+             'bad signature'),
+            ((b'\0\1' + b'\xff' * 8 + b'\0' + info).ljust(512, b'\0'),
+             'bad signature')):
+        with open(t.path('block'), 'wb') as f:
+            f.write(block)
+        run(tool, 'pkeyutl', '-decrypt', '-inkey', 'big.key', '-in', 'block',
+            '-pkeyopt', 'rsa_padding_mode:none', '-out', 'forged')
+        with open(t.path('forged'), 'rb') as f:
+            forged = f.read()
+        with open(t.path('plain'), 'wb') as f:
+            f.write(plain[:-512] + forged)
+        equal(check('plain', 'content', '-', 'root'), answer, 'padding')
+
+    sign('below.p7', 'below', others=['signer', 'middle'])
+    for anchor in 'root', 'signer':
+        equal(check('below.p7', 'content', '-', anchor), 'not trusted',
+              'signed by one that is no authority')
+    sign('small.p7', 'small')
+    equal(check('small.p7', 'content', '-', 'root'), 'bad signature',
+          'small key')
+    sign('old.p7', 'old')
+    equal(check('old.p7', 'content', '-', 'root'), 'not trusted', 'SHA-1')
+
+    # A program has the digest in its content, in a sequence. OpenSSL makes a
+    # string of it, which has a different tag, but the tag is not signed.
+    digest = hashlib.sha256(b'a program').digest()
+
+    def der(tag, *parts):
+        body = b''.join(parts)
+        assert len(body) < 128
+        return bytes([tag, len(body)]) + body
+    inner = (der(0x30, b'\6\x0a+\6\1\4\1\x827\2\1\x0f') +
+             der(0x30, der(0x30, b'\6\x09`\x86H\1e\3\4\2\1', b'\5\0'),
+                 der(4, digest)))
+    with open(t.path('content'), 'wb') as f:
+        f.write(inner)
+    sign('string', 'signer', '-nodetach', '-econtent_type',
+         '1.3.6.1.4.1.311.2.1.4', others=['middle'])
+    with open(t.path('string'), 'rb') as f:
+        data = f.read()
+    head = bytes([4, len(inner)]) + inner
+    assert data.count(head) == 1
+    data = data.replace(head, b'\x30' + head[1:])
+    with open(t.path('program'), 'wb') as f:
+        f.write(data)
+    text = digest.hex()
+    equal(check('program', '-', text, 'root'), 'good', 'program')
+    equal(check('program', '-', '0' * 64, 'root'), 'bad digest', 'other one')
+    equal(check('program', 'content', text, 'root'), 'bad signature',
+          'content twice')
+    equal(check('apart', 'changed', text, 'root'), 'bad signature',
+          'a signature for something else')
+
+    out = run('./check', 'damage', 'program', '-', text, 'root.der').split()
+    equal(out.pop(), 'done', 'end')
+    assert 'cut' not in out, out
+    signed = [inner]
+    for name in 'signer', 'middle':
+        with open(t.path(name + '.der'), 'rb') as f:
+            signed.append(f.read())
+    signed.append(data[-256:])
+    for part in signed:
+        at = data.index(part)
+        bad = [x for x in out if at <= int(x) < at + len(part)]
+        assert not bad, 'changes at %s do not matter' % bad
+
+
 @case('available', 'mac')
 def test_available(t):
     """The hash table of the firmware is not free memory."""
