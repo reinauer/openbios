@@ -44,7 +44,7 @@ h# f00 constant REG-ID
 ;
 
 : first-chunk ( burst -- n ) d# 10 min ;
-h# 1000 constant max-chunk
+: next-chunk ( burst -- n ) ;
 
 fload tpm-fifo.fs
 

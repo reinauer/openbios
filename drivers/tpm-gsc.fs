@@ -31,7 +31,6 @@ d# 20 constant READY-MS
 0 value ready-port
 0 value ready-mask                     \ 0 if we cannot see it
 0 value ready-end
-d# 62 constant max-chunk               \ and the address, in 63 bytes
 d# 64 buffer: gsc-buf
 
 : my-target ( -- n )
@@ -71,10 +70,19 @@ d# 64 buffer: gsc-buf
   until
 ;
 
+\ The chip does not answer when it sleeps, but wakes up
+: gsc-send ( n -- ok? )
+  3 0 do
+    gsc-buf over 0 0 gsc-transfer if drop true unloop exit then
+    1 ms
+  loop
+  drop false
+;
+
 : tpm-read ( addr len reg -- ok? )
   gsc-buf c!
   expect-ready
-  gsc-buf 1 0 0 gsc-transfer 0= if 2drop false exit then
+  1 gsc-send 0= if 2drop false exit then
   wait-ready
   0 0 2swap gsc-transfer
 ;
@@ -83,12 +91,15 @@ d# 64 buffer: gsc-buf
   gsc-buf c!
   dup >r gsc-buf 1+ swap move
   expect-ready
-  gsc-buf r> 1+ 0 0 gsc-transfer
+  r> 1+ gsc-send
   wait-ready
 ;
 
 \ All that it offers has to be read at once
 : first-chunk ( burst -- n ) ;
+
+\ The address of the register counts as well
+: next-chunk ( burst -- n ) d# 63 min 1- 1 max ;
 
 fload tpm-fifo.fs
 

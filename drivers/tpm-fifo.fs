@@ -6,7 +6,7 @@
 \   tpm-write   ( addr len reg -- ok? )
 \   REG-ACCESS REG-STS REG-FIFO        the registers of locality 0
 \   first-chunk ( burst -- n )         bytes to read of an answer at first
-\   max-chunk                          the most bytes to write at once
+\   next-chunk ( burst -- n )          the most bytes to write at once
 \
 \ and gets
 \
@@ -125,7 +125,7 @@ h# 08 constant STS-EXPECT
   0                                    \ not valid before the first byte
   begin c-len while                    ( mask )
     d# 2000 wait-burst 0= if false exit then
-    tpm-burst max-chunk min c-len min  ( n )
+    tpm-burst next-chunk c-len min  ( n )
     c-addr over REG-FIFO tpm-write 0= if drop false exit then
     c-len over - to c-len c-addr + to c-addr
     STS-VALID
