@@ -5,6 +5,7 @@
 # See the file "COPYING" for further information about
 # the copyright and warranty status of this work.
 
+import hashlib
 import math
 import os
 import re
@@ -743,6 +744,68 @@ def test_uefi(t, kind):
         out = c.command('boot disk:1,\\EFI\\BOOT\\%s.EFI' % name)
         assert 'Hello from UEFI' in out, out
         equal(c.command('1 2 + .').split()[0], '3', 'prompt after the program')
+
+
+@case('uefi-tpm', 'efi', params=first_disk)
+def test_uefi_tpm(t, kind):
+    """What is started is measured into a TPM, after the firmware has given
+    up its rights. The TPM is not real, but prints what it is told."""
+    if t.machine.target != 'amd64':
+        raise Skip('no driver')
+    app = image.efi_app('x86_64', 'Hello from UEFI\r\n')
+    # Not where it would be started before the TPM is there
+    esp = image.fat16({'EFI/TEST/APP.EFI': app})
+    disk = image.gpt([(image.ESP, esp)])
+
+    data = {
+        'maker': tpm_answer(b'\1' + struct.pack('>IIII', 6, 1, 0x105,
+                                                0x54455354)),
+        'banks': tpm_answer(b'\0' + struct.pack('>II', 5, 3) +
+                            b'\0\x04\3\0\0\0' + b'\0\x0b\3\xff\xff\xff' +
+                            b'\0\x0c\3\xff\xff\xff'),
+        'done': tpm_answer(b'\0\0\0\0' + b'\0\0\1\0\0', 0x8002),
+    }
+    lines = ['hex']
+    for name, value in data.items():
+        lines.append('create %s-data' % name)
+        lines += [' '.join('%x c,' % b for b in value[i:i + 16])
+                  for i in range(0, len(value), 16)]
+        lines.append(': %s %s-data %x ;' % (name, name, len(value)))
+    lines += [
+        ': hex. ( addr n -- ) base @ >r hex '
+        'bounds ?do i c@ 0 <# # # #> type loop r> base ! ;',
+        ': extend ( cmd len -- ) cr ." PCR" swap a + over a - hex. drop ;',
+        ': run ( cmd len -- addr n ) over 9 + c@ 82 = if extend done exit then '
+        'drop d + c@ 5 = if banks else maker then ;',
+        ': (tpm-command) ( cmd n answer max -- n ) drop >r run '
+        'tuck r> swap move ;',
+        ': (tpm-log) 0 0 ;',
+        ': (tpm-log!) 2drop ;',
+        ': (tpm-lock) cr ." LOCKED" ;',
+        'decimal']
+
+    # The signature of a program does not cover the checksum and its own place
+    pe = 64 + 24
+    signed = app[:pe + 64] + app[pe + 68:pe + 144] + app[pe + 152:]
+
+    def extended(pcr, what):
+        return (pcr, hashlib.sha256(what).hexdigest(),
+                hashlib.sha384(what).hexdigest())
+    wanted = ([extended(4, b'Calling EFI Application from Boot Option')] +
+              [extended(i, bytes(4)) for i in range(8)] +
+              [extended(4, signed)])
+
+    with t.boot(t.disk(kind, disk)) as c:
+        for line in lines:
+            out = c.command(line)
+            assert 'undefined' not in out, out
+        out = c.command('boot disk:1,\\EFI\\TEST\\APP.EFI')
+        assert 'Hello from UEFI' in out, out
+        assert out.index('LOCKED') < out.index('Hello'), out
+        found = [(int(pcr, 16), a, b) for pcr, a, b in
+                 re.findall(r'pcr(\w{8})00000009400000090000000000'
+                            r'00000002000b(\w{64})000c(\w{96})', out.lower())]
+        equal(found, wanted, 'measurements')
 
 
 @case('menu-uefi', 'efi', params=first_disk)

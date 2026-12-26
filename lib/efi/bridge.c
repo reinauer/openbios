@@ -40,6 +40,54 @@ uint64_t efi_msecs(void)
 	return POP();
 }
 
+#ifdef CONFIG_DRIVER_TPM
+int efi_tpm_there(void)
+{
+	feval("\" (tpm-command)\" $find if drop true else 2drop false then");
+	return POP() != 0;
+}
+
+/* See drivers/tpm-fifo.fs */
+uint32_t efi_tpm_command(const void *cmd, uint32_t len, void *answer,
+			 uint32_t max)
+{
+	PUSH(pointer2cell(cmd));
+	PUSH(len);
+	PUSH(pointer2cell(answer));
+	PUSH(max);
+	if (eword("(tpm-command)", 4))
+		return 0;
+	return POP();
+}
+
+const void *efi_tpm_log(uint32_t *len)
+{
+	ucell addr;
+
+	if (eword("(tpm-log)", 0))
+		return NULL;
+	*len = POP();
+	addr = POP();
+	return *len ? cell2pointer(addr) : NULL;
+}
+
+/* Linux looks for the log in the ACPI table first */
+void efi_set_tpm_log(const void *log, uint32_t len)
+{
+	PUSH(pointer2cell(log));
+	PUSH(len);
+	eword("(tpm-log!)", 2);
+}
+
+static void lock_tpm(void)
+{
+	if (efi_tpm_there())
+		eword("(tpm-lock)", 0);
+}
+#else
+static void lock_tpm(void) {}
+#endif
+
 /* Read a file from QEMU. The caller frees it. */
 void *efi_read_fw_cfg(const char *name, uint32_t *size)
 {
@@ -374,6 +422,7 @@ static int init_once(void)
 	efi_console_init();
 	efi_graphics_init();
 	efi_disk_init();
+	efi_tcg2_init();
 	return 1;
 }
 
@@ -439,6 +488,7 @@ static void boot_device(void)
 
 	if (!init_once())
 		return;
+	lock_tpm();
 	while ((volume = efi_next_volume(volume, device))) {
 		dp = efi_append_node(efi_get_protocol(volume, &efi_guid_device_path),
 				     EFI_DP_MEDIA, EFI_DP_FILE, path, sizeof(path));
