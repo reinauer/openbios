@@ -29,7 +29,9 @@ void arch_efi_platform(struct efi_platform *p)
 			p->rtc = p->rtc << 8 | reg[i];
 
 	p->boot_hart = riscv64_boot_hartid;
+#ifdef CONFIG_DRIVER_FW_CFG
 	p->smbios3 = efi_qemu_smbios3();
+#endif
 	if (fdt_valid(dtb))
 		p->dtb = dtb;
 }
