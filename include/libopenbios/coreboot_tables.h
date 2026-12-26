@@ -156,6 +156,19 @@ struct cb_framebuffer {
 #define CB_TPM_FIFO_I2C		1
 #define CB_TPM_READY_IO		1
 
+/* Flash that only the code in system management mode can write to */
+struct cb_smmstore {
+	uint32_t tag;
+	uint32_t size;
+	uint32_t num_blocks;
+	uint32_t block_size;
+	uint32_t mmap_low;
+	uint32_t com_buffer;
+	uint32_t com_buffer_size;
+	uint8_t apm_cmd;
+	uint8_t unused[3];
+};
+
 struct cb_tpm_fifo {
 	uint32_t tag;
 	uint32_t size;
@@ -264,6 +277,7 @@ struct coreboot_info {
 	uint64_t acpi_rsdp;
 	uint64_t options;
 	uint32_t tpm_ready_port;	/* tells when the TPM is ready */
+	struct cb_smmstore smmstore;	/* size is 0 if it is not there */
 	uint32_t tpm_ready_mask;
 	uint64_t pcie_ecam_base;
 	uint32_t tsc_khz;

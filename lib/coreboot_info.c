@@ -315,6 +315,16 @@ static int parse_cb_table_depth(const struct cb_header *head,
 			}
 			break;
 
+		case CB_TAG_SMMSTOREV2: {
+			const struct cb_smmstore *s =
+				(const struct cb_smmstore *)rec;
+
+			if (rec->size >= sizeof(*s) && s->com_buffer &&
+			    s->com_buffer_size >= s->block_size)
+				cb->smmstore = *s;
+			break;
+		}
+
 		case CB_TAG_CFR_ROOT:
 			/* The setup screen reads the records of the options */
 			cb->options = virt_to_phys((void *)(uintptr_t)rec);
@@ -481,6 +491,16 @@ void coreboot_dt_init(const struct sys_info *info)
 				 cb->tpm_ready_port);
 		set_int_property(get_cur_dev(), "tpm-ready-mask",
 				 cb->tpm_ready_mask);
+	}
+	if (cb->smmstore.size) {
+		set_int_property(get_cur_dev(), "smmstore-blocks",
+				 cb->smmstore.num_blocks);
+		set_int_property(get_cur_dev(), "smmstore-block-size",
+				 cb->smmstore.block_size);
+		set_int_property(get_cur_dev(), "smmstore-buffer-phys",
+				 cb->smmstore.com_buffer);
+		set_int_property(get_cur_dev(), "smmstore-command",
+				 cb->smmstore.apm_cmd);
 	}
 	if (cb->options)
 		set_int_property(get_cur_dev(), "options",
