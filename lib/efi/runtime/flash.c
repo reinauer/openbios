@@ -305,14 +305,25 @@ static int smm_call(unsigned int command, uint32_t place, uint32_t a,
 {
 #ifdef __x86_64__
 	volatile struct smm_params *p = (void *)(flash.regs + place);
-	uint32_t eax = command << 8 | flash.smi_command;
+	uint32_t request = command << 8 | flash.smi_command, eax;
+	int i, j;
 
 	p->a = a;
 	p->b = b;
 	p->c = c;
-	__asm__ __volatile__("outb %%al, $0xb2"
-			     : "+a" (eax) : "b" ((uint64_t)flash.buffer + place)
-			     : "memory");
+	/* With a processor that has not left SMM yet after the last call, the
+	 * request can get lost. Then the register still has the command. */
+	for (i = 0; i < 1000; i++) {
+		eax = request;
+		__asm__ __volatile__("outb %%al, $0xb2"
+				     : "+a" (eax)
+				     : "b" ((uint64_t)flash.buffer + place)
+				     : "memory");
+		if (eax != request)
+			break;
+		for (j = 0; j < 1000; j++)
+			__asm__ __volatile__("pause");
+	}
 	return (uint8_t)eax ? -1 : 0;
 #else
 	return -1;

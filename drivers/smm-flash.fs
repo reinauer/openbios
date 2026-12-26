@@ -44,10 +44,16 @@ false value locked?
 
 d# 16 buffer: params
 
+\ A processor that has not left SMM yet after the last call can make the
+\ request get lost. Then we get our command back.
 : smm-call ( command -- ok? )
   8 lshift st-command or
-  params virt>phys-xt execute swap smi-xt execute
-  h# ff and 0=
+  d# 100 0 do
+    params virt>phys-xt execute over smi-xt execute   ( request result )
+    2dup <> if nip h# ff and 0= unloop exit then
+    drop 1 ms
+  loop
+  drop false
 ;
 
 : in-store? ( offset len -- flag )
