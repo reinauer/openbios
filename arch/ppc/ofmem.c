@@ -82,8 +82,14 @@ static int is_ppc64(void)
 #ifdef __powerpc64__
     return 1;
 #elif defined(CONFIG_PPC_64BITSUPPORT)
-    unsigned int pvr = mfpvr();
-    return ((pvr >= 0x330000) && (pvr < 0x70330000));
+    /* The numbers of 32-bit CPUs are in between: 0x0081 to 0x0086 are for the
+     * 603 family (e300), and 0x7000 is the 750FX */
+    unsigned int version = mfpvr() >> 16;
+
+    return (version >= 0x0033 && version <= 0x004f) ||  /* RS64 to POWER9 */
+           version == 0x0070 ||                         /* Cell */
+           version == 0x0080 || version == 0x0082 ||    /* POWER10, POWER11 */
+           version == 0x0090;                           /* PA6T */
 #else
     return 0;
 #endif

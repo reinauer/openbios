@@ -2083,6 +2083,16 @@ def test_map_in(t):
         assert checked, addrs
 
 
+@case('cpu', 'mac', params=lambda m: ['750fx', '750gx', '7400', '7410']
+      if m.name == 'ppc-g3beige' else [])
+def test_cpu(t, cpu):
+    """The number of the 750FX is higher than those of many 64-bit CPUs."""
+    with t.boot(['-cpu', cpu]) as c:
+        equal(number(c, '1 1+'), 2, 'sum')
+        equal('64-bit' in c.command('dev /cpus/@0 .properties device-end'),
+              False, '64-bit')
+
+
 @case('serial-absent', 'smbios')
 def test_serial_absent(t):
     """Where there is no port, all bits are set, also the one for a break. The
