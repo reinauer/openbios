@@ -3137,7 +3137,9 @@ defer scan-pci-bus-vec
 
 \ Where BARs can go, without the addresses that are in use
 : init-ranges ( -- )
-  pci-io-first pci-io-limit 1- io-ranges add-range
+  pci-io-first pci-io-limit u< if
+    pci-io-first pci-io-limit 1- io-ranges add-range
+  then
   pci-plat plat-x86 <> if
     pci-mem-base pci-mem-limit 1- mem-ranges add-range
     pci-mem64-limit if
@@ -3179,6 +3181,9 @@ defer scan-pci-bus-vec
     2drop
   then
   " ranges" cur-phandle get-package-property if exit then
+  \ An explicit list of windows supersedes the virt defaults. Some
+  \ controllers implement memory space only, without a port aperture.
+  0 to pci-io-limit
   begin dup d# 28 >= while
     decode-int d# 24 rshift 3 and >r
     decode-int >r decode-int r> mk64 >r
