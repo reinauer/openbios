@@ -303,6 +303,18 @@ static int parse_cb_table_depth(const struct cb_header *head,
 			}
 			break;
 
+		case CB_TAG_TPM_FIFO:
+			if (rec->size >= sizeof(struct cb_tpm_fifo)) {
+				const struct cb_tpm_fifo *tpm =
+					(const struct cb_tpm_fifo *)rec;
+				if (tpm->link == CB_TPM_FIFO_I2C &&
+				    tpm->ready == CB_TPM_READY_IO) {
+					cb->tpm_ready_port = tpm->ready_addr;
+					cb->tpm_ready_mask = tpm->ready_mask;
+				}
+			}
+			break;
+
 		case CB_TAG_CFR_ROOT:
 			/* The setup screen reads the records of the options */
 			cb->options = virt_to_phys((void *)(uintptr_t)rec);
@@ -463,6 +475,12 @@ void coreboot_dt_init(const struct sys_info *info)
 				 (ucell)(uintptr_t)phys_to_virt(cb->acpi_rsdp));
 		set_int_property(get_cur_dev(), "acpi-rsdp-phys",
 				 (ucell)cb->acpi_rsdp);
+	}
+	if (cb->tpm_ready_mask) {
+		set_int_property(get_cur_dev(), "tpm-ready-port",
+				 cb->tpm_ready_port);
+		set_int_property(get_cur_dev(), "tpm-ready-mask",
+				 cb->tpm_ready_mask);
 	}
 	if (cb->options)
 		set_int_property(get_cur_dev(), "options",

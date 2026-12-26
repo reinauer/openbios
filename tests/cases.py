@@ -1863,11 +1863,12 @@ def tpm_answer(body, tag=0x8001):
     return struct.pack('>HII', tag, 10 + len(body), 0) + body
 
 
-@case('tpm-page', 'sound', params=lambda m: ('open', 'locked'))
+@case('tpm-page', 'sound', params=lambda m: ('open', 'locked', 'ready'))
 def test_tpm_page(t, kind):
     """The setup screen shows a TPM on an I2C bus with its measurements and
     their log, and clears it. The chip is not real. Firmware before us may
-    have given up its rights, then the ones of the OS are used."""
+    have given up its rights, then the ones of the OS are used. A bit in an
+    I/O port can tell when the chip is ready."""
     if t.machine.target not in ('amd64', 'x86'):
         raise Skip('no driver')
 
@@ -1920,7 +1921,7 @@ def test_tpm_page(t, kind):
         ': fault 1 faults + to faults ;',
         # Which authority clears it?
         ': clear cmd d + c@ %s = if 1 to cleared done else refused then ;' %
-        ('c' if kind == 'open' else 'a'),
+        ('a' if kind == 'locked' else 'c'),
         ': ask cmd d + c@ 5 = if banks exit then '
         'cmd 10 + c@ 1 = if fixed exit then cleared if free else owned then ;',
         ': run cmd 5 + c@ in-n <> if fault then cmd 9 + c@ case '
@@ -1947,13 +1948,30 @@ def test_tpm_page(t, kind):
         '6 of id -rot move endof >r 2drop fault r> endcase ;',
         ': send ( addr n -- ) dup 0= if 2drop exit then over c@ to reg '
         '1- swap 1+ swap dup if chip! else 2drop then ;',
+        # The chip sets a bit in a port some time after a transfer. Reading
+        # an answer before that is an error.
+        '0 value ready 0 value looks 0 value used',
+        ': iol@ ( port -- n ) dup 1804 = if drop 1 used + to used '
+        'looks 1+ to looks looks 3 > if 1 to ready 200 else 0 then '
+        'else iol@ then ;',
+        ': iol! ( n port -- ) dup 1804 = if drop 200 = if 0 to ready '
+        '0 to looks then else iol! then ;',
+        ': early ( rlen ready -- rlen ) 0= over 0<> and if %s then ;' %
+        ('fault' if kind == 'ready' else ''),
+    ] + ([
+        '" /" find-device new-device " firmware" device-name '
+        'new-device " coreboot" device-name',
+        '1804 encode-int " tpm-ready-port" property '
+        '200 encode-int " tpm-ready-mask" property',
+        'finish-device finish-device device-end',
+    ] if kind == 'ready' else []) + [
         '" /" find-device new-device " bus" device-name',
         '1 encode-int " #address-cells" property',
         '0 encode-int " #size-cells" property',
         ': open true ; : close ;',
         ': i2c-transfer ( waddr wlen raddr rlen target -- ok? ) '
-        '50 <> if fault then 2swap send '
-        'dup if chip@ else 2drop then true ;',
+        '50 <> if fault then ready early '
+        '2swap send dup if chip@ else 2drop then true ;',
         'new-device 50 encode-int " reg" property',
         '" tpm-gsc" eval-fcode-module finish-device finish-device device-end',
         ': (tpm-log) log ;', 'decimal']
@@ -1995,6 +2013,7 @@ def test_tpm_page(t, kind):
         c.proc.stdin.write(b'q')
         c.wait(PROMPT, 30, begin)
         equal(number(c, 'faults'), 0, 'faults of the driver')
+        assert (number(c, 'used') > 0) == (kind == 'ready'), 'ready bit'
         equal(number(c, 'depth'), 0, 'depth')
 
 
