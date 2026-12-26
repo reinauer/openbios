@@ -3,7 +3,8 @@
 \ The I2C controllers of Intel chips since the 100 series. The firmware has
 \ set up the bus timing. The ACPI tables tell which devices are on a bus; we
 \ make a node for those that speak HID over I2C, such as touch screens and
-\ touchpads, and for amplifiers. The method for them is
+\ touchpads, for amplifiers, and for the security chip of Google. The method
+\ for them is
 \
 \   i2c-transfer ( waddr wlen raddr rlen target -- ok? )
 \
@@ -239,7 +240,10 @@ headerless
     " i2c-hid" hid-register " hid-descr-addr" make-node exit
   then
   " MX98927" dev-has? if
-    " max98927" amp-channel " channel" make-node
+    " max98927" amp-channel " channel" make-node exit
+  then
+  " GOOG0005" dev-has? if
+    " tpm-gsc" 0 " locality" make-node
   then
 ;
 

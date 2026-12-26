@@ -44,6 +44,8 @@ drv-fcode-$(or $(CONFIG_DRIVER_NVME),$(CONFIG_DRIVER_SDMMC)) += block-disk.fs:bl
 drv-fcode-$(CONFIG_DRIVER_ICH_SPI)    += ich-spi.fs:pciclass,0601:$(subst $(space),:,$(addprefix pci8086$(comma),$(ICH_SPI_IDS)))
 drv-fcode-$(CONFIG_DRIVER_I2C_HID)    += i2c-designware.fs:$(subst $(space),:,$(addprefix pci8086$(comma),$(LPSS_I2C_IDS)))
 drv-fcode-$(CONFIG_DRIVER_I2C_HID)    += i2c-hid.fs:i2c-hid
+drv-fcode-$(CONFIG_DRIVER_TPM)        += tpm-tis.fs:tpm-tis
+drv-fcode-$(CONFIG_DRIVER_TPM)        += tpm-gsc.fs:tpm-gsc
 drv-fcode-$(CONFIG_DRIVER_CHROMEEC)   += chromeec.fs:chromeec
 drv-fcode-$(CONFIG_DRIVER_CFI_FLASH)  += cfi-flash.fs:cfi-flash
 drv-fcode-$(CONFIG_DRIVER_LSI_53C810) += lsi.fs:pci1000,1:pci1000,3:pci1000,f
@@ -94,3 +96,4 @@ $(filter $(ODIR)/fcode/hda%.fc,$(FCODE_FILES)): \
 	$(SRCDIR)/drivers/hda-methods.fs
 $(filter $(ODIR)/fcode/iwm.fc,$(FCODE_FILES)): \
 	$(SRCDIR)/drivers/wifi.fs $(SRCDIR)/drivers/wifi-methods.fs
+$(filter $(ODIR)/fcode/tpm-%.fc,$(FCODE_FILES)): $(SRCDIR)/drivers/tpm-fifo.fs

@@ -159,7 +159,7 @@ static void x86_random(void)
 }
 #endif
 
-#ifdef CONFIG_DRIVER_I2C_HID
+#if defined(CONFIG_DRIVER_I2C_HID) || defined(CONFIG_DRIVER_TPM)
 /* ( -- addr | 0 ) */
 static void x86_acpi_rsdp(void)
 {
@@ -212,7 +212,7 @@ arch_init( void )
 #ifdef CONFIG_AMD64
 	bind_func("(phys-bits)", x86_phys_bits);
 #endif
-#ifdef CONFIG_DRIVER_I2C_HID
+#if defined(CONFIG_DRIVER_I2C_HID) || defined(CONFIG_DRIVER_TPM)
 	bind_func("(acpi-rsdp)", x86_acpi_rsdp);
 #endif
 #ifdef CONFIG_WIFI
