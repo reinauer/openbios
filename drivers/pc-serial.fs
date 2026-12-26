@@ -305,8 +305,11 @@ false value pb-any?
 
 external
 
+\ Without a port, the bus floats. That would look like a break that never
+\ ends, and like a key that is always pressed.
 : open ( -- flag )
   uart-configure
+  ser-lsr uart-reg@ h# ff = if false exit then
   uart-init-line
   false to uart-abort?
   true

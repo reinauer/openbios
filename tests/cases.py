@@ -2083,6 +2083,23 @@ def test_map_in(t):
         assert checked, addrs
 
 
+@case('serial-absent', 'smbios')
+def test_serial_absent(t):
+    """Where there is no port, all bits are set, also the one for a break. The
+    machine must not stop because of it, and use its other devices."""
+    with t.boot() as c:
+        equal(number(c, '2ed ioc@'), 0xff, 'port')
+        c.command('" /" find-device new-device " absent" device-name '
+                  '2e8 encode-int 8 encode-int encode+ " reg" property '
+                  '2e8 encode-int " address" property '
+                  '0 encode-int " mmio?" property '
+                  '" pc-serial" eval-fcode-module finish-device device-end')
+        equal(number(c, '" /absent" open-dev'), 0, 'open')
+        for devices in 'ttya,/absent', '/absent,ttya':
+            c.command('" %s" 2dup output input' % devices)
+            equal(number(c, "d# 500 ' ms catch"), 0, devices)
+
+
 @case('open-close')
 def test_open_close(t):
     """An instance goes away when it is closed: the next one is in the same

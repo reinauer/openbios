@@ -95,8 +95,17 @@ more-stdout #more-consoles cells erase
   2drop 2drop
 ;
 
+\ The first device of the list that can be opened, and what comes after it
+: (first-console) ( str len open-xt -- rest-str rest-len ihandle | 0 )
+  >r
+  begin dup while
+    (split-consoles) r@ execute ?dup if r> drop exit then
+  repeat
+  2drop r> drop 0
+;
+
 : input    ( dev-str dev-len -- )
-  (split-consoles) (open-stdin) ?dup 0= if 2drop exit then
+  ['] (open-stdin) (first-console) ?dup 0= if exit then
 
   \ close old stdin
   stdin @ ?dup if (close-stdin) then
@@ -118,7 +127,7 @@ more-stdout #more-consoles cells erase
 ;
 
 : output    ( dev-str dev-len -- )
-  (split-consoles) (open-stdout) ?dup 0= if 2drop exit then
+  ['] (open-stdout) (first-console) ?dup 0= if exit then
 
   \ close old stdout
   stdout @ ?dup if close-dev then
