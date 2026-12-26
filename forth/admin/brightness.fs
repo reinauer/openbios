@@ -3,6 +3,7 @@
 \ Laptops have keys for the brightness and for the volume. The driver of the
 \ keyboard gives them to hot-key. The devices with the aliases "backlight"
 \ and "keyboard-light" have the methods get-brightness and set-brightness.
+\ What was chosen with the keys is kept for the next start.
 \
 \ Some laptops can be folded, and stand on their edges then. The picture is
 \ turned if the device "screen-rotation" can do that, and if there is a sensor
@@ -126,7 +127,39 @@ create (landscape) 4 cells allot       \ the picture that is not sideways
   if 3drop ['] (auto-turn) d# 500 alarm then
 ;
 
+\ --- what the keys have changed ---
+
+s" -1"       s" screen-brightness"    int-config    \ percent, or -1
+s" -1"       s" keyboard-brightness"  int-config
+
+: (keep-number) ( n name-str name-len -- )
+  rot pocket todecstr 2swap ($setenv)
+;
+
+0 value (keep-levels-xt)
+
+\ This runs when no such key was pressed for a while. Writing to the flash
+\ for every step would take long, and wear it out.
+: (keep-levels) ( -- )
+  (keep-levels-xt) 0 alarm
+  s" backlight" (light@) if s" screen-brightness" (keep-number) then
+  s" keyboard-light" (light@) if s" keyboard-brightness" (keep-number) then
+[IFDEF] CONFIG_SOUND
+  snd-volume dup 0< if drop else
+    s" sound-volume" (keep-number) -1 to snd-volume
+  then
+[THEN]
+  (flush-nvram)
+;
+' (keep-levels) to (keep-levels-xt)
+
+: (restore-levels) ( -- )
+  screen-brightness dup 0< if drop else screen-light then
+  keyboard-brightness dup 0< if drop else keyboard-light then
+;
+
 : hot-key ( scancode -- )
+  (keep-levels-xt) d# 2000 alarm
   case
     14 of d# -10 s" backlight" (light+) endof
     15 of d#  10 s" backlight" (light+) endof

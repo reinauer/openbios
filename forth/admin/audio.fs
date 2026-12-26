@@ -147,7 +147,7 @@ defer (snd-poll)
   (snd-fill)
 ;
 
-\ The keys change the volume until the next start, also while a file plays
+\ The keys change the volume, also while a file plays
 : sound-louder ( n -- )
   false to snd-mute?
   snd-volume dup 0< if drop sound-volume then
