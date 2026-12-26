@@ -930,6 +930,11 @@ COL-LOCK-BG value pill-canvas          \ behind the field
   gui-pw-buf PW-MAX 0 fill
   pw-strict? 0= cur-sec-password nip 0= and
   draw-lock-canvas
+  pw-strict? 0= cur-sec-password nip 0<> and if
+    " Enter Done   Esc Cancel"
+    screen-width 2/ screen-height ui-fh - 8 px - COL-LOCK-SUB COL-LOCK-BG
+    ui-draw-text-center
+  then
 
   begin
     read-ui-key case
@@ -966,11 +971,10 @@ COL-LOCK-BG value pill-canvas          \ behind the field
         then
       endof
       KEY-ESC of
-        \ Allow Esc exit only in non-strict preview mode
         pw-strict? 0= if
           gui-pw-buf PW-MAX 0 fill
           0 to gui-pw-len
-          ui-leave-gui true exit
+          ui-leave-gui false exit
         then
       endof
       dup h# 20 h# 7e between if
@@ -2626,6 +2630,73 @@ false value wn-looking?
 fload boot-setup.fs
 
 \ ---------------------------------------------------------------------------
+\ What can be started without the password
+\ ---------------------------------------------------------------------------
+
+" boot-command"       find-xt value boot-command-xt
+
+: other-boot-device? ( -- flag )
+  boot-device-xt 0= if false exit then
+  boot-device-xt execute " disk" $= 0=
+;
+
+: disk-device ( -- phandle true | false )
+  find-dev-xt 0= if false exit then
+  " /aliases" find-dev-xt execute 0= if false exit then
+  >r " disk" r> get-package-property if false exit then
+  decode-string 2swap 2drop            ( path-str path-len )
+  find-dev-xt execute
+;
+
+: on-device? ( idx path len -- flag )
+  rot ent-path                         ( path len entry-path entry-len )
+  2 pick <= if 3drop false exit then   ( path len entry-path )
+  2dup + c@ h# 3a <> if 3drop false exit then
+  swap comp 0=
+;
+
+\ The system that start-os takes: the first one on the disk
+: usual-system? ( idx -- flag )
+  boot-command-xt 0= if drop false exit then
+  boot-command-xt execute " start-os" $= 0= other-boot-device? or
+  if drop false exit then
+  disk-device 0= if drop false exit then
+  pkg-path-xt execute                  ( idx path len )
+  num-entries 0 ?do
+    2dup i -rot on-device? if
+      i ent-flags FLAG-ROOT FLAG-RAW or and 0= if
+        2drop i = unloop exit
+      then
+    then
+  loop
+  3drop false
+;
+
+\ With the password only for changes, everybody can start the usual system,
+\ but not another one. The prompt and the settings ask themselves.
+: needs-password? ( idx -- flag )
+  sec-mode 1 <> password-set? 0= or if drop false exit then
+  sec-ver-xt if sec-ver-xt execute if drop false exit then then
+  dup ent-flags FLAG-SHELL FLAG-SETUP or and if drop false exit then
+  usual-system? 0=
+;
+
+: start-allowed? ( -- flag )
+  cur-sel needs-password? 0= if true exit then
+  ['] su-click to ptr-click-xt
+  su-layout
+  COL-BG 0 0 screen-width screen-height ui-rect
+  su-allowed?
+  COL-LOCK-BG to pill-canvas
+  ['] ptr-click to ptr-click-xt
+;
+
+: text-start-allowed? ( -- flag )
+  cur-sel needs-password? 0= if true exit then
+  ask-password-xt if true ask-password-xt execute else false then
+;
+
+\ ---------------------------------------------------------------------------
 \ Text-Mode Fallback Boot Picker (for -nographic serial consoles)
 \ ---------------------------------------------------------------------------
 
@@ -2655,7 +2726,7 @@ fload boot-setup.fs
           cur-sel ent-flags FLAG-SETUP and if
             run-text-setup
           else
-            try-boot-selected drop
+            text-start-allowed? if try-boot-selected drop then
           then
         else
           drop
@@ -2708,6 +2779,7 @@ fload boot-setup.fs
   cur-sel ent-flags FLAG-SHELL and cur-sel ent-path nip 0<= or if
     picker-leave false exit
   then
+  start-allowed? 0= if draw-picker-screen true exit then
   cur-sel ent-flags FLAG-WIFI and if
     cur-sel ent-label draw-starting
     wifi-connect 0= if draw-picker-screen true exit then
@@ -2829,21 +2901,12 @@ fload boot-setup.fs
 : find-installed ( -- idx true | false )
   0 to num-entries
   0 to scroll-off
-  find-dev-xt 0= if false exit then
-  " /aliases" find-dev-xt execute 0= if false exit then
-  >r " disk" r> get-package-property if false exit then
-  decode-string 2swap 2drop            ( path-str path-len )
-  find-dev-xt execute 0= if false exit then
+  disk-device 0= if false exit then
   probe-block-dev
   num-entries 0 ?do
     i ent-flags FLAG-ROOT FLAG-RAW or and 0= if i true unloop exit then
   loop
   false
-;
-
-: other-boot-device? ( -- flag )
-  boot-device-xt 0= if false exit then
-  boot-device-xt execute " disk" $= 0=
 ;
 
 : ptr-pressed? ( -- flag )
@@ -2991,11 +3054,11 @@ external
   (start-os)
 ;
 
-\ Strictly verifies security-password graphically; returns false if no GUI.
-: verify-password ( -- handled? )
-  gui-ready? 0= if false exit then
-  true run-password-screen drop
-  true
+\ Ask for security-password. 0: no display, 1: it was right, 2: Esc
+: verify-password ( esc? -- result )
+  gui-ready? 0= if drop 0 exit then
+  dup 0= run-password-screen if drop 1 exit then
+  if 2 else 0 then
 ;
 
 \ Interactive password lock screen (works in demo mode if no password set).
@@ -3048,16 +3111,16 @@ headerless
   " password-screen" (call-boot-menu)
 ;
 
-: (gui-verify-pw) ( -- handled? )
+: (gui-verify-pw) ( esc? -- result )
   " " " boot-menu" find-package if
     open-package ?dup if
       >r " verify-password" r@ $call-method
       r> close-package
     else
-      false
+      drop 0
     then
   else
-    drop false
+    2drop drop 0
   then
 ;
 

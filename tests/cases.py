@@ -1843,6 +1843,72 @@ def test_menu_leave(t, word):
         equal(number(c, 'depth'), 0, 'depth')
 
 
+@case('password-prompt', 'efi', params=lambda m: ('screen', 'serial'))
+def test_password_prompt(t, where):
+    """With the password for changes, it has to be typed before the prompt
+    appears. Esc goes to the boot menu instead, where the system that starts
+    by itself needs no password, but another one does."""
+    if 'virt' in t.machine.name:
+        raise Skip('no display')
+    disks = []
+    for label in 'ONE', 'TWO':
+        app = image.efi_app('x86_64', label + ' has started\r\n')
+        esp = image.fat16({'EFI/BOOT/BOOTX64.EFI': app}, label=label)
+        disks.append(image.gpt([(image.ESP, esp)]))
+    args = t.disk(first_disk(t.machine)[0], disks[0])
+    stick = os.path.join(t.dir, 'stick')
+    with open(stick, 'wb') as f:
+        f.write(disks[1])
+    args += ['-device', 'qemu-xhci', '-drive',
+             'if=none,id=stick,format=raw,file=' + stick,
+             '-device', 'usb-storage,drive=stick']
+    with t.boot(args) as c:
+        def run(*steps):
+            """Send keys, and wait for a text after each."""
+            start = len(c.log)
+            for keys, wanted in steps:
+                here = len(c.log)
+                c.proc.stdin.write(keys)
+                if wanted:
+                    c.wait(re.compile(wanted), 30, here)
+                else:
+                    time.sleep(2)
+            return c.text(start)
+
+        c.command('s" secret" s" security-password" $setenv')
+        serial = c.command('output-device type')
+        serial = re.search(r'(/\S+?|ttya) +ok', serial).group(1)
+        # "enter" is a command that needs the password as well
+        c.command(': enter ( -- ) (security-reset) (security-prompt) '
+                  '." entered" cr ;')
+        c.command('s" command" s" security-mode" $setenv '
+                  'true to security-verified?')
+        if where == 'serial':
+            out = run((b'enter\r', rb'Password: $'),
+                      (b'wrong\r', rb'Incorrect password\.\s+Password: $'),
+                      (b'\x1b', rb'Select \[1-'))
+            order = {name: digit.encode() for digit, name in
+                     re.findall(r'(\d) (ONE|TWO) ', out)}
+            equal(sorted(order), ['ONE', 'TWO'], 'systems in the menu')
+            out = run((order['TWO'], rb'Password: $'),
+                      (b'\x1b', rb'Select \[1-'),
+                      (order['ONE'], rb'ONE has started[^!]*any key'),
+                      (b' ', rb'Select \[1-'),
+                      (order['TWO'], rb'Password: $'),
+                      (b'secret\r', rb'TWO has started[^!]*any key'),
+                      (b' ', rb'Select \[1-'),
+                      (b'q', rb'entered'))
+            assert out.count('Password:') == 2, out
+        else:
+            # The menu, and back to the question, which wants the password
+            run((b'" screen" output enter " %s" output '
+                 b'security-verified? .\r' % serial.encode(), None),
+                (b'nonsense\r', None), (b'\x1b', None), (b'\x1b', None),
+                (b'secret\r', PROMPT.pattern))
+            equal(number(c, 'security-#badlogins'), 1, 'wrong passwords')
+            equal(number(c, 'depth'), 0, 'depth')
+
+
 @case('setup-list')
 def test_setup_list(t):
     """Without a display, setup is a list with numbers. A setting is changed
