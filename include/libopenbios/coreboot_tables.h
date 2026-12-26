@@ -54,6 +54,7 @@ enum {
 	CB_TAG_ACPI_RSDP            = 0x0043,
 	CB_TAG_PCIE                 = 0x0044,
 	CB_TAG_CFR_ROOT             = 0x0047,
+	CB_TAG_TPM_FIFO			= 0x004c,
 	CB_TAG_CMOS_OPTION_TABLE    = 0x00c8,
 };
 
@@ -150,6 +151,24 @@ struct cb_framebuffer {
 	uint8_t     pad;
 };
 
+/* A TPM on an I2C bus can tell with a bit in an I/O port that it is ready.
+ * Writing the bit clears it. */
+#define CB_TPM_FIFO_I2C		1
+#define CB_TPM_READY_IO		1
+
+struct cb_tpm_fifo {
+	uint32_t tag;
+	uint32_t size;
+	uint8_t link;
+	uint8_t controller;
+	uint8_t ready;
+	uint8_t reserved;
+	uint32_t mmio[2];
+	uint32_t device;
+	uint32_t ready_addr;
+	uint32_t ready_mask;
+};
+
 struct cb_cbmem_ref {
 	uint32_t    tag;
 	uint32_t    size;
@@ -244,6 +263,8 @@ struct coreboot_info {
 	uint64_t timestamps;
 	uint64_t acpi_rsdp;
 	uint64_t options;
+	uint32_t tpm_ready_port;	/* tells when the TPM is ready */
+	uint32_t tpm_ready_mask;
 	uint64_t pcie_ecam_base;
 	uint32_t tsc_khz;
 
