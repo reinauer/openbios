@@ -418,7 +418,7 @@ false value obic-ok?
 \ Horizontal span (clipped to left/right screen edges)
 : ui-hline ( col x y w -- )
   dup 0<= if 2drop 2drop exit then
-  over 0< over screen-height >= or if 2drop 2drop exit then
+  over 0< 2 pick screen-height >= or if 2drop 2drop exit then
   2 pick 0< if
     2 pick +                           \ w' = w + x
     dup 0<= if 2drop 2drop exit then
