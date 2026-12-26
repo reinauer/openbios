@@ -198,7 +198,12 @@ def test_visionfive2_linux(t):
     args += ['-dtb', dtb, '-device', 'qemu-xhci,id=x',
              '-drive', 'if=none,id=u,format=raw,readonly=on,file=' + root,
              '-device', 'usb-storage,bus=x.0,drive=u']
-    with t.boot(args, prompt=False) as c:
+    without = ()
+    payload = os.getenv('VF2_PAYLOAD')
+    if payload:
+        without = ('-kernel', os.path.join(t.objdir, 'openbios-sbi.elf'))
+        args += ['-bios', payload]
+    with t.boot(args, without=without, prompt=False) as c:
         c.wait(re.compile(rb'Run /bin/sh as init process'), 120)
         c.wait(re.compile(rb'# '), 15)
         for line in ('EFI v2.10 by OpenBIOS', 'efivars: Registered',

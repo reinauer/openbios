@@ -67,9 +67,15 @@ the actual installed memory and reservations. SPL normally updates the
 memory node from the EEPROM.
 
 For a combined image, build generic OpenSBI in a separate output
-directory. The example uses OpenSBI 1.9 and a linker with RISC-V PIE
-support. Pass LLVM=1 for Clang and LLD or set CROSS_COMPILE to a
-suitable GNU toolchain. Start from the OpenBIOS source directory.
+directory. Use the OpenSBI v1.8.1 tag, the same version as the QEMU
+fork's bundled firmware. The 1.9 development snapshot a5b651f stalled
+at sched_clock on this machine even with Linux loaded directly. It
+programmed the hart 0 timer slot while running on hart 1.
+
+Use a linker with RISC-V PIE support. Pass LLVM=1 for Clang and LLD
+or replace it with CROSS_COMPILE for a suitable GNU toolchain. Clang
+23 also needs platform-cflags-y=-Wno-error=unused-but-set-global for
+the Cadence UART in OpenSBI v1.8.1. Start in the OpenBIOS source tree.
 
     out="$PWD/obj-visionfive2"
     make -C /path/to/opensbi O="$out/opensbi" PLATFORM=generic LLVM=1 \
@@ -125,4 +131,6 @@ The test creates a temporary GPT NVMe disk with an EFI system partition
 and installs the kernel as EFI/BOOT/BOOTRISCV64.EFI. OpenBIOS starts
 it automatically. Linux gets its command line from the DTB, mounts the
 USB root read-only and starts a shell. The test checks EFI runtime
-registration, all four CPUs, storage discovery and shutdown.
+registration, all four CPUs, storage discovery and shutdown. Set
+VF2_PAYLOAD to the path of fw_payload.bin to run the same test with
+the combined image instead of QEMU's bundled OpenSBI and the ELF.
