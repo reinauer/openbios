@@ -32,6 +32,7 @@ fcode-version3
 " fb8-blitmask"       find-xt value blitmask-xt
 " fb8-reset-screen"   find-xt value reset-scr-xt
 " fb8-erase-screen"   find-xt value erase-scr-xt
+" (after-gui)"        find-xt value after-gui-xt
 " (rgb>pixel)"        find-xt value rgb>pix-xt
 " (fb-pix24!)"        find-xt value pix24!-xt
 " (romfont-8x16)"     find-xt value font16-xt
@@ -371,6 +372,7 @@ false value obic-ok?
 : ui-leave-gui ( -- )
   ui-free-gui
   erase-scr-xt ?dup if execute then
+  after-gui-xt ?dup if execute then
 ;
 
 \ ---------------------------------------------------------------------------
@@ -2836,8 +2838,8 @@ false value wn-looking?
   r@ if
     ui-enter-gui 0= if r> drop true exit then
     ptr-open start-gui ptr-close
-    dup CHOICE-NONE = over CHOICE-START = or if
-      ui-free-gui                      \ the text stays
+    dup CHOICE-PROMPT <> if
+      ui-free-gui                      \ the text stays, or the menu is next
     else
       ui-leave-gui
     then
