@@ -185,6 +185,19 @@ static void x86_phys_bits(void)
 }
 #endif
 
+/* ( parameter command -- status ) Ask the code of coreboot in system
+ * management mode. The parameter is a physical address, and the lowest byte
+ * of the command goes to the port. */
+static void x86_smi(void)
+{
+	uint32_t command = POP();
+	ucell parameter = POP();
+
+	__asm__ __volatile__("outb %%al, $0xb2"
+			     : "+a" (command) : "b" (parameter) : "memory");
+	PUSH(command);
+}
+
 /* ( port buf bytes -- ) Block transfers for the IDE driver */
 static void x86_port_insw(void)
 {
@@ -220,6 +233,7 @@ arch_init( void )
 	bind_func("(cpu-random)", x86_random);
 #endif
 	bind_func("(port-insw)", x86_port_insw);
+	bind_func("(smi)", x86_smi);
 	bind_func("(port-outsw)", x86_port_outsw);
 	modules_init();
 	arch_bind_hooks();
