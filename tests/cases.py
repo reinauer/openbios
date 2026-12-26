@@ -2016,6 +2016,8 @@ def test_tpm_page(t, kind):
         # After a command, as the one that the firmware has left here, the
         # chip has to be told twice to be ready. The first time only ends it.
         '2 value ended',
+        # It can also sleep, and miss what wakes it
+        '%d value nap' % (2 if kind == 'ready' else 0),
         ': fault 1 faults + to faults ;',
         # Which authority clears it?
         ': clear cmd d + c@ %s = if 1 to cleared done else refused then ;' %
@@ -2027,8 +2029,9 @@ def test_tpm_page(t, kind):
         '26 of clear endof >r fault refused r> endcase to left to out ;',
         ': locality! ( addr n -- ) drop c@ 2 = if a1 else 81 then to acc ;',
         ': control! ( addr n -- ) 4 <> if fault then c@ '
-        'dup 40 = if 0 to in-n 0 to left ended if ended 1- to ended then '
-        'then 20 = if run 2 to ended then ;',
+        'dup 40 = if 0 to in-n 0 to left ended if ended 1- to ended '
+        'then %s to nap then 20 = if run 2 to ended then ;' %
+        (2 if kind == 'ready' else 0),
         ': data! ( addr n -- ) dup 3e > acc a1 <> or ended or if fault then '
         'tuck cmd in-n + swap move in-n + to in-n ;',
         ': chip! ( addr n -- ) reg case 0 of locality! endof '
@@ -2070,7 +2073,8 @@ def test_tpm_page(t, kind):
         '0 encode-int " #size-cells" property',
         ': open true ; : close ;',
         ': i2c-transfer ( waddr wlen raddr rlen target -- ok? ) '
-        '50 <> if fault then ready early '
+        '50 <> if fault then '
+        'nap if nap 1- to nap 2drop 2drop false exit then ready early '
         '2swap send dup if chip@ else 2drop then true ;',
         'new-device 50 encode-int " reg" property',
         '" tpm-gsc" eval-fcode-module finish-device finish-device device-end',
