@@ -205,8 +205,8 @@ include $(SRCDIR)/arch/Makefile.mk
 # Core Forth dictionaries are packed per-target via add-dict with $(VTF_KERNEL_IMG)
 
 # Generated FCode/asset module table
-$(ODIR)/target/include/fcode-modules.h: $(FCODE_MODULE_FILES) $(SRCDIR)/config/scripts/gen-fcode-modules $(SRCDIR)/drivers/Makefile.mk $(SRCDIR)/packages/Makefile.mk
-	$(call quiet-command,sh $(SRCDIR)/config/scripts/gen-fcode-modules $@ $(FCODE_MODULE_SPECS),"  GEN   $(TARGET_DIR)$@")
+$(ODIR)/target/include/fcode-modules.h: $(FCODE_MODULE_FILES) $(GEN_FORTH_BUNDLE) $(SRCDIR)/config/scripts/gen-fcode-modules $(SRCDIR)/drivers/Makefile.mk $(SRCDIR)/packages/Makefile.mk
+	$(call quiet-command,sh $(SRCDIR)/config/scripts/gen-fcode-modules $@ $(GEN_FORTH_BUNDLE) $(FCODE_MODULE_SPECS),"  GEN   $(TARGET_DIR)$@")
 
 $(ODIR)/target/lib/fcode_modules.o: $(ODIR)/target/include/fcode-modules.h
 

@@ -34,6 +34,8 @@ extern void		panic(const char *error) __attribute__ ((noreturn));
 extern xt_t		findword(const char *s1);
 extern void		forth_init(void);
 extern ucell		load_dictionary(const char *data, ucell len);
+extern unsigned char	*vtfz_unpack(const unsigned char *raw, uintptr_t raw_len,
+				     uintptr_t *size);
 
 #ifdef FCOMPILER
 extern void		include_file( const char *str );

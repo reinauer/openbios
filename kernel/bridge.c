@@ -546,6 +546,28 @@ static int vtf_lz4_decompress(const unsigned char *src, uintptr_t src_len,
 	return (op == oend) ? 0 : -1;
 }
 
+/* Unpack what gen-forth-bundle --compress has made. The caller frees it. */
+unsigned char *vtfz_unpack(const unsigned char *raw, uintptr_t raw_len,
+			   uintptr_t *size)
+{
+	unsigned char *data;
+	uint32_t orig_len;
+
+	if (raw_len < 8 || memcmp(raw, "VTFZ", 4) != 0)
+		return NULL;
+	orig_len = (uint32_t)raw[4] | ((uint32_t)raw[5] << 8) |
+		   ((uint32_t)raw[6] << 16) | ((uint32_t)raw[7] << 24);
+	data = malloc((size_t)orig_len);
+	if (!data)
+		return NULL;
+	if (vtf_lz4_decompress(raw + 8, raw_len - 8, data, orig_len) != 0) {
+		free(data);
+		return NULL;
+	}
+	*size = orig_len;
+	return data;
+}
+
 ucell load_dictionary(const char *data, ucell len)
 {
 	const unsigned char *raw = (const unsigned char *)data;
@@ -557,19 +579,10 @@ ucell load_dictionary(const char *data, ucell len)
 		return 0;
 
 	if (raw[0] == 'V' && raw[1] == 'T' && raw[2] == 'F' && raw[3] == 'Z') {
-		uint32_t orig_len = (uint32_t)raw[4] |
-				    ((uint32_t)raw[5] << 8) |
-				    ((uint32_t)raw[6] << 16) |
-				    ((uint32_t)raw[7] << 24);
-		decomp = (unsigned char *)malloc((size_t)orig_len);
+		decomp = vtfz_unpack(raw, raw_len, &raw_len);
 		if (!decomp)
 			return 0;
-		if (vtf_lz4_decompress(raw + 8, raw_len - 8, decomp, orig_len) != 0) {
-			free(decomp);
-			return 0;
-		}
 		raw = decomp;
-		raw_len = orig_len;
 	}
 
 	if (raw_len < sizeof(*hdr)) {

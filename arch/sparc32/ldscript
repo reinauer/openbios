@@ -59,6 +59,10 @@ SECTIONS
 
     . = ALIGN(4096);
     _end = .;
+
+    /* The first CPU copies all of this while the MMU is off, when only
+     * 512 KB of the ROM can be seen. */
+    ASSERT(_bss - _start <= 0x80000, "The ROM is larger than 512 KB")
     _iomem = _end + IOMEM_SIZE;
 
     /* We discard .note sections other than .note.ELFBoot,
