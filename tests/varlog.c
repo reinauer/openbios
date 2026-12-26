@@ -30,6 +30,7 @@ static int chip_locked;
 static long left = -1;			/* operations until the power fails */
 static long done;
 static jmp_buf power_off;
+static int read_fails = -1;		/* number of the read, from now on */
 static int torn;			/* how the last operation is cut off */
 
 efi_status_t rt_get_time(efi_time_t *time) { return EFI_UNSUPPORTED; }
@@ -51,6 +52,8 @@ static int power_fails(void)
 int flash_read(uint32_t offset, void *buf, uint32_t size)
 {
 	if (offset > SIZE || size > SIZE - offset)
+		return -1;
+	if (read_fails >= 0 && read_fails-- == 0)
 		return -1;
 	memcpy(buf, chip + offset, size);
 	return 0;
@@ -137,6 +140,8 @@ int flash_append(const void *head, uint32_t head_size, const void *data,
 int flash_read_append(uint32_t offset, void *buf, uint32_t size)
 {
 	if (!can_lock || offset > sizeof(area) || size > sizeof(area) - offset)
+		return 1;
+	if (read_fails >= 0 && read_fails-- == 0)
 		return -1;
 	memcpy(buf, area + offset, size);
 	return 0;
@@ -409,6 +414,51 @@ static long check_append(void)
 	return step;
 }
 
+/* Nothing gets lost when the flash can not be read for once */
+static long check_read_errors(void)
+{
+	static uint8_t saved_area[sizeof(area)];
+	volatile int n;
+	int failed;
+
+	can_lock = 1;
+	memset(chip, 0xff, SIZE);
+	memset(area, 0xff, sizeof(area));
+	start();
+	put('a', &guid, VISIBLE, 1, 100);
+	put('b', &guid, VISIBLE, 2, 100);
+	start_os();
+	put('a', &guid, VISIBLE, 3, 100);
+	put('c', &guid, VISIBLE, 4, 100);
+	memcpy(saved, chip, SIZE);
+	memcpy(saved_area, area, sizeof(area));
+	for (n = 0;; n++) {
+		read_fails = n;
+		start();
+		failed = read_fails < 0;
+		merge();
+		if (read_fails >= 0)
+			break;
+		if (failed) {
+			expect(put('d', &guid, VISIBLE, 5, 100) == EFI_DEVICE_ERROR,
+			       "a change without the old variables");
+			expect(!__builtin_memcmp(chip, saved, SIZE), "flash after a read error");
+			start_os();
+			expect(put('d', &guid, VISIBLE, 5, 100) == EFI_SUCCESS,
+			       "an appended change after a read error");
+		}
+		start();
+		merge();
+		expect(has(0, 3, 100) && has(1, 2, 100) && has(2, 4, 100) &&
+		       has(3, 5, failed ? 100 : 0), "variables after a read error");
+		memcpy(chip, saved, SIZE);
+		memcpy(area, saved_area, sizeof(area));
+	}
+	read_fails = -1;
+	expect(n > 8, "number of reads");
+	return 0;
+}
+
 int main(void)
 {
 	static uint8_t old[4];
@@ -454,6 +504,7 @@ int main(void)
 		}
 	torn = 0;
 	cuts += check_append();
+	check_read_errors();
 	printf("%ld power failures, PASS\n", cuts);
 	return 0;
 }

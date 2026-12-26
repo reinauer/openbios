@@ -39,6 +39,7 @@ static uint32_t sequence;		/* 0: there is no valid bank */
 static uint32_t log_end;		/* offset in the bank */
 static int log_broken;			/* nothing can be added */
 static int locked;
+static int unreadable;			/* there may be variables, leave them alone */
 
 uint32_t varlog_size(void)
 {
@@ -125,10 +126,10 @@ efi_status_t varlog_write(struct variable *v, struct variable *old)
 {
 	uint32_t need = sizeof(struct record_header) + v->size;
 
-	if (!bank_size)
-		return EFI_SUCCESS;
 	if (locked)
 		return varlog_append(v);
+	if (!bank_size)
+		return unreadable ? EFI_DEVICE_ERROR : EFI_SUCCESS;
 	if (sequence && !log_broken && need <= bank_size - log_end) {
 		if (!write_record(bank + log_end, v)) {
 			log_end += need;
@@ -141,8 +142,11 @@ efi_status_t varlog_write(struct variable *v, struct variable *old)
 
 static int read_header(uint32_t offset, struct bank_header *h)
 {
-	return !flash_read(offset, h, sizeof(*h)) && h->magic == BANK_MAGIC &&
-	       h->sequence && h->crc == crc32(h, 8);
+	if (flash_read(offset, h, sizeof(*h))) {
+		unreadable = 1;
+		return 0;
+	}
+	return h->magic == BANK_MAGIC && h->sequence && h->crc == crc32(h, 8);
 }
 
 static int valid_variable(const struct variable *v, uint32_t size)
@@ -188,20 +192,29 @@ void varlog_merge(void *buf, uint32_t size, void (*take)(struct variable *v))
 	struct variable *v = (struct variable *)(h + 1);
 	struct flash_record rec;
 	uint32_t pos;
+	int end;
 
-	for (pos = 0; !flash_read_append(pos, &rec, sizeof(rec)); pos += rec.size) {
+	/* The changes are for variables that are not known now */
+	if (unreadable)
+		return;
+	for (pos = 0; !(end = flash_read_append(pos, &rec, sizeof(rec))); pos += rec.size) {
 		if (rec.size == ERASED && rec.check == ERASED)
 			break;
 		pos += sizeof(rec);
 		/* A wrong header ends the list, but wrong data does not */
-		if (rec.check != ~rec.size || rec.size > size ||
-		    flash_read_append(pos, buf, rec.size))
+		if (rec.check != ~rec.size || rec.size > size)
+			break;
+		end = flash_read_append(pos, buf, rec.size);
+		if (end)
 			break;
 		if (rec.size >= sizeof(*h) + sizeof(*v) &&
 		    h->size == rec.size - sizeof(*h) && v->size == h->size &&
 		    crc32(v, h->size) == h->crc && valid_variable(v, h->size))
 			take(v);
 	}
+	/* Try again at the next start, with what is there */
+	if (end < 0)
+		return;
 	if (pos || (!flash_read_append(0, &rec, sizeof(rec)) && rec.size != ERASED))
 		flash_clear_append();
 }
@@ -215,11 +228,14 @@ void varlog_load(void)
 	uint32_t avail;
 	int ok[2];
 
+	unreadable = 0;
 	if (!f->type)
 		return;
 	bank_size = f->size / f->block / 2 * f->block;
 	ok[0] = read_header(0, &h[0]);
 	ok[1] = read_header(bank_size, &h[1]);
+	if (unreadable)
+		goto failed;
 	if (!ok[0] && !ok[1])
 		return;
 	if (ok[1] && (!ok[0] || h[1].sequence > h[0].sequence)) {
@@ -233,18 +249,25 @@ void varlog_load(void)
 	log_broken = 1;
 	while (bank_size - log_end >= sizeof(rec)) {
 		if (flash_read(bank + log_end, &rec, sizeof(rec)))
-			return;
+			goto failed;
 		if (rec.size == ERASED && rec.crc == ERASED)
 			break;
 		v = new_variable(&avail);
 		if (rec.size < sizeof(*v) || (rec.size & 7) || rec.size > avail ||
-		    rec.size > bank_size - log_end - sizeof(rec) ||
-		    flash_read(bank + log_end + sizeof(rec), v, rec.size) ||
-		    v->size != rec.size || crc32(v, rec.size) != rec.crc ||
+		    rec.size > bank_size - log_end - sizeof(rec))
+			return;
+		if (flash_read(bank + log_end + sizeof(rec), v, rec.size))
+			goto failed;
+		if (v->size != rec.size || crc32(v, rec.size) != rec.crc ||
 		    !valid_variable(v, rec.size))
 			return;
 		add_variable(v);
 		log_end += sizeof(rec) + rec.size;
 	}
 	log_broken = 0;
+	return;
+failed:
+	/* Not the same as damaged records. A new log would replace good ones. */
+	unreadable = 1;
+	bank_size = 0;
 }

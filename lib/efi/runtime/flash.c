@@ -403,7 +403,7 @@ int flash_read_append(uint32_t offset, void *buf, uint32_t size)
 {
 	if (!has_append() || offset > flash.append_size ||
 	    size > flash.append_size - offset)
-		return -1;
+		return 1;
 	return smm_read(flash.append + offset, buf, size);
 }
 
