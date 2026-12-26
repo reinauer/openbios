@@ -890,7 +890,8 @@ def test_usb_keys(t, kind):
         nodes = re.findall(r'(/\S*usb\S*/keyboard\S*)',
                            c.command('show-devs', 60))
         assert nodes, 'no keyboard'
-        c.command('" %s" open-dev value kb' % nodes[0])
+        # A Mac has a keyboard of its own
+        c.command('" %s" open-dev value kb' % nodes[-1])
         assert number(c, 'kb'), 'the keyboard does not open'
         c.command('create k 0 c,')
         c.command(': typed ( ms -- char ) get-msecs + begin '
