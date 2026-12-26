@@ -459,7 +459,9 @@ false value su-asking?                 \ is a password being entered?
 
 : TAB-SZ ( -- n ) d# 80 px ;
 : TAB-STEP ( -- n ) d# 112 px ;
-: ROW-H ( -- n ) ui-fh d# 18 px + ;
+\ Rows that nobody has to hit with a finger can be closer together
+: ROW-GAP ( -- n ) su-page PG-SYSTEM = if d# 10 else d# 18 then px ;
+: ROW-H ( -- n ) ui-fh ROW-GAP + ;
 : tab-x ( page -- x )
   TAB-STEP * screen-width #pages TAB-STEP * - 2/ + TAB-STEP TAB-SZ - 2/ +
 ;
@@ -470,8 +472,9 @@ false value su-asking?                 \ is a password being entered?
 
 : su-layout ( -- )
   ui-max-scale ui-set-scale
-  \ Up to eight rows are in the middle of the screen
-  screen-height TAB-SZ - ui-fh 3 * - d# 74 px - ROW-H 8 * - 2/ d# 12 px max to su-y
+  \ Eight rows of settings would be in the middle of the screen. The tabs are
+  \ at the same place for all pages.
+  screen-height TAB-SZ - ui-fh d# 11 * - d# 218 px - 2/ d# 12 px max to su-y
   su-y TAB-SZ + ui-fh + d# 28 px + to pn-y
   screen-height ui-fh 2* - d# 30 px - pn-y - to pn-h
   screen-width d# 32 px -
@@ -684,7 +687,7 @@ false value su-asking?                 \ is a password being entered?
     COL-PANEL
   then to dr-bg
   row-on? if COL-TEXT else COL-DIM then to dr-fg
-  dr-y 9 px + to dr-y
+  dr-y ROW-GAP 2/ + to dr-y
   row-label row-label-len pn-x d# 22 px + dr-y dr-fg dr-bg ui-draw-text
   pn-x pn-w + d# 22 px -               ( right )
   row-kind case
@@ -720,7 +723,13 @@ false value su-asking?                 \ is a password being entered?
   ui-draw-text-center
   su-page case
     PG-LOG of " Up/Down Line   Space/B Page   <-/-> Pages   Esc Back" endof
-    PG-SYSTEM of " <-/-> Pages   Esc Back" endof
+    PG-SYSTEM of
+      #rows pn-rows > if
+        " Up/Down Scroll   <-/-> Pages   Esc Back"
+      else
+        " <-/-> Pages   Esc Back"
+      then
+    endof
     " Up/Down Select   Enter Change   <-/-> Pages   Esc Back" rot
   endcase
   screen-width 2/ screen-height ui-fh - 8 px - COL-HINT COL-BG
