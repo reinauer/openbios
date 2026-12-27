@@ -30,6 +30,7 @@ SECTIONS
         *(.data.*)
         *(.sdata)
         *(.sdata.*)
+        . = ALIGN(8);
         _edata = .;
     }
 
@@ -42,6 +43,12 @@ SECTIONS
         *(COMMON)
         . = ALIGN(8);
         _ebss = .;
+    }
+
+    /* The first values of .data, see entry.S */
+    .saved (NOLOAD) : ALIGN(8) {
+        _saved = .;
+        . += SIZEOF(.data);
     }
 
     . = ALIGN(4096);

@@ -46,6 +46,34 @@ _start:
 	csrw	mtvec, t0
 1:
 
+	/*
+	 * After a reset the image can still be the one in memory, as in QEMU
+	 * with -bios. Save .data the first time, and restore it after that.
+	 */
+	la	t0, _data
+	la	t1, _edata
+	la	t2, _saved
+	ld	t3, data_saved
+	bnez	t3, 2f
+1:
+	bgeu	t0, t1, 3f
+	ld	t4, 0(t0)
+	sd	t4, 0(t2)
+	addi	t0, t0, 8
+	addi	t2, t2, 8
+	j	1b
+2:
+	bgeu	t0, t1, 3f
+	ld	t4, 0(t2)
+	sd	t4, 0(t0)
+	addi	t0, t0, 8
+	addi	t2, t2, 8
+	j	2b
+3:
+	li	t3, 1
+	la	t0, data_saved
+	sd	t3, 0(t0)
+
 	/* Zero .bss */
 	la	t0, _bss
 	la	t1, _ebss
@@ -143,6 +171,11 @@ arch_probe_end:
 arch_probe_fail:
 	li	a0, -1
 	ret
+
+	.section .data
+	.align 3
+data_saved:
+	.dword	0
 
 	.section .bss
 	.align 4
