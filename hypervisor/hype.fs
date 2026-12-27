@@ -25,10 +25,8 @@ device-end
   " (hype-publish)" $find if execute else 2drop then
 ;
 : create-domain ( bytes -- ) " (create-domain)" (hype-command) ;
-[IFDEF] CONFIG_AMD64
 : link-network ( id1 id2 -- ) " (link-network)" (hype-command) ;
 : unlink-network ( id -- ) " (unlink-network)" (hype-command) ;
-[THEN]
 : link-domains ( id1 id2 -- ) " (link-domains)" (hype-command) ;
 : unlink-domain ( id -- ) " (unlink-domain)" (hype-command) ;
 : show-channels ( -- ) cr " (show-channels)" (hype-command) ;

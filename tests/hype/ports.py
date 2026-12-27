@@ -65,10 +65,16 @@ def check(vm, arch, disabled):
     for i in (1, 2):
         expect('d# 32 mb create-domain', f'Created domain {i}')
     expect('1 2 link-domains', 'Channel connected')
+    expect('1 2 link-network', 'Network connected')
+    send = '" 123456789abcde" " write" nic $call-method .'
+    read = 'packet h# 600 " read" nic $call-method .'
     expect('1 d# 32 mb grant-control', 'Control granted')
     for i in (1, 2):
         expect(f'{i} start-domain', 'Domain started')
         expect(f'{i} console', f'[guest {i}]')
+        expect('" /network" open-dev constant nic', ' ok')
+        expect('h# 600 alloc-mem constant packet', ' ok')
+        expect(read, '-2  ok')
         expect(f': identity-value {i} ;', ' ok')
         if i == 1:
             expect('d# 32 ctl-create .', ' 3  ok')
@@ -77,16 +83,26 @@ def check(vm, arch, disabled):
             expect('3 ctl-destroy .', ' 1  ok')
             expect('" hello" send-message .', '-1  ok')
         else:
+            expect(send, ' E  ok')
             expect('receive-message type', 'hello ok')
             expect('d# 32 ctl-create .', ' 0  ok')
             expect('" reply" send-message .', '-1  ok')
         expect('detach', f'Detached from domain {i}')
+    expect('1 console', '[guest 1]')
+    expect(read, ' E  ok')
+    expect('packet h# e type', '123456789abcde ok')
+    expect('detach', 'Detached from domain 1')
+    expect('1 unlink-network', 'Network disconnected')
+    expect('2 console', '[guest 2]')
+    expect(send, ' E  ok')
+    expect('detach', 'Detached from domain 2')
     expect('hype-test', 'unmapped read trapped ok.')
     for i in (1, 2):
         expect(f'{i} stop-domain', 'Domain stopped')
         expect(f'{i} start-domain', 'Domain started')
         expect(f'{i} console', f'[guest {i}]')
         expect('identity-value .', f'{i}  ok')
+        expect(read, '-2  ok')
         if i == 1:
             expect('receive-message type', 'reply ok')
         else:

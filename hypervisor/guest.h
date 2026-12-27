@@ -6,9 +6,10 @@
 #define HYPE_REG_WRITE 13
 #define SERVICE_STORE 0x800000
 
+void hype_bind_net(void);
 
 struct mailbox {
 	unsigned long id, size, op, arg, count;
-	unsigned long command, peer, disk, service;
+	unsigned long command, peer, disk, service, net;
 	unsigned char output[512];
 };

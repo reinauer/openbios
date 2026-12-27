@@ -23,3 +23,13 @@ include config.fs
   finish-device
   device-end
 ;
+
+: guest-net ( -- )
+  " /" find-device
+  new-device
+    " network" device-name
+    " network" device-type
+    " openbios,hype-net" encode-string " compatible" property
+  finish-device
+  device-end
+;

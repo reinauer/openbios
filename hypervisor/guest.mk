@@ -6,7 +6,7 @@ $(ODIR)/target/include/hype-dict.h: $(ODIR)/hype-guest.dict $(GEN_FORTH_BUNDLE)
 $(ODIR)/target/hypervisor/guest.o: $(ODIR)/target/include/hype-dict.h
 NATIVE_GUEST := $(ODIR)/target/arch/$(ARCH)/hype/guest.o \
 	$(ODIR)/target/hypervisor/guest.o $(ODIR)/target/hypervisor/client.o \
-	$(ODIR)/libbootstrap.a $(ODIR)/libopenbios.a
+	$(ODIR)/target/hypervisor/guest-net.o $(ODIR)/libbootstrap.a $(ODIR)/libopenbios.a
 GUEST_LDS := $(SRCDIR)/hypervisor/guest.lds
 $(ODIR)/hype-guest.elf: $(NATIVE_GUEST) $(ODIR)/librt.a $(GUEST_LDS)
 	$(call quiet-command,$(LD) -z noexecstack -N -T $(GUEST_LDS) -o $@ --start-group $(NATIVE_GUEST) $(ODIR)/librt.a --end-group,"  LINK  $@")

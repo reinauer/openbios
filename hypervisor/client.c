@@ -13,7 +13,6 @@ static ucell channel(ucell op, ucell arg)
 static void control(enum hype_command op)
 {
 	ucell second = op >= CTL_CHANNEL ? POP() : 0;
-
 	ucell arg = POP();
 
 	PUSH(hype_request(HYPE_CONTROL, arg, op, second));

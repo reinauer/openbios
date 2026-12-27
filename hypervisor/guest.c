@@ -121,6 +121,10 @@ static void guest_init(void)
 		bind_func("(hype-reg!)", reg_write);
 		fword("guest-disk");
 	}
+	if (box->net) {
+		fword("guest-net");
+		hype_bind_net();
+	}
 	device_end();
 }
 

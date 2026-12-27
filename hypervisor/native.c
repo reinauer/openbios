@@ -86,9 +86,11 @@ static const char *step(struct hype_pages *p)
 		break;
 	case HYPE_REG_READ:
 	case HYPE_REG_WRITE:
-		if (!p->disk || box->command >= PAGE_SIZE || (box->command & 3))
-			return "Invalid disk register";
-		box->arg = hype_virtio_reg(p, &p->block, box->command,
+		if (box->peer > 1 || (box->peer ? !p->ethernet : !p->disk) ||
+		    box->command >= PAGE_SIZE || (box->command & 3))
+			return "Invalid virtio register";
+		box->arg = hype_virtio_reg(p, box->peer ? &p->net : &p->block,
+					   box->command,
 					   p->op == HYPE_REG_WRITE, box->arg);
 		p->preempted = 1;
 		break;
@@ -169,6 +171,7 @@ void hype_prepare(struct domain *d, unsigned int id)
 	box->id = id;
 	box->size = d->size;
 	box->service = d->service;
+	box->net = d->cpu.ethernet;
 	if (d->disk.sectors) {
 		d->cpu.disk = &d->disk;
 		box->disk = 1;
