@@ -417,11 +417,12 @@ fload boot-secure.fs
 
 : find-tabs ( -- )
   0 to #tabs
-  PG-STARTUP add-tab PG-SECURITY add-tab
-  secure-there? if PG-SECURE add-tab then
-  platform-there? if PG-PLATFORM add-tab then
-  tpm-there? if PG-TPM add-tab then
   PG-SYSTEM add-tab
+  PG-STARTUP add-tab
+  platform-there? if PG-PLATFORM add-tab then
+  PG-SECURITY add-tab
+  secure-there? if PG-SECURE add-tab then
+  tpm-there? if PG-TPM add-tab then
   log-there? if PG-LOG add-tab then
 ;
 
@@ -1128,7 +1129,8 @@ h# 10d constant KEY-TAB                \ click on a tab
   false to su-text?
   ['] su-click to ptr-click-xt
   remember-command find-tabs
-  0 to su-page 0 to su-sel 0 to su-top false to su-confirm?
+  0 tab-page to su-page 0 to su-sel 0 to su-top false to su-confirm?
+  look-at-system
   true to su-asking? su-draw false to su-asking?
   su-allowed? if su-page-draw su-loop then
   0 to scroll-h

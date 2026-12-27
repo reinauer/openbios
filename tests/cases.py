@@ -3454,12 +3454,14 @@ def test_setup_screen(t):
 
         right, down, enter, leave = b'\x1b[C', b'\x1b[B', b'\r', b'\x1b'
         before = number(c, 'auto-boot? 1 and')
-        setup(enter, leave)
+        # System comes first, then Startup and Security
+        setup(right, enter, leave)
         equal(number(c, 'auto-boot? 1 and'), 1 - before, 'auto-boot?')
         # Two different passwords are not accepted
-        setup(right, enter, b'one\r', b'two\r', *[b''] * 8, leave)
+        setup(right, right, enter, b'one\r', b'two\r', *[b''] * 8, leave)
         equal(number(c, 'security-password nip'), 0, 'length after a mistake')
-        setup(right, enter, b'one\r', b'one\r', down, enter, leave)
+        setup(right, right, enter, b'one\r', b'one\r', down, enter,
+              leave)
         # The prompt asks as well
         start = len(c.log)
         c.send('security-password type')
@@ -3471,7 +3473,7 @@ def test_setup_screen(t):
         setup(b'two\r', *[b''] * 2, leave,
               after='true to security-verified?')
         equal(number(c, 'security-#badlogins'), 1, 'wrong passwords')
-        setup(b'one\r', right, down, down, enter, enter, leave)
+        setup(b'one\r', right, right, down, down, enter, enter, leave)
         equal(number(c, 'security-password nip'), 0, 'length afterwards')
         equal(number(c, 'security-mode'), 0, 'mode afterwards')
         equal(number(c, 'depth'), 0, 'depth')
@@ -3525,6 +3527,8 @@ def test_setup_still(t):
             c.send("' mark d# 100 alarm \" screen\" output setup \" %s\" "
                    "output ' mark 0 alarm" % serial)
             time.sleep(1.5)
+            c.proc.stdin.write(b'\x1b[C')      # from System to Startup
+            settled()
             for i in range(moves):
                 c.proc.stdin.write(key)
                 time.sleep(.1)
