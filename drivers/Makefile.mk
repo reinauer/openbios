@@ -23,12 +23,12 @@ drv-fcode-$(CONFIG_DRIVER_SBUS)       += bus/sbus.fs:sbus
 drv-fcode-$(CONFIG_DRIVER_ESP)        += storage/esp.fs:esp
 drv-fcode-$(CONFIG_DRIVER_FLOPPY)     += storage/floppy.fs:floppy
 drv-fcode-$(CONFIG_DRIVER_IDE)        += storage/ide.fs:ide:pciclass,0101
-drv-fcode-$(CONFIG_DRIVER_VIRTIO_BLK) += virtio-blk.fs:pci1af4,1001:pci1af4,1042
-drv-fcode-$(CONFIG_DRIVER_VIRTIO)     += virtio-net.fs:pci1af4,1000:pci1af4,1041
-drv-fcode-$(CONFIG_DRIVER_VIRTIO)     += virtio-scsi.fs:pci1af4,1004:pci1af4,1048
-drv-fcode-$(CONFIG_DRIVER_VIRTIO)     += virtio-gpu.fs:pci1af4,1050
-drv-fcode-$(CONFIG_DRIVER_VIRTIO)     += virtio-input.fs:pci1af4,1052
-drv-fcode-$(CONFIG_DRIVER_VIRTIO)     += virtio-rng.fs:pci1af4,1005:pci1af4,1044
+drv-fcode-$(CONFIG_DRIVER_VIRTIO_BLK) += virtio/virtio-blk.fs:pci1af4,1001:pci1af4,1042
+drv-fcode-$(CONFIG_DRIVER_VIRTIO)     += virtio/virtio-net.fs:pci1af4,1000:pci1af4,1041
+drv-fcode-$(CONFIG_DRIVER_VIRTIO)     += virtio/virtio-scsi.fs:pci1af4,1004:pci1af4,1048
+drv-fcode-$(CONFIG_DRIVER_VIRTIO)     += virtio/virtio-gpu.fs:pci1af4,1050
+drv-fcode-$(CONFIG_DRIVER_VIRTIO)     += virtio/virtio-input.fs:pci1af4,1052
+drv-fcode-$(CONFIG_DRIVER_VIRTIO)     += virtio/virtio-rng.fs:pci1af4,1005:pci1af4,1044
 drv-fcode-$(CONFIG_DRIVER_E1000)      += net/e1000.fs:pci8086,100c:pci8086,100e:pci8086,100f:pci8086,1076:pci8086,107c:pci8086,10d3
 drv-fcode-$(CONFIG_DRIVER_RTL8139)    += net/rtl8139.fs:pci10ec,8139
 drv-fcode-$(CONFIG_DRIVER_RTL8168)    += net/rtl8168.fs:pci10ec,8161:pci10ec,8168
@@ -86,7 +86,7 @@ $(foreach spec,$(drv-fcode-y),\
   $(eval _src := $(firstword $(_parts)))\
   $(eval $(call add-fcode,drivers/$(_src),fcode/$(basename $(notdir $(_src))).fc,$(wordlist 2,$(words $(_parts)),$(_parts)))))
 
-$(filter $(ODIR)/fcode/virtio-%.fc,$(FCODE_FILES)): $(SRCDIR)/drivers/virtio-pci.fs
+$(filter $(ODIR)/fcode/virtio-%.fc,$(FCODE_FILES)): $(SRCDIR)/drivers/virtio/virtio-pci.fs
 $(filter $(addprefix $(ODIR)/fcode/,nvme.fc sdmmc.fc),$(FCODE_FILES)): \
 	$(SRCDIR)/drivers/storage/pci-disk.fs
 $(filter $(addprefix $(ODIR)/fcode/,ich-spi.fc cfi-flash.fc smm-flash.fc),$(FCODE_FILES)): \
