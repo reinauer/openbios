@@ -605,6 +605,62 @@ def test_vpd(t):
         equal(c.command('depth .').split()[0], '0', 'stack depth')
 
 
+@case('wifi-power', 'smbios')
+def test_wifi_power(t):
+    """The driver of the wireless card gives it the limits for its transmitter
+    that are in the vital product data, and nothing if they are not usable."""
+    with open(os.path.join(ROOT, 'drivers/iwm.fs')) as f:
+        driver = f.read()
+    def part(start, end):
+        return driver[driver.index(start):driver.index(end)]
+    # The words of the driver, with a buffer in the place of the card
+    words = '\n'.join([
+        'hex create cmd-buf 100 allot : >mem ;', '0 value answer 0 value answer#',
+        '0 value sent : cmd1> to sent true ;', '0 value /power-cmd 0 value phy-sku',
+        'create calib-triggers 4 cells allot',
+        ': desc-l@ >r r@ c@ r@ 1+ c@ r@ 2+ c@ r> 3 + c@ bljoin ;',
+        ': test-find 2drop answer answer# dup if true else nip then ;',
+        "' test-find value vpd-find-xt",
+        part('0 value cmd-len', '\\ Describe up to three'),
+        part(': fw-setting', '\\ Send a piece'),
+        part('d# 10 constant #limits', '\\ Let a queue send')])
+    general = bytes(range(0x81, 0x8b))
+    good = (general + bytes(30)).hex()
+    limits = b''.join(struct.pack('<H', x) for x in general)
+    with t.boot() as c:
+        def run(line):
+            out = c.command(line)
+            assert not BAD.search(out), out
+            return out
+        for line in words.split('\n'):
+            line = re.sub(r'(^|\s)\\(\s.*|$)', '', line).strip()
+            if line:
+                run(line)
+        # The card says what it can do: longer commands for newer firmware
+        for flags, size in (((), 36), (((30, 2, 1 << 20),), 40),
+                            (((30, 2, 1 << 20), (29, 1, 1 << 13)), 44),
+                            (((29, 1, 1 << 13), (30, 2, 1 << 20)), 44),
+                            (((30, 1, 1 << 20), (29, 0, 1 << 13)), 36)):
+            run('0 to /power-cmd')
+            for kind, index, value in flags:
+                run('here %x l, %x l, 8 %x fw-setting' % (index, value, kind))
+            for text in (good, good.upper()):
+                run('" %s" to answer# to answer 0 to sent 0 to cmd-len' % text)
+                out = run('limit-power . sent . cmd-len .').split()
+                equal(out[:3], ['-1', '9F', '%X' % (8 + size)], 'command')
+                out = run('cmd-buf 8 + %x bounds do i c@ 100 or . loop' % size)
+                data = bytes(int(x, 16) & 0xff
+                             for x in re.findall(r'\b1[0-9A-F]{2}\b', out))
+                equal(data, (struct.pack('<II', 2, 0) + bytes(8) +
+                             limits).ljust(size, b'\0'), 'limits')
+        for text in ('', good[:-1], '$SAR' + good, 'x' + good[1:],
+                     good[:5] + 'g' + good[6:], '0' * 80):
+            run('" %s" to answer# to answer 0 to sent' % text)
+            equal(run('limit-power . sent .').split()[:2], ['-1', '0'],
+                  'without limits: ' + text)
+        equal(c.command('depth .').split()[0], '0', 'stack depth')
+
+
 @case('lspci', 'pci')
 def test_lspci(t):
     """lspci lists the devices that have a node."""

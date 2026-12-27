@@ -20,6 +20,7 @@ headerless
 fload pci-nic.fs
 
 " cbfs-file" (find-xt) value cbfs-file-xt
+" vpd-find"  (find-xt) value vpd-find-xt
 
 false value joined?                    \ the card is set up for an access point
 
@@ -214,6 +215,7 @@ create tx-slots #tx-rings cells allot
 0 value fw-adr
 0 value fw-len
 0 value fw-image                       \ type of the parts to load
+0 value /power-cmd                     \ for the limits of the transmitter
 create calib-triggers 4 cells allot    \ two for each image
 
 : fw-find ( -- ok? )
@@ -245,6 +247,18 @@ create calib-triggers 4 cells allot    \ two for each image
 : fw-setting ( data len type -- )
   nip case
     d# 23 of desc-l@ to phy-sku endof
+    \ What the firmware can do: words with flags, after the number of the word.
+    \ Newer ones want more behind the limits, but take zeros for it.
+    d# 29 of                           ( data )
+      dup desc-l@ 1 = swap 4 + desc-l@ h# 2000 and 0<> and if
+        d# 44 to /power-cmd
+      then
+    endof
+    d# 30 of
+      dup desc-l@ 2 = swap 4 + desc-l@ h# 100000 and 0<> and if
+        /power-cmd d# 40 max to /power-cmd
+      then
+    endof
     d# 22 of                           ( data )
       dup desc-l@ 1 and 2* cells calib-triggers +
       over 4 + desc-l@ over !  over 8 + desc-l@ over cell+ ! 2drop
@@ -593,6 +607,41 @@ create err-regs 0 c, 4 c, 8 c, d# 12 c, d# 16 c, d# 20 c, d# 24 c, d# 28 c,
   dup 0= if ." Wi-Fi: the calibration failed" cr then
 ;
 
+\ How strong each antenna may send in five frequency ranges, in 1/8 dBm.
+\ Chromebooks have this in their VPD, as hexadecimal digits: four sets of ten
+\ bytes. The first one is for general use.
+d# 10 constant #limits
+create limits #limits allot
+
+: hex-byte ( addr -- byte true | false )
+  0 2 0 do                             ( addr n )
+    over i + c@ h# 10 digit 0= if 3drop false unloop exit then
+    swap 4 lshift or
+  loop
+  nip true
+;
+
+: find-limits ( -- flag )
+  vpd-find-xt 0= if false exit then
+  " wifi_sar" vpd-find-xt execute 0= if false exit then
+  d# 80 < if drop false exit then
+  #limits 0 do                         ( addr )
+    dup i 2* + hex-byte 0= if drop false unloop exit then
+    \ 0 would be no limit that makes sense
+    dup 0= if 2drop false unloop exit then
+    limits i + c!
+  loop
+  drop true
+;
+
+: limit-power ( -- ok? )
+  find-limits 0= if true exit then
+  <cmd 2 l> 0 l> 8 zeros>              \ for each antenna
+  #limits 0 do limits i + c@ w> loop
+  /power-cmd d# 36 max d# 36 - zeros>
+  h# 9f cmd1>
+;
+
 \ Let a queue send for a station
 : queue-start ( station tid fifo queue -- ok? )
   dup 8 lshift h# 460 nic-l!
@@ -618,7 +667,8 @@ create err-regs 0 c, 4 c, 8 c, d# 12 c, d# 16 c, d# 20 c, d# 24 c, d# 28 c,
   0 0 1 data-queue queue-start 0= if false exit then
   <cmd 0 l> h# 77 cmd1> 0= if false exit then    \ do not save power
   \ Country unknown: the card finds out where it is
-  <cmd " ZZ" bytes> h# 10 b> 0 b> d# 24 zeros> h# c8 cmd1>
+  <cmd " ZZ" bytes> h# 10 b> 0 b> d# 24 zeros> h# c8 cmd1> 0= if false exit then
+  limit-power
 ;
 
 : radio-start ( -- ok? )
