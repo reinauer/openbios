@@ -59,7 +59,7 @@ int efi_tpm_there(void)
 	return POP() != 0;
 }
 
-/* See drivers/tpm-fifo.fs */
+/* See drivers/tpm/tpm-fifo.fs */
 uint32_t efi_tpm_command(const void *cmd, uint32_t len, void *answer,
 			 uint32_t max)
 {
