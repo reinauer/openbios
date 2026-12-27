@@ -84,7 +84,7 @@ headerless
 0  value adb-bus-ph
 0  value adb-kbd-addr
 0  value adb-mouse-addr
--1 value adb-next-key
+0  value adb-#events
 0  value adb-lmod
 0  value adb-rmod
 0  value adb-locks
@@ -95,6 +95,7 @@ create adb-rx-buf   d# 16 allot
 create adb-enum-buf d# 8 allot
 create adb-seq-buf  d# 16 allot
 create adb-keytable d# 32 allot
+create adb-events   d# 64 allot          \ key codes that nobody has read yet
 create adb-addrs    d# 16 allot
 create adb-path-buf d# 96 allot
 
@@ -511,6 +512,72 @@ create adb-keymap
   endcase
 ;
 
+\ ADB key code -> USB key code. The key map has the order of the USB codes
+\ for every keyboard.
+create adb-usb-keys
+  \ 0x00
+  h# 04 c, h# 16 c, h# 07 c, h# 09 c, h# 0b c, h# 0a c, h# 1d c, h# 1b c,
+  h# 06 c, h# 19 c, h# 64 c, h# 05 c, h# 14 c, h# 1a c, h# 08 c, h# 15 c,
+  \ 0x10
+  h# 1c c, h# 17 c, h# 1e c, h# 1f c, h# 20 c, h# 21 c, h# 23 c, h# 22 c,
+  h# 2e c, h# 26 c, h# 24 c, h# 2d c, h# 25 c, h# 27 c, h# 30 c, h# 12 c,
+  \ 0x20
+  h# 18 c, h# 2f c, h# 0c c, h# 13 c, h# 28 c, h# 0f c, h# 0d c, h# 34 c,
+  h# 0e c, h# 33 c, h# 31 c, h# 36 c, h# 38 c, h# 11 c, h# 10 c, h# 37 c,
+  \ 0x30
+  h# 2b c, h# 2c c, h# 35 c, h# 2a c, h# 58 c, h# 29 c, h# e0 c, h# e3 c,
+  h# e1 c, h# 39 c, h# e2 c, h# 50 c, h# 4f c, h# 51 c, h# 52 c, h# 00 c,
+  \ 0x40
+  h# 00 c, h# 63 c, h# 00 c, h# 55 c, h# 00 c, h# 57 c, h# 00 c, h# 53 c,
+  h# 00 c, h# 00 c, h# 00 c, h# 54 c, h# 58 c, h# 00 c, h# 56 c, h# 00 c,
+  \ 0x50
+  h# 00 c, h# 67 c, h# 62 c, h# 59 c, h# 5a c, h# 5b c, h# 5c c, h# 5d c,
+  h# 5e c, h# 5f c, h# 00 c, h# 60 c, h# 61 c, h# 00 c, h# 00 c, h# 00 c,
+  \ 0x60
+  h# 3e c, h# 3f c, h# 40 c, h# 3c c, h# 41 c, h# 42 c, h# 00 c, h# 44 c,
+  h# 00 c, h# 68 c, h# 00 c, h# 69 c, h# 00 c, h# 43 c, h# 00 c, h# 45 c,
+  \ 0x70
+  h# 00 c, h# 6a c, h# 49 c, h# 4a c, h# 4b c, h# 4c c, h# 3d c, h# 4d c,
+  h# 3b c, h# 4e c, h# 3a c, h# e5 c, h# e6 c, h# e4 c, h# 00 c, h# 66 c,
+
+\ One bit for each key that is held down, the first one of a byte on top
+: adb-mark-key ( event -- )
+  dup h# 7f and adb-usb-keys + c@ ?dup 0= if drop exit then
+  h# 80 over 7 and rshift swap 3 rshift adb-keytable +  ( event mask addr )
+  rot h# 80 and if
+    swap invert over c@ and
+  else
+    swap over c@ or
+  then
+  swap c!
+;
+
+: adb-next-event ( -- event )
+  adb-events c@
+  adb-#events 1- dup to adb-#events
+  adb-events 1+ adb-events rot move
+;
+
+: adb-queue-event ( event -- )
+  dup adb-mark-key
+  adb-#events d# 64 = if
+    \ Forget the oldest key, but not that Shift was pressed or released
+    adb-next-event dup h# 7f and swap h# 80 and 0<> adb-xlate-key drop
+  then
+  adb-events adb-#events + c!
+  adb-#events 1+ to adb-#events
+;
+
+\ The keyboard reports up to two keys at a time. The second one is ff if
+\ there is none, the first one is ff when the power key is released.
+: adb-kbd-poll ( -- news? )
+  adb-kbd-addr 0= if false exit then
+  adb-kbd-addr 0 adb-rx-buf adb-reg-get 2 <> if false exit then
+  adb-rx-buf c@ adb-queue-event
+  adb-rx-buf 1+ c@ dup h# ff = if drop else adb-queue-event then
+  true
+;
+
 0 value kr-key
 
 : adb-kbd-read-char ( -- ch | -1 )
@@ -519,25 +586,17 @@ create adb-keymap
     adb-seq-buf adb-seq-len + c@ exit
   then
 
-  adb-kbd-addr 0= if -1 exit then
-
   begin
-    adb-next-key -1 <> if
-      adb-next-key to kr-key
-      -1 to adb-next-key
-    else
-      adb-kbd-addr 0 adb-rx-buf adb-reg-get
-      2 <> if -1 exit then
-      adb-rx-buf 1+ c@ dup h# ff = if drop -1 then to adb-next-key
-      adb-rx-buf c@ to kr-key
-    then
+    adb-#events 0= if adb-kbd-poll drop then
+    adb-#events 0= if -1 exit then
+    adb-next-event to kr-key
 
     kr-key h# 7f and
     kr-key h# 80 and 0<>
     adb-xlate-key                      ( res )
     dup 0>= if exit then
     -1 = if
-      adb-next-key -1 = if -1 exit then
+      adb-#events 0= if -1 exit then
     then
   again
 ;
@@ -556,12 +615,11 @@ create adb-keymap
       then
     then
   then
-  -1 to adb-next-key
+  0 to adb-#events
   0 to adb-lmod
   0 to adb-rmod
   0 to adb-locks
   0 to adb-seq-len
-  adb-keytable d# 32 0 fill
   true
 ;
 
@@ -579,7 +637,10 @@ create adb-keymap
   dup 0= if drop -2 then
 ;
 
+\ The keyboard tells only once that a key goes down, so opening it does not
+\ clear the table.
 : (adb-kbd-keymap) ( -- addr )
+  d# 32 0 do adb-kbd-poll 0= if leave then loop
   adb-keytable
 ;
 
@@ -708,6 +769,7 @@ create adb-keymap
 
 : adb-new-kbd ( addr -- )
   to adb-kbd-addr
+  adb-keytable d# 32 erase
   new-device
   " keyboard" device-name
   " keyboard" device-type

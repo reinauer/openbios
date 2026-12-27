@@ -1454,6 +1454,19 @@ def test_usb_held_keys(t, kind):
         held_keys(c, qmp, nodes[-1])
 
 
+@case('mac-held-keys', 'mac')
+def test_mac_held_keys(t):
+    """What keys of the keyboard of a Mac are held down."""
+    path = os.path.join(t.dir, 'qmp')
+    with t.boot(['-qmp', 'unix:%s,server=on,wait=off' % path]) as c, \
+            socket.socket(socket.AF_UNIX) as qmp:
+        qmp.connect(path)
+        nodes = re.findall(r'(/\S*/keyboard\S*)', c.command('show-devs', 60))
+        # The keys of the G5 go to the USB keyboard, it has both
+        usb = [node for node in nodes if 'usb' in node]
+        held_keys(c, qmp, (usb or nodes)[0])
+
+
 @case('mouse-wheel', 'usb')
 def test_mouse_wheel(t):
     """The wheel of a USB mouse."""
