@@ -7,6 +7,7 @@
  * the copyright and warranty status of this work.
  */
 
+#include "autoconf.h"
 #include "segment.h"
 
 #define CR0_PE		(1 << 0)
@@ -328,6 +329,11 @@ gdt64:
 	.quad	0
 	.quad	0x00af9b000000ffff	/* FLAT_CS64 */
 	.quad	0x00cf93000000ffff	/* FLAT_DS64 */
+#ifdef CONFIG_OF_HYPE
+	.globl hype_tss_desc
+hype_tss_desc:
+	.quad 0, 0
+#endif
 gdt64_end:
 
 	.globl	boot_regs

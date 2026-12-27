@@ -34,7 +34,28 @@ new-device
   : decode-unit parse-hex ;
 finish-device
 
+[IFDEF] CONFIG_OF_HYPE
+new-device
+  " hypervisor" device-name
+  " openbios,of-hype" encode-string " compatible" property
+  external
+  : open true ;
+  : close ;
+  : selftest ( -- error? )
+    " (hype-test)" $find if
+      execute type space type space
+    else
+      2drop true
+    then
+  ;
+finish-device
+[THEN]
+
 device-end
+
+[IFDEF] CONFIG_OF_HYPE
+: hype-test ( -- ) " /hypervisor" $test ;
+[THEN]
 
 false value screen-console?            \ no serial port, but a framebuffer
 

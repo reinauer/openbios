@@ -245,6 +245,9 @@ arch_init( void )
 	if (sys_info.boot_type == 0x2BADB002)
 		feval("true to keep-pci-allocation?");
 	x86_hwinfo_dt_init(&sys_info);
+#ifdef CONFIG_OF_HYPE
+	hype_init();
+#endif
 #ifdef CONFIG_DRIVER_PCI
 	arch = &default_pci_host;
 #endif
