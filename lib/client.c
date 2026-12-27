@@ -246,6 +246,17 @@ static void dump_return(prom_args_t *pb)
 #endif
 
 /* call-method, interpret */
+/* A client that does not look at the result of the call must not take what
+   was in the memory for an answer */
+static void
+no_results(prom_args_t *pb)
+{
+	int i;
+
+	for (i = 0; i < pb->nret; i++)
+		pb->args[pb->nargs + i] = -1;
+}
+
 static int
 handle_calls(prom_args_t *pb)
 {
@@ -355,6 +366,7 @@ of_client_interface(int *params)
 		}
 
 		dstackcnt = dstacksave;
+		no_results(pb);
 		return -1;
 	}
 

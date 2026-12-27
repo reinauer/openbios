@@ -4225,6 +4225,56 @@ def test_prep(t, kind):
         equal(number(c, 'load-base 405 + c@'), 5, 'code')
 
 
+def client_service(c):
+    c.command('hex : cs ( ... name len -- ... ) " /openprom/client-services" '
+              'find-package 0= abort" none" find-method 0= abort" none" '
+              'execute ;')
+
+
+def has_claim(machine):
+    return [256, 4096] if machine.name == 'sparc64-sun4u' else \
+        ['default'] if 'newworld' in machine.traits else []
+
+
+@case('claim', params=has_claim)
+def test_claim(t, megs):
+    """Clients get memory, and can give a part of it back."""
+    with t.boot(['-m', str(megs)] if megs != 'default' else []) as c:
+        client_service(c)
+        for size in (0x100000, 0x100000, 0x1000000):
+            base = number(c, '2000 %x 0 " claim" cs' % size)
+            assert base < 0xff000000, 'size %x: %x' % (size, base)
+        base = number(c, '2000 10000 0 " claim" cs')
+        assert base % 0x2000 == 0 and base & 0xffffffff != 0xffffffff, \
+            hex(base)
+        c.command('12345678 %x l!' % base)
+        equal(number(c, '%x l@' % base), 0x12345678, 'memory')
+        if megs != 4096:
+            # The part in the middle is free then, and the others are not
+            c.command('4000 %x " release" cs' % (base + 0x4000))
+            for offset, free in ((0, 0), (0xc000, 0), (0x4000, 1), (0x4000, 0)):
+                got = number(c, '0 2000 %x " claim" cs' % (base + offset))
+                equal(got & 0xffffffff,
+                      (base + offset if free else -1) & 0xffffffff,
+                      'claim at offset %x' % offset)
+            got = number(c, '0 2000 %x " claim" cs' % (base + 0x6000))
+            equal(got, base + 0x6000, 'the rest')
+
+
+@case('big-memory', params=lambda m: m.nics + tuple(m.disks[2:])
+      if m.name == 'sparc64-sun4u' else ())
+def test_big_memory(t, device):
+    """Devices cannot reach memory above 4 GB"""
+    more = ['-m', '8192']
+    if device in t.machine.nics:
+        with t.boot(more + t.network(device, {}, '')) as c:
+            out = c.command('ping net:10.0.2.2')
+            assert 'is alive' in out, out
+    else:
+        with t.boot(more + t.disk(device, image.pattern(1 << 20, 3))) as c:
+            assert re.search(r'/(disk|sd)@\d', c.command('show-devs')), 'no disk'
+
+
 @case('pci-binding', 'pci')
 def test_pci_binding(t):
     """The nodes of PCI devices describe what is in their registers."""

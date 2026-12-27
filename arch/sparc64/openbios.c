@@ -480,6 +480,10 @@ sparc64_pci_map_io(void)
     phys &= ~(PAGE_SIZE - 1);
     ofmem_claim_phys(phys, aligned, 0);
     virt = ofmem_claim_virt(-1, aligned, aligned);
+    if (virt == (ucell)-1) {
+        PUSH(-1);
+        return;
+    }
     ofmem_map(phys, virt, aligned, ofmem_arch_io_translation_mode(phys));
     PUSH(virt + off);
 }

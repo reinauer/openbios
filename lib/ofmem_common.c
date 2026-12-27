@@ -359,7 +359,7 @@ static void fill_range( phys_addr_t ea, ucell size, range_t **rr )
 }
 #endif
 
-static ucell find_area( ucell align, ucell size, range_t *r,
+static phys_addr_t find_area( ucell align, ucell size, range_t *r,
 		phys_addr_t min, phys_addr_t max, int reverse )
 {
 	phys_addr_t base = min;
@@ -438,7 +438,13 @@ static phys_addr_t ofmem_claim_phys_( phys_addr_t phys, ucell size, ucell align,
 		ofmem_update_translations();
 		return phys;
 	}
-	phys = find_area( align, size, ofmem->phys_range, min, max, reverse );
+	/* Not all devices can reach what is above 4 GB */
+	phys = -1;
+	if( max > 0xffffffffUL )
+		phys = find_area( align, size, ofmem->phys_range, min,
+				0xffffffffUL & PAGE_MASK, reverse );
+	if( phys == -1 )
+		phys = find_area( align, size, ofmem->phys_range, min, max, reverse );
 	if( phys == -1 ) {
 		printk("ofmem_claim_phys - out of space (failed request for " FMT_ucellx " bytes)\n", size);
 		return -1;
@@ -571,9 +577,18 @@ ucell ofmem_claim( ucell addr, ucell size, ucell align )
 		if( align < PAGE_SIZE )
 			align = PAGE_SIZE;
 		phys = ofmem_claim_phys_( -1, size, align, 0, get_ram_size(), 1 /* reverse */ );
-		virt = ofmem_claim_virt_( phys, size, 0, 0, 0, 0 );
-		if( phys == -1 || virt == -1 ) {
+		if( phys == -1 ) {
 			OFMEM_TRACE("ofmem_claim failed\n");
+			return -1;
+		}
+		/* The same virtual address if that is free, or else another one */
+		virt = -1;
+		if( phys + size <= ofmem_arch_get_virt_top() )
+			virt = ofmem_claim_virt_( phys, size, 0, 0, 0, 0 );
+		if( virt == -1 )
+			virt = ofmem_claim_virt( -1, size, align );
+		if( virt == -1 ) {
+			ofmem_release_phys( phys, size );
 			return -1;
 		}
 		/* printk("...phys = %08lX, virt = %08lX, size = %08lX\n", phys, virt, size ); */
@@ -784,6 +799,8 @@ ucell ofmem_map_io( phys_addr_t phys, ucell size )
 	phys &= ~(PAGE_SIZE - 1);
 
 	virt = ofmem_claim_io(-1, npages * PAGE_SIZE, PAGE_SIZE);
+	if (virt == (ucell)-1)
+		return -1;
 
 	mode = ofmem_arch_io_translation_mode(off);
 
@@ -813,37 +830,33 @@ phys_addr_t ofmem_translate( ucell virt, ucell *mode )
 	return -1;
 }
 
+/* Free EA to EA + SIZE - 1. What is left of a range before and after that
+   stays occupied, except for the rest of the last page. */
 static void remove_range_( phys_addr_t ea, ucell size, range_t **r )
 {
-	range_t **t, *u;
+	phys_addr_t last = ea + size - 1;
 
-	/* If not an exact match then split the range */
-	for (t = r; *t; t = &(**t).next) {
-		if (ea > (**t).start && ea < (**t).start + (**t).size - 1) {
-			u = (range_t*)malloc(sizeof(range_t));
-			u->start = ea;
-			u->size = size;
-			u->next = (**t).next;
+	while( *r ) {
+		range_t *u = *r, *rest;
+		phys_addr_t u_last = u->start + u->size - 1;
 
-			OFMEM_TRACE("remove_range_ splitting range with addr=" FMT_plx
-					" size=" FMT_ucellx " -> addr=" FMT_plx " size=" FMT_ucellx ", "
-					"addr=" FMT_plx " size=" FMT_ucellx "\n",
-					(**t).start, (**t).size, (**t).start, (**t).size - size,
-					u->start, u->size);
-
-			(**t).size = (**t).size - size;
-			(**t).next = u;
+		if( u_last < ea || u->start > last ) {
+			r = &u->next;
+			continue;
 		}
-	}
-
-	for (t = r; *t; t = &(**t).next) {
-		if (ea >= (**t).start && ea + size <= (**t).start + (**t).size) {
-			OFMEM_TRACE("remove_range_ freeing range with addr=" FMT_plx
-					" size=" FMT_ucellx "\n", (**t).start, (**t).size);
-			u = *t;
-			*t = (**t).next;
-			free(u);
-			break;
+		if( u_last > (last | (PAGE_SIZE - 1)) ) {
+			rest = (range_t*)malloc( sizeof(range_t) );
+			rest->start = last + 1;
+			rest->size = u_last - last;
+			rest->next = u->next;
+			u->next = rest;
+		}
+		if( u->start < ea ) {
+			u->size = ea - u->start;
+			r = &u->next;
+		} else {
+			*r = u->next;
+			free( u );
 		}
 	}
 }

@@ -277,6 +277,8 @@ itlb_miss_handler(void)
 	} else {
 		/* Search the ofmem linked list for this virtual address */
 		tte_data = find_tte(faultva);
+		if (tte_data == -1UL)
+			tte_data = 0;
 	}
 
 	if (tte_data) {
