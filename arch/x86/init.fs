@@ -56,7 +56,10 @@ device-end
 [IFDEF] CONFIG_OF_HYPE
 : hype-test ( -- ) " /hypervisor" $test ;
 : mb ( n -- bytes ) dup d# 256 u> if drop 0 exit then d# 20 lshift ;
-: (hype-command) ( ... name len -- ) $find if execute type else 2drop then ;
+: (hype-command) ( ... name len -- )
+  $find if execute type else 2drop then
+  " (hype-publish)" $find if execute else 2drop then
+;
 : create-domain ( bytes -- ) " (create-domain)" (hype-command) ;
 : link-network ( id1 id2 -- ) " (link-network)" (hype-command) ;
 : unlink-network ( id -- ) " (unlink-network)" (hype-command) ;

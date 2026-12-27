@@ -82,6 +82,21 @@ destruction.
 | `1 reset-domain` | Clear guest RAM and CPU state, retaining the ID and allocation in stopped state. |
 | `1 destroy-domain` | Clear a stopped or faulted domain and free its slot. |
 
+## Inspect domain state from Open Firmware
+
+The host publishes four reusable slots. Use `dev /hypervisor/domains ls
+device-end` to list them. Inspect the first domain and its message endpoint
+with these commands.
+
+```forth
+dev /hypervisor/domains/dom1 .properties device-end
+dev /hypervisor/channels/ch1 .properties device-end
+```
+
+An unbound slot is free. Peer IDs are zero when disconnected. The
+properties mirror the monitor's own records. Editing them cannot grant
+memory, a connection or a device.
+
 ## Exchange messages between two OpenBIOS guests
 
 Create a channel before starting either endpoint. The host selects

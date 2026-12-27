@@ -4,6 +4,7 @@
 #include "kernel/kernel.h"
 #include "libopenbios/bindings.h"
 #include "libopenbios/sys_info.h"
+#include "libc/byteorder.h"
 #include "libc/string.h"
 #include "libc/vsprintf.h"
 #include "hype-image.h"
@@ -36,6 +37,101 @@ static uint8_t disconnected[PAGE_SIZE] __attribute__((aligned(PAGE_SIZE)));
 static const struct hype_backend *backend;
 static uintptr_t pool, limit;
 static char message[768];
+
+/* The device tree is a view. Never read a property to resolve a peer
+ * or determine a domain's privileges. Storage outlives slot reuse. */
+static const char *const names[] = { "free", "stopped", "running", "faulted" };
+static struct snapshot {
+	char state[8], role[8];
+	uint32_t memory, cpus, disk, network, peer, pending, sent;
+} views[DOMAINS];
+
+static void publish(void)
+{
+	unsigned int i, j;
+
+	for (i = 0; i < DOMAINS; i++) {
+		struct domain *d = &domains[i];
+		struct snapshot *v = &views[i];
+
+		memset(v, 0, sizeof(*v));
+		/* Fixed-width, NUL-terminated properties stay valid across reuse. */
+		strcpy(v->state, d->state ? names[d->state] : "unbound");
+		strcpy(v->role, !d->state ? "unbound" : d->service ? "service" : "general");
+		if (!d->state)
+			continue;
+		v->memory = __cpu_to_be32(d->size / MIB);
+		v->cpus = __cpu_to_be32(1);
+		v->pending = __cpu_to_be32(d->pending);
+		v->sent = __cpu_to_be32((uint32_t)d->sent);
+		for (j = 0; j < DOMAINS; j++) {
+			if (d->disk.server == &domains[j])
+				v->disk = __cpu_to_be32(j + 1);
+			if (d->cpu.net_peer == &domains[j].cpu)
+				v->network = __cpu_to_be32(j + 1);
+			if (d->peer == &domains[j])
+				v->peer = __cpu_to_be32(j + 1);
+		}
+	}
+}
+
+/* Like ofmem, bind property buffers once instead of consuming dictionary
+ * space on every update. Only these copies are visible to the tree. */
+static void field(const char *name, void *address, unsigned int size)
+{
+	PUSH(pointer2cell(address));
+	PUSH(size);
+	push_str(name);
+	PUSH_ph(get_cur_dev());
+	fword("encode-property");
+}
+
+static void child(const char *name)
+{
+	fword("new-device");
+	push_str(name);
+	fword("device-name");
+}
+
+static void init_tree(void)
+{
+	unsigned int i;
+	char name[16];
+
+	push_str("/hypervisor");
+	fword("find-device");
+	child("domains");
+	for (i = 0; i < DOMAINS; i++) {
+		struct snapshot *v = &views[i];
+
+		snprintf(name, sizeof(name), "dom%u", i + 1);
+		child(name);
+		set_int_property(get_cur_dev(), "domain-id", i + 1);
+		field("state", v->state, sizeof(v->state));
+		field("role", v->role, sizeof(v->role));
+		field("memory-mib", &v->memory, sizeof(v->memory));
+		field("vcpus", &v->cpus, sizeof(v->cpus));
+		field("disk-server", &v->disk, sizeof(v->disk));
+		field("network-peer", &v->network, sizeof(v->network));
+		fword("finish-device");
+	}
+	fword("finish-device");
+	child("channels");
+	for (i = 0; i < DOMAINS; i++) {
+		struct snapshot *v = &views[i];
+
+		snprintf(name, sizeof(name), "ch%u", i + 1);
+		child(name);
+		set_int_property(get_cur_dev(), "domain-id", i + 1);
+		field("peer-id", &v->peer, sizeof(v->peer));
+		field("pending-bytes", &v->pending, sizeof(v->pending));
+		field("messages-sent", &v->sent, sizeof(v->sent));
+		fword("finish-device");
+	}
+	fword("finish-device");
+	device_end();
+	publish();
+}
 
 /* Keep boot images, firmware and the low part of RAM out of the pool.
  * Reserve once in the physical map before Open Firmware publishes it. */
@@ -464,6 +560,7 @@ int hype_disk_request(struct hype_disk *disk, uint64_t sector, void *buf,
 		d->fault = error ?: "Disk service failed to complete";
 		d->state = FAULTED;
 		p->online = 0;
+		publish();
 		return 0;
 	}
 	if (!write)
@@ -495,14 +592,17 @@ static const char *run(struct domain *d)
 	/* Run firmware drivers only after restoring the host CPU state. */
 	if (!error && d->cpu.kick)
 		hype_virtio_service(&d->cpu);
-	if (!error && d->cpu.channel_call)
+	if (!error && d->cpu.channel_call) {
 		channel_call(d);
+		publish();
+	}
 	if (error) {
 		disconnect(d);
 		unplug(d);
 		d->cpu.online = 0;
 		d->state = FAULTED;
 		d->fault = error;
+		publish();
 	}
 	in_run = 0;
 	return error;
@@ -659,7 +759,6 @@ static void attach_disk(void)
 
 static void show_domains(void)
 {
-	static const char *const names[] = { "free", "stopped", "running", "faulted" };
 	unsigned int i;
 	int n = snprintf(message, sizeof(message), "ID  STATE      MEMORY  VCPUS  DISK\n");
 
@@ -838,9 +937,11 @@ void hype_domains_init(const struct hype_backend *b)
 		if (ph) {
 			set_int_property(ph, "domain-memory-mib", (limit - pool) / MIB);
 			set_int_property(ph, "max-domains", DOMAINS);
+			init_tree();
 		}
 	}
 	bind_func("(hype-idle)", idle);
+	bind_func("(hype-publish)", publish);
 	bind_func("(create-domain)", create_domain);
 	bind_func("(link-network)", link_network);
 	bind_func("(unlink-network)", unlink_network);

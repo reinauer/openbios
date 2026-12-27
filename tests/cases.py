@@ -440,6 +440,11 @@ def test_hype_channels(t):
         expect('1 1 link-domains', 'distinct domains')
         expect('1 2 link-domains', 'Channel connected')
         expect('1 2 link-domains', 'already connected')
+        slot = '/hypervisor/domains/dom1'
+        link = '/hypervisor/channels/ch1'
+        equal(cells(prop(c, slot, 'memory-mib')), [64], 'published memory')
+        equal(cells(prop(c, link, 'peer-id')), [2], 'published peer')
+        equal(prop(c, slot, 'state'), b'stopped\0', 'cold state')
         for i in (1, 2):
             expect(f'{i} start-domain', 'Domain started')
         expect('1 console', 'OF Hype guest')
@@ -451,10 +456,13 @@ def test_hype_channels(t):
         expect('" busy" send-message .', ' 0  ok')
         expect('detach', 'Detached from domain 2')
         expect('show-channels', 'PENDING')
+        equal(prop(c, slot, 'state'), b'running\0', 'detached state')
+        equal(cells(prop(c, link, 'pending-bytes')), [5], 'pending bytes')
         expect('1 console', 'Ctrl-]')
         expect('receive-message type', ' first ok')
         wait_detached('wait-message nip .')
         expect('2 reset-domain', 'Domain reset')
+        equal(cells(prop(c, link, 'peer-id')), [0], 'revoked channel')
         expect('1 console', '0  ok')
         expect('channel-peer .', ' 0  ok')
         expect('" gone" send-message .', ' 0  ok')
@@ -466,7 +474,10 @@ def test_hype_channels(t):
         expect('receive-message nip .', ' 0  ok')
         # The peer page must be read-only even when guest CR0.WP is clear.
         expect('1 h# 10001000 l!', 'Unhandled SVM memory access')
+        equal(prop(c, slot, 'state'), b'faulted\0', 'faulted state')
         expect('1 destroy-domain', 'Domain destroyed')
+        equal(prop(c, slot, 'state'), b'unbound\0', 'vacant slot')
+        equal(cells(prop(c, slot, 'memory-mib')), [0], 'cleared memory size')
         expect('2 destroy-domain', 'Domain destroyed')
         expect('hype-test', 'unmapped read trapped ok.')
 
