@@ -338,17 +338,20 @@ def test_hype_dma(t):
         check_dma(c, number)
 
 
-@case('hype-service', params=lambda m: (None,) if m.name == 'amd64-q35' else ())
-def test_hype_service(t):
+@case('hype-service', params=lambda m: ('local', 'ap') if m.name == 'amd64-q35' else ())
+def test_hype_service(t, mode):
     """Exercise block I/O with the provider in a different guest."""
     from hype.service import check_service
     require_hype(t)
-    with t.boot(['-accel', 'tcg', '-cpu', 'max,+svm,+npt,enforce']) as c:
+    args = ['-accel', 'tcg', '-cpu', 'max,+svm,+npt,enforce']
+    if mode == 'ap':
+        args.extend(['-smp', '2,cores=2,threads=1'])
+    with t.boot(args) as c:
         def expect(cmd, text):
             out = c.command(cmd, 60)
             assert text in out, (cmd, out)
 
-        check_service(expect)
+        check_service(expect, mode == 'ap')
         equal(number(c, 'depth'), 0, 'stack depth')
 
 

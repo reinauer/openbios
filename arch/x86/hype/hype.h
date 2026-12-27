@@ -2,6 +2,8 @@
 #ifndef X86_HYPE_H
 #define X86_HYPE_H
 
+#define AP_PAGE		0x70000
+#define AP_ARGS		0x70800
 #define GUEST_CR3_PA	0x1000
 #define GUEST_CODE	0x5000
 #define GUEST_DATA	0x6000
@@ -131,6 +133,9 @@ extern const struct hype_backend hype_svm, hype_vmx;
 extern const uint8_t hype_service[], hype_service_hlt[], hype_service_end[];
 int hype_disk_request(struct hype_disk *disk, uint64_t sector, void *buf,
 		      uint32_t length, int write);
+void hype_ap_reserve(void);
+const char *hype_ap_startup(void);
+const char *hype_ap_run(struct hype_pages *p);
 void hype_probe_init(void);
 void hype_domains_init(const struct hype_backend *backend);
 void *hype_ram(struct hype_pages *p, uint64_t addr, uint64_t length);

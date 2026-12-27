@@ -1,12 +1,14 @@
 """Exercise a private block service with a minimal guest split ring."""
 
 
-def check_service(expect):
+def check_service(expect, pinned=False):
     expect('d# 32 mb create-domain', 'Created domain 1')
     expect('d# 32 mb create-domain', 'Created domain 2')
     expect('1 1 serve-disk', 'Need two distinct domains')
     expect('1 2 serve-disk', 'Disk service connected')
     expect('2 1 serve-disk', 'Need an unused server')
+    if pinned:
+        expect('1 pin-service', 'pinned to APIC 1')
     expect('1 start-domain', 'Domain started')
     expect('1 console', 'Disk service has no console')
     expect('2 start-domain', 'Domain started')
@@ -28,7 +30,7 @@ def check_service(expect):
     expect('fetch', ' 0 12345678  ok')
     expect('8000 103008 l! fetch', ' 1 0  ok')
     expect('detach', 'Detached from domain 2')
-    expect('1 show-registers', 'requests=2')
+    expect('1 show-registers', f'requests=2 cpu={int(pinned)}')
     expect('1 stop-domain', 'Domain stopped')
     expect('2 console', 'Ctrl-]')
     expect('7fff 103008 l! fetch', ' 1 0  ok')

@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from console import Console, PROMPT
 
 
-def check(c, disk=False, verify=False, network=False, hvc=False, service=False):
+def check(c, disk=False, verify=False, network=False, hvc=False, service=False, smp=False):
     def expect(cmd, result):
         out = c.command(cmd, 60)
         if result not in out:
@@ -40,6 +40,8 @@ def check(c, disk=False, verify=False, network=False, hvc=False, service=False):
         if service:
             expect('d# 32 mb create-domain', 'Created domain 3')
             expect('3 2 serve-disk', 'Disk service connected')
+            if smp:
+                expect('3 pin-service', 'pinned to APIC 1')
             expect('3 start-domain', 'Domain started')
         else:
             expect('2 0 attach-ramdisk', 'Use 1 to 256')
@@ -149,6 +151,8 @@ def check(c, disk=False, verify=False, network=False, hvc=False, service=False):
         out = c.command('3 show-registers')
         if not re.search(r'requests=[1-9]', out):
             raise RuntimeError(f'no service requests: {out}')
+        if smp and 'cpu=1' not in out:
+            raise RuntimeError(f'service did not run on the AP: {out}')
         expect('3 stop-domain', 'Domain stopped')
         expect('3 destroy-domain', 'Domain destroyed')
         expect('show-domains', 'vda (offline)')
@@ -234,7 +238,11 @@ def main():
     parser.add_argument('--boot-disk', type=Path,
                         help='boot /boot/vmlinuz and a read-only root from an ext2 snapshot')
     parser.add_argument('kernel', type=Path, nargs='?')
+    parser.add_argument('--smp', action='store_true',
+                        help='run the service guest on the second TCG CPU')
     args = parser.parse_args()
+    if args.smp:
+        args.service = True
     if args.boot_disk:
         if args.kernel or args.disk or args.control or args.network or args.service:
             parser.error('--boot-disk replaces the kernel and data disk')
@@ -257,6 +265,9 @@ def main():
                '-nic', 'none', '-kernel', build / 'openbios.multiboot',
                '-initrd', ','.join(map(str, modules))]
 
+    if args.smp:
+        command.extend(['-smp', '2,cores=2,threads=1'])
+
     def attach(image):
         path = str(image.resolve()).replace(',', ',,')
         mode = 'snapshot=on' if args.boot_disk else 'cache=writethrough'
@@ -271,7 +282,7 @@ def main():
                 if args.control:
                     return check_control(c)
                 check(c, bool(args.disk), verify, args.network and not verify,
-                      args.hvc, args.service and not verify)
+                      args.hvc, args.service and not verify, args.smp)
             finally:
                 print(c.text())
 

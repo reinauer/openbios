@@ -1,4 +1,4 @@
-/* Single-CPU OpenBIOS domains. See COPYING for license details. */
+/* OpenBIOS domains with serialized VM entry. See COPYING for license details. */
 #include "hype.h"
 #include "kernel/stack.h"
 #include "kernel/kernel.h"
@@ -20,7 +20,7 @@ struct domain {
 	struct hype_disk disk;
 	struct domain *peer, *owner;
 	unsigned long budget;
-	int service;
+	int service, pinned;
 	uint64_t requests;
 	uint8_t tx[PAGE_SIZE] __attribute__((aligned(PAGE_SIZE)));
 	unsigned int pending;
@@ -539,6 +539,19 @@ static void serve_disk(void)
 	push_str(error ?: "Disk service connected");
 }
 
+static void pin_service(void)
+{
+	struct domain *d = lookup(POP());
+	const char *error;
+
+	if (!d || !d->service || d->state != STOPPED || d->cpu.initialized)
+		return push_str("Need a cold disk server");
+	error = hype_ap_startup();
+	if (!error)
+		d->pinned = 1;
+	push_str(error ?: "Disk service pinned to APIC 1");
+}
+
 static void revoke_service(struct domain *server)
 {
 	unsigned int i;
@@ -573,7 +586,7 @@ int hype_disk_request(struct hype_disk *disk, uint64_t sector, void *buf,
 	p->regs.rdi = write;
 	p->channel_call = 0;
 	for (i = 0; i < 16; i++) {
-		error = hype_run(backend, p);
+		error = d->pinned ? hype_ap_run(p) : hype_run(backend, p);
 		if (error || !p->preempted)
 			break;
 	}
@@ -890,7 +903,7 @@ static void cold_reset(struct domain *d)
 	revoke_service(d);
 	if (d->disk.remote)
 		memset(&d->disk, 0, sizeof(d->disk));
-	d->service = 0;
+	d->service = d->pinned = 0;
 	d->requests = 0;
 	d->sent = 0;
 	clear_range(d->ram, d->size);
@@ -923,7 +936,7 @@ static void show_registers(void)
 	snprintf(message, sizeof(message),
 		 "%s exit=%lx info=%lx exits=%lu preemptions=%lu\n"
 		 "background=%lu dropped=%lu %s\n"
-		 "packets=%lu drops=%lu requests=%lu\n"
+		 "packets=%lu drops=%lu requests=%lu cpu=%u\n"
 		 "rip=%016lx rsp=%016lx flags=%lx cr3=%lx\n"
 		 "rax=%016lx rbx=%016lx rcx=%016lx rdx=%016lx\n"
 		 "rsi=%016lx rdi=%016lx rbp=%016lx\n"
@@ -931,7 +944,7 @@ static void show_registers(void)
 		 "r12=%016lx r13=%016lx r14=%016lx r15=%016lx\n",
 		 backend->name, p->reason, p->info, p->exits, p->slices,
 		 d->turns, d->dropped, d->fault ?: "",
-		 p->packets, p->drops, d->requests,
+		 p->packets, p->drops, d->requests, d->pinned,
 		 p->rip, p->rsp, p->flags, p->cr3,
 		 r->rax, r->rbx, r->rcx, r->rdx, r->rsi, r->rdi, r->rbp,
 		 r->r8, r->r9, r->r10, r->r11, r->r12, r->r13, r->r14, r->r15);
@@ -1099,6 +1112,8 @@ void hype_domains_init(const struct hype_backend *b)
 	if (backend) {
 		phandle_t ph = find_dev("/hypervisor");
 
+		if (backend == &hype_svm)
+			hype_ap_reserve();
 		reserve_pool();
 		if (ph) {
 			set_int_property(ph, "domain-memory-mib", (limit - pool) / MIB);
@@ -1116,6 +1131,7 @@ void hype_domains_init(const struct hype_backend *b)
 	bind_func("(show-channels)", show_channels);
 	bind_func("(use-hvc)", use_hvc);
 	bind_func("(grant-control)", grant_control);
+	bind_func("(pin-service)", pin_service);
 	bind_func("(serve-disk)", serve_disk);
 	bind_func("(attach-ramdisk)", attach_ramdisk);
 	bind_func("(attach-disk)", attach_disk);

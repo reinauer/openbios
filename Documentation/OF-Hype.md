@@ -7,7 +7,7 @@ and one virtual CPU. The guest firmware can boot a small x86-64 Linux
 kernel with an embedded initramfs.
 
 Use this experimental build with trusted input in an emulator.
-Guests share one host CPU. There is no PCI passthrough.
+Guests share the boot processor by default. There is no PCI passthrough.
 
 ## Try it with QEMU
 
@@ -285,12 +285,27 @@ requests the service completed. Each request runs the service vCPU until
 it reports completion or exhausts its budget. The monitor validates the
 request and copies up to 64 KiB through a private staging area. Neither
 guest can address its peer's RAM. This path still copies data through
-the monitor and uses one physical CPU.
+the monitor and uses one physical CPU by default.
 
 Stopping the service produces I/O errors. Resuming preserves the data.
 Resetting or destroying the service permanently disconnects the client
 and discards the disk. Reusing a server ID leaves old clients offline.
 Reset both endpoints before rewiring them. Use disposable data.
+
+### Pin the server to a second CPU in QEMU
+
+Start the Linux launcher with `-i --smp`. Follow the preceding example
+and insert `1 pin-service` after `1 2 serve-disk` and before starting
+domain 1. After disk I/O, check for a nonzero request count and `cpu=1`
+in `1 show-registers`.
+
+This experiment requires QEMU TCG, two xAPIC processors and the SVM
+backend. It reserves one startup page at 0x70000 and wakes APIC ID 1
+only on request. That CPU runs the flat block service on a private
+stack and waits in HLT between requests. The boot CPU sends an IPI and
+waits for completion. It still owns the interpreter, all host drivers
+and the client VM. VM entries are serialized. The test doesn't run
+arbitrary guests concurrently or bring up processors on physical Eve.
 
 ## Boot the kernel and root filesystem from virtio-blk
 
@@ -584,7 +599,7 @@ After building the test payload, run the Linux tests from the checkout.
 python3 tests/hype/linux.py obj-hype/linux/bzImage
 python3 tests/hype/linux.py --hvc --boot-disk obj-hype/linux/root.ext2
 python3 tests/hype/linux.py --control obj-hype/linux/bzImage
-python3 tests/hype/linux.py --hvc --service --disk obj-hype/linux/blank.ext2 obj-hype/linux/bzImage
+python3 tests/hype/linux.py --hvc --smp --disk obj-hype/linux/blank.ext2 obj-hype/linux/bzImage
 python3 tests/hype/bochs.py -b obj-hype --hvc --linux obj-hype/linux/bzImage /path/to/Bochs/bochs
 ```
 
@@ -594,7 +609,8 @@ With a disk, the test also rejects invalid rings, resets the device
 and checks an ext2 file across two separate boots. With `--network` it
 also checks bidirectional ping and disconnection between two Linux guests.
 Use `--service` to include networking and serve the second guest's disk
-from a third domain. The `--hvc` option checks the active console and a 500-line transfer in
+from a third domain. Add `--smp` to run that service on CPU 1.
+The `--hvc` option checks the active console and a 500-line transfer in
 QEMU. The Bochs test
 exports its temporary IDE boot disk to a 128 MiB guest, checks the
 sector count and runs `uname -a` before returning to the host.
