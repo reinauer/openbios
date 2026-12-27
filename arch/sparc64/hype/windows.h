@@ -19,6 +19,9 @@ vectors:
 	.org vectors + 0x68*32
 	ba sun4v_dmiss
 	 nop
+	.org vectors + 0x6c*32
+	ba sun4v_dprot
+	 nop
 #endif
 	.org vectors + 0x80*32
 	.set bias,2047

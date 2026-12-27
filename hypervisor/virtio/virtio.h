@@ -9,7 +9,14 @@ int hype_broken(struct hype_device *dev);
 int hype_console_output(struct hype_pages *p, struct hype_chain *chain);
 
 #define QUEUE_MAX 64
-#define SEG_MAX 16
+/* A Linux block segment must hold at least one native page.
+ * Keep the bounce buffer within the host disk's 64 KiB limit. */
+#ifdef CONFIG_SPARC64
+#define SEG_SIZE 8192
+#else
+#define SEG_SIZE PAGE_SIZE
+#endif
+#define SEG_MAX (65536 / SEG_SIZE)
 #define VIRTQ_WRITE 2
 
 /* Host snapshot. The guest is stopped until completion. */

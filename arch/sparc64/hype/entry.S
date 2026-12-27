@@ -18,7 +18,36 @@ sun4v_enter:
 	stx %sp, [%o0 + 64]
 	stx %fp, [%o0 + 72]
 	stx %i7, [%o0 + 80]
-	ldx [%o0 + 32], %sp
+	rdpr %cwp, %o4
+	stx %o4, [%o0 + SLOT(HV_HOST_CWP)]
+	ldx [%o0 + 8], %o1
+	ldx [%o0 + SLOT(HV_TBA)], %o4
+	brz %o4, 1f
+	 nop
+	wrpr %o4, 0, %tba
+	ldx [%o0 + SLOT(HV_CLEANWIN)], %o4
+	wrpr %o4, 0, %cleanwin
+	mov %o0, %g1
+	ldx [%o0 + SLOT(HV_CWP)], %o4
+	wrpr %o4, 0, %cwp
+	mov %g1, %o0
+	ldx [%o0 + SLOT(HV_PIL)], %o4
+	wrpr %o4, 0, %pil
+	ldx [%o0 + SLOT(HV_WSTATE)], %o4
+	wrpr %o4, 0, %wstate
+	ldx [%o0 + SLOT(HV_SECONDARY)], %o4
+	mov 16, %o5
+	stxa %o4, [%o5] 0x21
+	.irp offset,0,8,16,24,48,56
+	mov \offset, %o5
+	ldx [%o0 + SLOT(HV_SCRATCH) + \offset], %o4
+	stxa %o4, [%o5] 0x4f
+	.endr
+	ldx [%o0 + SLOT(HV_SOFTINT)], %o4
+	wr %o4, 0, %softint
+	ldx [%o0 + SLOT(HV_STICK)], %o4
+	wr %o4, 0, %asr25
+1:	ldx [%o0 + 32], %sp
 	ldx [%o0 + 40], %fp
 	ldx [%o0 + 48], %i7
 	mov 12, %o5
@@ -221,7 +250,9 @@ sun4v_call:
 	mov 0x20, %o0
 	ldxa [%o0] 0x4f, %o0
 	stx %o1, [%o0 + 8]
-	mov 0x200, %o3
+	! Keep the interrupt mask and ASI of the yielding kernel.
+	rdpr %tstate, %o3
+	andn %o3, 0x1f, %o3
 	stx %o3, [%o0 + 88]
 	ba done_guest
 	 mov TEST_CALL, %o1
@@ -236,6 +267,31 @@ done_guest:
 	stx %o4, [%o0]
 	rdpr %tt, %o4
 	stx %o4, [%o0 + 16]
+	rdpr %cwp, %o4
+	stx %o4, [%o0 + SLOT(HV_CWP)]
+	rdpr %cleanwin, %o4
+	stx %o4, [%o0 + SLOT(HV_CLEANWIN)]
+	rdpr %tba, %o4
+	stx %o4, [%o0 + SLOT(HV_TBA)]
+	rdpr %pil, %o4
+	stx %o4, [%o0 + SLOT(HV_PIL)]
+	rdpr %wstate, %o4
+	stx %o4, [%o0 + SLOT(HV_WSTATE)]
+	rd %asr25, %o4
+	stx %o4, [%o0 + SLOT(HV_STICK)]
+	! The monitor owns TICK and rearms it on firmware entry.
+	! Only replay the guest's interrupt sources, including STICK.
+	rd %softint, %o4
+	andn %o4, 1, %o4
+	stx %o4, [%o0 + SLOT(HV_SOFTINT)]
+	mov 16, %o5
+	ldxa [%o5] 0x21, %o4
+	stx %o4, [%o0 + SLOT(HV_SECONDARY)]
+	.irp offset,0,8,16,24,48,56
+	mov \offset, %o5
+	ldxa [%o5] 0x4f, %o4
+	stx %o4, [%o0 + SLOT(HV_SCRATCH) + \offset]
+	.endr
 	wrpr %g0, 0, %tl
 	wrpr %g0, 0, %gl
 	wrpr %g0, 4, %pstate
@@ -262,6 +318,12 @@ done_guest:
 	stx %sp, [%o0 + 32]
 	stx %fp, [%o0 + 40]
 	stx %i7, [%o0 + 48]
+	mov %o0, %g1
+	mov %o1, %g2
+	ldx [%o0 + SLOT(HV_HOST_CWP)], %o4
+	wrpr %o4, 0, %cwp
+	mov %g1, %o0
+	mov %g2, %o1
 	ldx [%o0 + 64], %sp
 	ldx [%o0 + 72], %fp
 	ldx [%o0 + 80], %i7

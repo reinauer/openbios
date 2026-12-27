@@ -11,6 +11,12 @@ _start:
 	wrpr %g0, 0, %canrestore
 	wrpr %g0, 0, %otherwin
 	wrpr %g0, 0, %wstate
+	! Linux reads STICK from the userspace vDSO. Clear the reset
+	! non-privileged trap bit without restarting the counter.
+	rd %asr24, %g1
+	sllx %g1, 1, %g1
+	srlx %g1, 1, %g1
+	wr %g1, 0, %asr24
 	set vectors, %g1
 	wrhpr %g1, 0, %htba
 	set _stack_top, %g1

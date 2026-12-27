@@ -122,6 +122,10 @@ static const char *step(struct hype_pages *p)
 					   p->op == HYPE_REG_WRITE, box->arg);
 		p->preempted = 1;
 		break;
+	case HYPE_POLL_KEY:
+		box->arg = u->head == u->tail ? ~0UL : u->input[u->head++];
+		p->preempted = 1;
+		break;
 	case HYPE_FLUSH:
 		p->preempted = 1;
 		if (sizeof(u->output) - u->count < sizeof(box->output))
@@ -203,7 +207,11 @@ void hype_prepare(struct domain *d, unsigned int id)
 #endif
 	load_image(d->ram + TEST_PC, guest_image, guest_image_len);
 	d->cpu.arch.pc = TEST_PC;
-	d->cpu.arch.timed = !d->service;
+	d->cpu.arch.timed = !d->service && !d->cpu.boot;
+#ifdef CONFIG_SPARC64
+	if (d->cpu.boot)
+		hype_linux_load(&d->cpu);
+#endif
 	if (d->peer && d->pending)
 		memcpy(d->ram + HYPE_RX, d->peer->tx, d->pending);
 	box->id = id;

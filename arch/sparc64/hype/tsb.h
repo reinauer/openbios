@@ -179,17 +179,33 @@ walk:
 	ba install_tte
 	 clr %g7
 
-	! Reflect a user demand fault into the guest's own TSB miss
-	! vector. Keep the faulting PC and state at TL1, then return
-	! from TL2 into the trap table with GL=1, ASI=0x82, PRIV|PEF.
+	! Drop the transient mapping before Linux handles a copy-on-write
+	! fault. A retry must consult the updated page table.
+	.globl sun4v_dprot
+sun4v_dprot:
+	mov 0x20, %g1
+	ldxa [%g1] 0x4f, %g1
+	mov 0x30, %g2
+	ldxa [%g2] 0x58, %g2
+	ldx [%g1 + SLOT(HV_TSB_8K)], %g3
+	brz %g3, sun4v_miss
+	 mov 0x5f8, %g4
+	stxa %g0, [%g4] 0x5d
+	membar #Sync
+	! Deliver demand and protection faults to Linux. Preserve the
+	! faulting state at TL1 or, for window fills and spills, TL2.
+	! Return from one level higher into the matching trap table.
 forward_miss:
 	rdpr %tl, %g3
-	cmp %g3, 1
-	bne %xcc, sun4v_miss
+	cmp %g3, 2
+	bgu %xcc, sun4v_miss
 	 sllx %g2, 51, %g5
 	brz %g5, sun4v_miss
 	 srlx %g5, 51, %g5
 	ldxa [%g0] 0x4f, %g3
+	btst 63, %g3
+	bnz %xcc, sun4v_miss
+	 nop
 	sethi %hi(0x4000000), %g6
 	sub %g6, 128, %g6
 	cmp %g3, %g6
@@ -201,8 +217,12 @@ forward_miss:
 	be %xcc, 1f
 	 mov 9, %g7
 	add %g3, 64, %g3
+	cmp %g6, 0x6c
 	mov 0x31, %g7
-1:	mov 3, %g4
+	move %xcc, 0x6c, %g7
+1:	cmp %g6, 0x6c
+	mov 3, %g4
+	move %xcc, 2, %g4
 	stx %g4, [%g3]
 	sub %g2, %g5, %g4
 	stx %g4, [%g3 + 8]
@@ -211,10 +231,20 @@ forward_miss:
 	rdpr %tba, %g6
 	sllx %g7, 5, %g7
 	add %g6, %g7, %g6
-	rdpr %cwp, %g7
-	setx 0x10082001400, %g3, %g4
+	rdpr %tl, %g3
+	sub %g3, 1, %g4
+	sllx %g4, 14, %g4
+	add %g6, %g4, %g6
+	sllx %g3, 40, %g4
+	rd %asi, %g7
+	sllx %g7, 24, %g7
 	or %g4, %g7, %g4
-	wrpr %g0, 2, %tl
+	sethi %hi(0x1400), %g7
+	or %g4, %g7, %g4
+	rdpr %cwp, %g7
+	or %g4, %g7, %g4
+	inc %g3
+	wrpr %g3, 0, %tl
 	wrhpr %g0, 0, %htstate
 	wrpr %g4, 0, %tstate
 	wrpr %g6, 0, %tnpc

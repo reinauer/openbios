@@ -64,7 +64,7 @@ static uint32_t read_reg(struct hype_pages *p, struct hype_device *dev,
 		switch (offset) {
 		case 0x100: return p->disk->sectors;
 		case 0x104: return p->disk->sectors >> 32;
-		case 0x108: return PAGE_SIZE;
+		case 0x108: return SEG_SIZE;
 		case 0x10c: return SEG_MAX;
 		}
 	}

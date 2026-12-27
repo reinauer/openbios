@@ -13,7 +13,7 @@ struct header {
 
 /* Only one vCPU runs, and it is stopped throughout request processing.
  * Never pass a guest pointer or a guest scatterlist to a host driver. */
-static uint8_t bounce[PAGE_SIZE * SEG_MAX] __attribute__((aligned(PAGE_SIZE)));
+static uint8_t bounce[SEG_SIZE * SEG_MAX] __attribute__((aligned(PAGE_SIZE)));
 
 static int transfer(struct hype_disk *disk, uint64_t sector, uint32_t bytes, int out)
 {
@@ -63,7 +63,7 @@ int hype_block(struct hype_pages *p, struct hype_chain *chain)
 	for (i = 1; i < end; i++) {
 		unsigned int len = chain->segment[i].length;
 
-		if (len > PAGE_SIZE || chain->segment[i].writable != !h.type)
+		if (len > SEG_SIZE || chain->segment[i].writable != !h.type)
 			return -1;
 		if (h.type)
 			memcpy(bounce + bytes, chain->segment[i].data, len);

@@ -9,7 +9,12 @@ _start:
 	wrpr %g1, %tba
 	set _stack_top, %g1
 	sub %g1, 2047+176, %sp
-	wrpr %g0, 6, %pstate
+	! Direct Linux boot passes the client interface entry in %o1.
+	brz %o1, 1f
+	 clr %fp
+	jmp %o1
+	 nop
+1:	wrpr %g0, 6, %pstate
 	call openbios
 	 clr %fp
 guest_yield:

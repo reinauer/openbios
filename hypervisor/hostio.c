@@ -70,7 +70,11 @@ NODE_METHODS(hostdisk) = {
 	{ "read-blocks", host_read }, { "write-blocks", host_write },
 };
 
-#ifndef CONFIG_SPARC64
+#ifdef CONFIG_SPARC64
+#define LINUX_MB 64
+#else
+#define LINUX_MB 128
+#endif
 static unsigned long kernel_size, dtb_size;
 
 static void linux_domain(void)
@@ -81,8 +85,9 @@ static void linux_domain(void)
 		return push_str("No Linux image");
 	if (!d || d->state != STOPPED || d->cpu.initialized || d->owner ||
 	    d->service || d->budget || d->peer || d->cpu.ethernet ||
-	    d->size != 128 * MIB)
-		return push_str("Need a fresh 128 MiB host-owned domain");
+	    d->size != LINUX_MB * MIB)
+		return push_str(LINUX_MB == 64 ? "Need a fresh 64 MiB host-owned domain" :
+				"Need a fresh 128 MiB host-owned domain");
 	/* The single-CPU test platforms share system registers that are
 	 * unused by firmware guests. Keep Linux exclusive until reset. */
 	for (unsigned int i = 0; i < DOMAINS; i++)
@@ -98,31 +103,37 @@ void hype_linux_load(struct hype_pages *p)
 {
 	const uint8_t *base = (const void *)io;
 	uint8_t *image = p->ram;
+#ifdef CONFIG_SPARC64
+	/* Enter the PROM shim after the firmware stub sets up its stack
+	 * and the initial register window trap table. */
+	image += 4 * MIB;
+	p->arch.value = 4 * MIB;
+#else
 	unsigned long dtb = 120 * MIB;
 
 #ifndef CONFIG_PPC64
 	image += 2 * MIB;
 #endif
+#endif
 
 	memcpy(image, base + MIB, kernel_size);
-	memcpy(p->ram + dtb, base + MIB / 2, dtb_size);
 	if (arch_hooks.sync_icache)
 		arch_hooks.sync_icache((char *)image, (char *)image + kernel_size);
+#ifndef CONFIG_SPARC64
+	memcpy(p->ram + dtb, base + MIB / 2, dtb_size);
 	p->arch.pc = image - p->ram;
 	p->arch.timed = 1;
 	p->arch.deadline = ~0UL;
 	native_linux_init(p, dtb);
-}
 #endif
+}
 
 void hype_host_init(void)
 {
 	int i;
 	unsigned long length = MIB;
 
-#ifndef CONFIG_SPARC64
 	bind_func("(linux-domain)", linux_domain);
-#endif
 	for (i = 0; i < sys_info.n_memranges; i++) {
 		const struct memrange *r = &sys_info.memrange[i];
 
@@ -133,20 +144,22 @@ void hype_host_init(void)
 	if (i == sys_info.n_memranges || sys_info.n_memranges > MEMMAP_MAX - 2 ||
 	    memcmp(io->magic, "OFHYPE01", 8))
 		return;
-#ifndef CONFIG_SPARC64
 	{
 		const struct memrange *r = &sys_info.memrange[i];
 		uint32_t bytes = __be32_to_cpu(io->kernel_size);
 
 		dtb_size = __be32_to_cpu(io->dtb_size);
+#ifdef CONFIG_SPARC64
+		if (bytes >= 0x4040 && bytes <= 12 * MIB && !dtb_size &&
+#else
 		if (bytes >= 64 && bytes <= 16 * MIB && dtb_size >= 40 &&
 		    dtb_size <= MIB / 2 &&
+#endif
 		    r->base + r->size >= (uintptr_t)io + MIB + bytes) {
 			kernel_size = bytes;
 			length += bytes;
 		}
 	}
-#endif
 	memmap_add(&sys_info, (uintptr_t)io, length, MEMRANGE_FIRMWARE);
 	capacity = __be32_to_cpu(io->sectors);
 	if (capacity)
