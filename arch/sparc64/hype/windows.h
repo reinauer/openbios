@@ -1,0 +1,37 @@
+/* V9 register window traps shared by the T1 host and guest. */
+vectors:
+	.org vectors + 0x24*32
+	rdpr %cleanwin, %l0
+	inc %l0
+	wrpr %l0, %cleanwin
+	.irp reg,l0,l1,l2,l3,l4,l5,l6,l7,o0,o1,o2,o3,o4,o5,o6,o7
+	clr %\reg
+	.endr
+	retry
+#ifndef HYPE_GUEST
+	.org vectors + 0x68*32
+	ba sun4v_miss
+	 nop
+#endif
+	.org vectors + 0x80*32
+	.set bias,2047
+	.irp reg,l0,l1,l2,l3,l4,l5,l6,l7,i0,i1,i2,i3,i4,i5,i6,i7
+	stx %\reg, [%sp + bias]
+	.set bias,bias+8
+	.endr
+	saved
+	retry
+	.org vectors + 0xc0*32
+	.set bias,2047
+	.irp reg,l0,l1,l2,l3,l4,l5,l6,l7,i0,i1,i2,i3,i4,i5,i6,i7
+	ldx [%sp + bias], %\reg
+	.set bias,bias+8
+	.endr
+	restored
+	retry
+#ifndef HYPE_GUEST
+	.org vectors + 0x180*32
+	ba sun4v_call
+	 nop
+#endif
+	.org vectors + 0x4000
