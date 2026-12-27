@@ -8,6 +8,9 @@
  */
 
 #include "config.h"
+#ifdef CONFIG_OF_HYPE
+#include "../hypervisor/hype.h"
+#endif
 #include "asm/types.h"
 #include "asm/io.h"
 #include "kernel/kernel.h"
@@ -131,6 +134,9 @@ static void arch_init(void)
 	bind_func("fdt-prop", fdt_prop);
 #ifdef CONFIG_EFI
 	efi_bind_forth();
+#endif
+#ifdef CONFIG_OF_HYPE
+	hype_init();
 #endif
 	board_init(&sys_info);
 	device_end();

@@ -19,7 +19,9 @@ struct domain {
 	uint8_t tx[PAGE_SIZE] __attribute__((aligned(PAGE_SIZE)));
 	unsigned int pending;
 	uint64_t sent;
+#ifdef CONFIG_AMD64
 	uint64_t leaves[MAX_MB / 2][512] __attribute__((aligned(PAGE_SIZE)));
+#endif
 	uint8_t *ram;
 	unsigned long size;
 	enum state state;

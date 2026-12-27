@@ -1,0 +1,89 @@
+/* Book III-S transition at an ELFv2 call boundary. See COPYING. */
+#include "../../../hypervisor/native.h"
+	.text
+	.globl power_enter, hypercall, hds_isr, his_isr
+	.macro context op, base
+	.set pos,32
+	.irp reg,2,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31
+	\op \reg,pos(\base)
+	.set pos,pos+8
+	.endr
+	.endm
+power_enter:
+	mflr 0
+	mfcr 4
+	stdu 1,-256(1)
+	std 0,192(1)
+	std 4,200(1)
+	std 3,208(1)
+	mfspr 0,304
+	std 0,216(1)
+	mtspr 304,1
+	context std,1
+	mr 11,3
+	ld 4,0(11)
+	mtspr 314,4
+	li 4,1
+	sldi 4,4,63
+	mtspr 315,4
+	context ld,11
+	ld 0,192(11)
+	mtlr 0
+	ld 0,200(11)
+	mtcr 0
+	ld 1,208(11)
+	hrfid
+
+hypercall:
+	mr 6,3
+	li 5,0xc00
+	mfspr 4,26
+	addi 4,4,-4
+	li 3,TEST_CALL
+	b done
+hds_isr:
+	mfspr 7,307
+	li 5,0xe00
+	li 3,TEST_FAULT
+	b fault
+his_isr:
+	li 5,0xe20
+	li 3,0
+fault:
+	mfspr 4,314
+done:
+	mfspr 10,304
+	ld 11,208(10)
+	std 6,8(11)
+	std 7,24(11)
+	context std,11
+	mflr 0
+	std 0,192(11)
+	mfcr 0
+	std 0,200(11)
+	std 1,208(11)
+	mr 1,10
+	ld 0,216(1)
+	mtspr 304,0
+	ld 0,192(1)
+	mtlr 0
+	ld 0,200(1)
+	mtcr 0
+	context ld,1
+	addi 1,1,256
+	std 4,0(11)
+	std 5,16(11)
+	blr
+
+	.section .rodata
+	.globl native_guest,native_call,native_fault,native_end
+native_guest:
+	lis 4,1
+	lwz 3,0x2000(4)
+native_call:
+	sc 1
+native_fault:
+	lis 4,2
+	lwz 3,0(4)
+	sc 1
+native_end:

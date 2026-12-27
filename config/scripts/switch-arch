@@ -7,7 +7,7 @@ if [ x"$1" = x -o "$1" = "-help" ]; then
   printf "Add \"unix-\" prefix to compile openbios-unix executable (native only)\n"
   printf "Add \"builtin-\" prefix to compile openbios-builtin executables\n\n"
   printf "Without prefixes, builtin and unix targets are selected\n\n"
-  printf "Special targets: qemu-ppc qemu-ppc64 xbox-x86 riscv-server-ref visionfive2 hype-amd64\n\n"
+  printf "Special targets: qemu-ppc qemu-ppc64 xbox-x86 riscv-server-ref visionfive2 hype-amd64 hype-ppc64 hype-sparc64 hype-arm64 hype-riscv64\n\n"
   printf "Example: $0 builtin-sparc32 unix-amd64 builtin-amd64\n"
   exit 0
 fi
@@ -174,7 +174,7 @@ fi
 target_list=""
 for target in $*; do
     case $target in
-        unix-*|builtin-*|plain-*|qemu-ppc|qemu-ppc64|xbox-x86|riscv-server-ref|visionfive2|hype-amd64)
+        unix-*|builtin-*|plain-*|qemu-ppc|qemu-ppc64|xbox-x86|riscv-server-ref|visionfive2|hype-amd64|hype-ppc64|hype-sparc64|hype-arm64|hype-riscv64)
         target_list="$target_list $target"
         ;;
         cross-*)
@@ -239,7 +239,7 @@ for ARCH in $arch_list; do
             xbox-x86)
             xbox="yes"
             ;;
-            hype-amd64)
+            hype-amd64|hype-ppc64|hype-sparc64|hype-arm64|hype-riscv64)
             builtin="yes"
             hype="yes"
             ;;
@@ -290,10 +290,18 @@ for ARCH in $arch_list; do
         ;;
 
         ppc64)
-        select_prefix powerpc64
+        if [ "$hype" = yes ] && [ -n "$PPC64_CLANG" ]; then
+            TARGET=${CROSS_COMPILE:-powerpc-elf-}
+            BASEARCH=ppc
+        else
+            select_prefix powerpc64
+        fi
         # 970 cpu is used in all 64-bit Macs but disable altivec
         CFLAGS="-mcpu=970 -mno-altivec -Wa,-a64 -m64 -msoft-float -fno-builtin -fno-stack-protector -fno-pic"
         AS_FLAGS="-Wa,-a64"
+        if [ "$hype" = yes ]; then
+            CFLAGS="-mcpu=power9 -mabi=elfv2 -m64 -msoft-float -mno-altivec -mno-vsx -fno-builtin -fno-stack-protector -fno-pic"
+        fi
         ;;
 
         sparc32)
@@ -306,6 +314,9 @@ for ARCH in $arch_list; do
         select_prefix sparc64
         CFLAGS="-Wa,-xarch=v9b -Wa,-64 -m64 -mcpu=ultrasparc -mcmodel=medany -fno-builtin -fno-stack-protector -fno-pic"
         AS_FLAGS="-Wa,-xarch=v9b -Wa,-64"
+        if [ "$hype" = yes ]; then
+            CFLAGS="-Wa,-Av9v -m64 -mcpu=niagara -mno-app-regs -mno-fpu -mcmodel=medany -fno-builtin -fno-stack-protector -fno-pic"
+        fi
         ;;
 
         x86)
@@ -360,6 +371,9 @@ for ARCH in $arch_list; do
     if [ "$cross" = "yes" ]; then
         echo "TARGET=$TARGET" >> "$ODIR/config.mak"
     fi
+    if [ "$ARCH" = ppc64 ] && [ "$hype" = yes ] && [ -n "$PPC64_CLANG" ]; then
+        echo "HYPE_PPC64_CC=$PPC64_CLANG" >> "$ODIR/config.mak"
+    fi
     echo "CFLAGS=$CFLAGS" >> "$ODIR/config.mak"
     echo "AS_FLAGS=$AS_FLAGS" >> "$ODIR/config.mak"
     echo "HOSTARCH?=$HOSTARCH" >> "$ODIR/config.mak"
@@ -370,7 +384,13 @@ for ARCH in $arch_list; do
 
     printf "Creating config files..."
     {
-        cat "$SRCDIR/configs/${ARCH}_defconfig"
+        case "$hype-$ARCH" in
+            yes-ppc64|yes-sparc64)
+                cat "$SRCDIR/configs/hype-serial_defconfig"
+                config_set_y CONFIG_HYPE_SERIAL
+                ;;
+            *) cat "$SRCDIR/configs/${ARCH}_defconfig" ;;
+        esac
         echo ""
         echo "# Target selection"
         config_set_y "CONFIG_$ARCH"

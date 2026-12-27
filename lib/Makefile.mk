@@ -17,7 +17,7 @@ lib-$(CONFIG_DRIVER_FW_CFG) += fw_cfg.o
 lib-$(CONFIG_OFMEM)         += ofmem_common.o
 lib-$(CONFIG_WIFI)          += $(addprefix wifi/,aes.o sae.o words.o)
 lib-$(or $(CONFIG_WIFI),$(CONFIG_EFI)) += wifi/hash.o
-ifneq ($(filter y,$(CONFIG_ARM) $(CONFIG_ARM64) $(CONFIG_RISCV64)),)
+ifneq ($(filter y,$(CONFIG_HYPE_SERIAL) $(CONFIG_ARM) $(CONFIG_ARM64) $(CONFIG_RISCV64)),)
 lib-$(if $(CONFIG_HOST_UNIX),,y) += fdt.o startup.o
 endif
 ifeq ($(CONFIG_HOST_UNIX),)
@@ -75,6 +75,7 @@ rt-ti := \
 	__umodti3.o \
 	multi3.o
 
+rt-$(if $(CONFIG_HYPE_SERIAL),$(CONFIG_PPC64)) += $(rt-ti)
 rt-$(CONFIG_SPARC64) += $(rt-ti)
 rt-$(CONFIG_RISCV64) += $(rt-ti)
 rt-$(CONFIG_ARM64)   += $(rt-ti)

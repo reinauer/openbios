@@ -5,6 +5,8 @@ static uint8_t disconnected[PAGE_SIZE] __attribute__((aligned(PAGE_SIZE)));
 
 const char *do_link_domains(struct domain *a, struct domain *b)
 {
+	if (!backend || !backend->revoke_page)
+		return "Channels unavailable";
 	if (!a || !b || a == b)
 		return "Need two distinct domains";
 	if (a->peer || b->peer)
@@ -45,7 +47,7 @@ void hype_disconnect(struct domain *d)
 	d->peer = NULL;
 	d->pending = 0;
 	if (d->cpu.initialized)
-		hype_revoke_page(&d->cpu, disconnected);
+		backend->revoke_page(&d->cpu, disconnected);
 	memset(d->tx, 0, sizeof(d->tx));
 	wake(d);
 	hype_disconnect(peer);

@@ -25,9 +25,14 @@ HOSTCFLAGS += -MMD -MP -MT $@ -MF '$(@:.o=.d)'
 HOSTINCLUDES := -I$(SRCDIR)/include -I$(SRCDIR)/kernel -I$(SRCDIR)/kernel/include -iquote $(ODIR)/target/include
 
 CC     := $(TARGET)gcc
+LD     := $(TARGET)ld
+ifdef HYPE_PPC64_CC
+CC := $(HYPE_PPC64_CC) --target=powerpc64-unknown-linux-gnu -ffreestanding
+LD := $(TARGET)ld -m elf64ppc
+CFLAGS += -Wno-unused-command-line-argument
+endif
 AS     := $(TARGET)as
 AR     := $(TARGET)ar
-LD     := $(TARGET)ld
 NM     := $(TARGET)nm
 STRIP  := $(TARGET)strip
 RANLIB := $(TARGET)ranlib

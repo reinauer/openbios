@@ -19,7 +19,7 @@ void hype_background(struct domain *foreground)
 		next = (next + 1) % DOMAINS;
 		if (d == foreground || d->service || d->state != RUNNING || p->waiting ||
 		    (!p->preempted && !u->full) ||
-		    (p->halted && !hype_pending_irq(p)))
+		    (p->halted && !irq_pending(p)))
 			continue;
 		if (u->full) {
 			/* A detached writer must never block on the host console. */

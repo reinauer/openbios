@@ -123,7 +123,7 @@ static void show_channels(void)
 			n += snprintf(message + n, sizeof(message) - n,
 				      "%u   %lu     %lu     %u\n", i + 1,
 				      (unsigned long)(d->peer - domains + 1),
-				      d->sent, d->pending);
+				      (unsigned long)d->sent, d->pending);
 	}
 	push_str(message);
 }
@@ -160,9 +160,11 @@ static void show_registers(void)
 		 "%s exit=%lx info=%lx exits=%lu preemptions=%lu\n"
 		 "background=%lu dropped=%lu %s\n"
 		 "packets=%lu drops=%lu requests=%lu cpu=%u\n",
-		 backend, p->reason, p->info, p->exits, p->slices,
-		 d->turns, d->dropped, d->fault ?: "",
-		 p->packets, p->drops, d->requests, d->pinned);
+		 backend, (unsigned long)p->reason, (unsigned long)p->info,
+		 (unsigned long)p->exits, (unsigned long)p->slices,
+		 (unsigned long)d->turns, (unsigned long)d->dropped, d->fault ?: "",
+		 (unsigned long)p->packets, (unsigned long)p->drops,
+		 (unsigned long)d->requests, d->pinned);
 	if (n > 0 && (unsigned int)n < sizeof(message))
 		hype_dump(d, message + n, sizeof(message) - n);
 	push_str(message);

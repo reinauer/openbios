@@ -1,0 +1,14 @@
+OUTPUT_FORMAT(elf64-powerpc)
+OUTPUT_ARCH(powerpc:common64)
+ENTRY(_start)
+SECTIONS {
+    . = 0;
+    .text : { *(.text.reset) . = 0x20000; *(.text .text.*) }
+    .rodata ALIGN(4096) : { *(.rodata .rodata.* .note.ELFBoot) }
+    .data ALIGN(4096) : { _data = .; *(.data .data.*) *(.got .toc) }
+    .bss ALIGN(65536) : { _bss = .; *(.bss .bss.* COMMON) }
+    . = ALIGN(16) + 65536;
+    _stack_top = .;
+    _end = .;
+    /DISCARD/ : { *(.comment* .note.* .eh_frame*) }
+}

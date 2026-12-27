@@ -34,8 +34,8 @@ void unlink_domain(void);
 void channel_call(struct domain *d);
 #define HYPE_SERVICE_SIZE 0x1000000
 #define SERVICE_BUFFER 0x100000
-const char *hype_pin_service(void);
-const char *hype_service_run(struct domain *d, uint64_t offset, uint32_t length,
-			     int write);
-void hype_revoke_page(struct hype_pages *p, uint8_t *empty);
+static inline int irq_pending(struct hype_pages *p)
+{
+	return backend->pending_irq && backend->pending_irq(p);
+}
 #endif

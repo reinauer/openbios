@@ -30,7 +30,7 @@
 #if defined(CONFIG_OFMEM) && !defined(CONFIG_SPARC32) && !defined(CONFIG_X86)
 #include "libopenbios/ofmem.h"
 #endif
-#ifdef CONFIG_PPC
+#if defined(CONFIG_PPC) && !defined(CONFIG_HYPE_SERIAL)
 #include "drivers/drivers.h"
 #endif
 
@@ -198,7 +198,7 @@ forth_flush_icache_range(void)
 static void
 forth_is_apple(void)
 {
-#ifdef CONFIG_PPC
+#if defined(CONFIG_PPC) && !defined(CONFIG_HYPE_SERIAL)
 	PUSH(is_apple() ? -1 : 0);
 #else
 	PUSH(0);

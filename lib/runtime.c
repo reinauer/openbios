@@ -18,7 +18,7 @@
 #endif
 
 /* ppc has its own printk() that marks firmware output with ">>" */
-#ifndef CONFIG_PPC
+#if !defined(CONFIG_PPC) || defined(CONFIG_HYPE_SERIAL)
 int printk(const char *fmt, ...)
 {
 	char *p, buf[512];

@@ -6,7 +6,11 @@
 
 #define PAGE_SIZE 4096
 #include "calls.h"
+#ifdef CONFIG_AMD64
 #include "hype-arch.h"
+#else
+#include "native.h"
+#endif
 
 enum hype_command {
 	CTL_CREATE = 1, CTL_STATE, CTL_START, CTL_STOP, CTL_RESET,
@@ -14,6 +18,7 @@ enum hype_command {
 };
 
 /* The backing handle survives a cold reset. The transport does not. */
+struct domain;
 struct hype_disk {
 	struct domain *server;
 	int remote;
@@ -62,6 +67,10 @@ struct hype_backend {
 	const uint8_t *code, *end;
 	const char *(*probe)(void);
 	const char *(*run)(struct hype_pages *pages);
+	int (*pending_irq)(struct hype_pages *);
+	const char *(*pin_service)(void);
+	const char *(*service_run)(struct domain *, uint64_t, uint32_t, int);
+	void (*revoke_page)(struct hype_pages *, uint8_t *);
 };
 
 int hype_disk_request(struct hype_disk *disk, uint64_t sector, void *buf,

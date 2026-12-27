@@ -25,6 +25,7 @@ device-end
   " (hype-publish)" $find if execute else 2drop then
 ;
 : create-domain ( bytes -- ) " (create-domain)" (hype-command) ;
+[IFDEF] CONFIG_AMD64
 : link-network ( id1 id2 -- ) " (link-network)" (hype-command) ;
 : unlink-network ( id -- ) " (unlink-network)" (hype-command) ;
 : link-domains ( id1 id2 -- ) " (link-domains)" (hype-command) ;
@@ -36,6 +37,7 @@ device-end
 : serve-disk ( server client -- ) " (serve-disk)" (hype-command) ;
 : attach-ramdisk ( id bytes -- ) " (attach-ramdisk)" (hype-command) ;
 : attach-disk ( id "device" -- ) parse-word " (attach-disk)" (hype-command) ;
+[THEN]
 : show-domains ( -- ) cr " (show-domains)" (hype-command) ;
 : start-domain ( id -- ) " (start-domain)" (hype-command) ;
 : stop-domain ( id -- ) " (stop-domain)" (hype-command) ;

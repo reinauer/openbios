@@ -32,6 +32,10 @@
 
 extern const struct hype_backend hype_svm, hype_vmx;
 extern const uint8_t hype_service[], hype_service_hlt[], hype_service_end[];
+const char *hype_pin_service(void);
+const char *hype_service_run(struct domain *d, uint64_t offset, uint32_t length,
+			     int write);
+void hype_revoke_page(struct hype_pages *p, uint8_t *empty);
 void hype_ap_reserve(void);
 const char *hype_ap_startup(void);
 const char *hype_ap_run(struct hype_pages *p);

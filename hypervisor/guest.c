@@ -1,0 +1,92 @@
+/* Trusted OpenBIOS guest on a paravirtual serial port. See COPYING. */
+#include "config.h"
+#include "asm/types.h"
+#include "kernel/kernel.h"
+#include "kernel/stack.h"
+#include "libopenbios/arch.h"
+#include "libopenbios/console.h"
+#include "libopenbios/heap.h"
+#include "libopenbios/initprogram.h"
+#include "libopenbios/openbios.h"
+#include "libopenbios/startup.h"
+#include "libopenbios/sys_info.h"
+#include "calls.h"
+#include "guest.h"
+#include "hype-dict.h"
+
+extern void guest_yield(void);
+static volatile struct mailbox *const box = (void *)MAILBOX;
+static int input = -1;
+unsigned long isa_io_base, virt_offset;
+struct context * volatile __context;
+const struct arch_hooks arch_hooks;
+
+static void yield(unsigned long op)
+{
+	box->op = op;
+	guest_yield();
+}
+
+static int transmit(int ch)
+{
+	if (box->count == sizeof(box->output))
+		yield(HYPE_FLUSH);
+	box->output[box->count++] = ch;
+	return ch;
+}
+
+static void uart_out(void) { transmit(POP()); }
+static void uart_in(void) { PUSH(input); input = -1; }
+static void detach(void) { yield(HYPE_DETACH); }
+
+static void wait_key(void)
+{
+	yield(HYPE_WAIT_KEY);
+	input = box->arg;
+}
+
+void arch_halt(void)
+{
+	for (;;)
+		yield(HYPE_PANIC);
+}
+
+int arch_init_program(void) { return 0; }
+unsigned int start_elf(void) { return 0; }
+
+static void guest_init(void)
+{
+	static const char model[] = "OF Hype guest";
+	phandle_t root;
+
+	openbios_init();
+	modules_init();
+	bind_func("(uart-out)", uart_out);
+	bind_func("(uart-in)", uart_in);
+	bind_func("(wait-key)", wait_key);
+	bind_func("detach", detach);
+	root = find_dev("/");
+	set_property(root, "banner-name", model, sizeof(model));
+	set_int_property(root, "domain-id", box->id);
+	PUSH(box->id);
+	feval("to guest-id");
+	fword("set-memory-reg");
+	device_end();
+}
+
+int openbios(void)
+{
+	init_console((struct _console_ops){ .putchar = transmit });
+	heap_add_region((void *)0x1000000, 12UL << 20);
+	memmap_add(&sys_info, 0, box->size, MEMRANGE_RAM);
+	memmap_add(&sys_info, 0, 28UL << 20, MEMRANGE_FIRMWARE);
+	PC = load_dictionary((const char *)guest_dict, guest_dict_len);
+	if (!PC)
+		arch_halt();
+	forth_init();
+	heap_bind_forth();
+	PUSH_xt(bind_noname_func(guest_init));
+	fword("PREPOST-initializer");
+	enterforth((xt_t)PC);
+	arch_halt();
+}

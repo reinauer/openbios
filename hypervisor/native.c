@@ -1,0 +1,126 @@
+/* Serialized, cooperative entry into a trusted fixed guest. See COPYING. */
+#include "internal.h"
+#include "guest.h"
+#include "hype-image.h"
+
+/* Niagara has 8 KiB pages. Each mapping is at least that well aligned. */
+static unsigned char test_ram[16384] __attribute__((aligned(8192)));
+
+static void prepare(struct hype_pages *p, unsigned char *ram)
+{
+	p->ram = ram;
+	memcpy(ram, native_guest, native_end - native_guest);
+	*(uint32_t *)(ram + 8192) = GUEST_MAGIC;
+	p->arch.pc = TEST_PC;
+}
+
+static int enter(struct hype_pages *p)
+{
+	int exit;
+
+	p->arch.address = p->arch.cause = 0;
+	exit = native_enter(&p->arch, (uintptr_t)p->ram, p->size);
+
+	p->exits++;
+	p->reason = p->arch.cause;
+	p->info = exit == TEST_FAULT ? p->arch.address : 0;
+	return exit;
+}
+
+static const char *selftest(void)
+{
+	static struct hype_pages p;
+	const char *error = native_probe();
+
+	if (error)
+		return error;
+	memset(&p, 0, sizeof(p));
+	memset(test_ram, 0, sizeof(test_ram));
+	prepare(&p, test_ram);
+	if (enter(&p) != TEST_CALL || p.arch.value != GUEST_MAGIC ||
+	    p.arch.pc != TEST_PC + (native_call - native_guest))
+		return "Unexpected guest call";
+	p.arch.pc = TEST_PC + (native_fault - native_guest);
+	if (enter(&p) != TEST_FAULT || p.arch.address != TEST_HOLE ||
+	    p.arch.pc != TEST_PC + (native_fault - native_guest) + 4)
+		return "Missing guest translation fault";
+	return NULL;
+}
+
+/* A yield commits output and returns to the host. Resume only at
+ * explicit hypercalls. No arbitrary user-supplied machine code. */
+static const char *step(struct hype_pages *p)
+{
+	struct mailbox *box = (void *)(p->ram + MAILBOX);
+	struct hype_uart *u = &p->uart;
+	unsigned int i;
+
+	p->preempted = 0;
+	if (p->initialized && p->op == HYPE_WAIT_KEY) {
+		if (u->head == u->tail)
+			return NULL;
+		box->arg = u->input[u->head++];
+	}
+	if (enter(p) != TEST_CALL || p->arch.pc >= p->size - 4)
+		return "Unexpected guest exit";
+	p->initialized = 1;
+	p->arch.pc += 4;
+	if (box->count > sizeof(box->output))
+		return "Bad guest output length";
+	for (i = 0; i < box->count; i++)
+		if (!hype_putc(u, box->output[i]))
+			return "Guest console overflow";
+	box->count = 0;
+	p->op = box->op;
+	switch (p->op) {
+	case HYPE_FLUSH:
+		p->preempted = 1;
+		if (sizeof(u->output) - u->count < sizeof(box->output))
+			u->full = 1;
+		break;
+	case HYPE_WAIT_KEY:
+	case HYPE_DETACH:
+		break;
+	default:
+		return "Guest stopped";
+	}
+	return NULL;
+}
+
+static const struct hype_backend native = {
+	.name = native_name, .probe = native_probe, .run = step,
+};
+
+void hype_init(void)
+{
+	hype_register(&native, selftest);
+}
+
+void hype_clear_range(uint8_t *ram, unsigned long bytes)
+{
+	memset(ram, 0, bytes);
+}
+
+void hype_prepare(struct domain *d, unsigned int id)
+{
+	struct mailbox *box = (void *)(d->ram + MAILBOX);
+
+	hype_clear_range(d->ram, d->size);
+	d->cpu.ram = d->ram;
+	d->cpu.size = d->size;
+	memcpy(d->ram + TEST_PC, guest_image, guest_image_len);
+	d->cpu.arch.pc = TEST_PC;
+	box->id = id;
+	box->size = d->size;
+}
+
+const char *hype_run(const struct hype_backend *b, struct hype_pages *p)
+{
+	return b->run(p);
+}
+
+void hype_dump(const struct domain *d, char *message, unsigned int length)
+{
+	snprintf(message, length, "pc=%lx value=%lx\n",
+		 d->cpu.arch.pc, d->cpu.arch.value);
+}

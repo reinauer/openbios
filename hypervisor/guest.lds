@@ -1,0 +1,13 @@
+ENTRY(_start)
+SECTIONS {
+    . = 0x10000;
+    .text : { *(.text.entry) *(.text .text.*) }
+    .rodata ALIGN(4096) : { *(.rodata .rodata.* .srodata* .note.ELFBoot) }
+    .data ALIGN(4096) : { _data = .; *(.data .data.* .sdata* .got .toc) }
+    .bss ALIGN(4096) : { *(.bss .bss.* .sbss* COMMON) }
+    . = ALIGN(16) + 65536;
+    _stack_top = .;
+    _end = .;
+    ASSERT(_end < 0x1000000, "guest overlaps heap")
+    /DISCARD/ : { *(.comment* .note.* .eh_frame*) }
+}

@@ -27,6 +27,12 @@ void reserve_pool(void)
 			continue;
 		if (end - start > cap)
 			start = end - cap;
+#ifndef CONFIG_AMD64
+		/* Niagara's largest TTE spans 4 MiB. */
+		start = (start + 4 * MIB - 1) & ~(4 * MIB - 1);
+		if (end < start + 32 * MIB)
+			continue;
+#endif
 		memmap_add(&sys_info, start, end - start, MEMRANGE_FIRMWARE);
 		pool = start;
 		limit = end;
@@ -39,7 +45,7 @@ uint8_t *hype_allocate(unsigned long size)
 	uintptr_t base = pool;
 	unsigned int i;
 
-	while (size <= limit - base) {
+	while (base <= limit && size <= limit - base) {
 		for (i = 0; i < DOMAINS; i++) {
 			const struct domain *d = &domains[i];
 			uintptr_t other = (uintptr_t)d->ram;
@@ -60,6 +66,10 @@ uint8_t *hype_allocate(unsigned long size)
 		}
 		if (i == DOMAINS)
 			return (uint8_t *)base;
+#ifndef CONFIG_AMD64
+		/* A RAM disk between domains may end on a smaller boundary. */
+		base = (base + 4 * MIB - 1) & ~(4 * MIB - 1);
+#endif
 	}
 	return NULL;
 }

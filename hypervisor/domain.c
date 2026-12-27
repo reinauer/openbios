@@ -61,6 +61,8 @@ static void unlink_network(void)
  * The disk belongs to the service guest and disappears with it. */
 const char *do_serve_disk(struct domain *server, struct domain *client)
 {
+	if (!backend || !backend->service_run)
+		return "Service unavailable";
 	if (!server || !client || server == client)
 		return "Need two distinct domains";
 	if (server->state != STOPPED || client->state != STOPPED ||
@@ -92,7 +94,9 @@ static void pin_service(void)
 
 	if (!d || !d->service || d->state != STOPPED || d->cpu.initialized)
 		return push_str("Need a cold disk server");
-	error = hype_pin_service();
+	if (!backend->pin_service)
+		return push_str("Service pinning unavailable");
+	error = backend->pin_service();
 	if (!error)
 		d->pinned = 1;
 	push_str(error ?: "Disk service pinned to APIC 1");
@@ -124,7 +128,9 @@ int hype_disk_request(struct hype_disk *disk, uint64_t sector, void *buf,
 		return 0;
 	if (write)
 		memcpy(d->ram + SERVICE_BUFFER, buf, length);
-	error = hype_service_run(d, sector * 512, length, write);
+	if (!backend->service_run)
+		return 0;
+	error = backend->service_run(d, sector * 512, length, write);
 	if (error) {
 		revoke_service(d);
 		d->fault = error;
@@ -179,7 +185,7 @@ const char *hype_step(struct domain *d)
 	}
 	if (d->cpu.use_hvc)
 		hype_console_input(&d->cpu);
-	if (d->cpu.waiting || (d->cpu.halted && !hype_pending_irq(&d->cpu)))
+	if (d->cpu.waiting || (d->cpu.halted && !irq_pending(&d->cpu)))
 		return NULL;
 	in_run = 1;
 	error = backend->probe();
@@ -220,6 +226,10 @@ const char *hype_create(ucell size, struct domain **result)
 		return "Virtualization unavailable";
 	if (size < 32 * MIB || size > MAX_MB * MIB || size % MIB)
 		return "Use 32 to 256 whole MiB";
+#ifndef CONFIG_AMD64
+	if (size % (4 * MIB))
+		return "Use multiples of 4 MiB";
+#endif
 	for (i = 0; i < DOMAINS; i++) {
 		struct domain *d = &domains[i];
 
@@ -328,7 +338,7 @@ static void attach_disk(void)
 	}
 	d->disk.handle = ih;
 	d->disk.sectors = sectors;
-	snprintf(message, sizeof(message), "Attached disk (%lu sectors)", sectors);
+	snprintf(message, sizeof(message), "Attached disk (%lu sectors)", (unsigned long)sectors);
 	push_str(message);
 }
 

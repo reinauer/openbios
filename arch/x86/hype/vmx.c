@@ -453,5 +453,7 @@ restore:
 
 const struct hype_backend hype_vmx = {
 	.name = "intel-vmx", .probe = probe, .run = run,
+	.pending_irq = hype_pending_irq, .pin_service = hype_pin_service,
+	.service_run = hype_service_run, .revoke_page = hype_revoke_page,
 	.code = hype_intel, .end = hype_intel_end,
 };

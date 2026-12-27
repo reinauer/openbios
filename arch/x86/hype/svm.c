@@ -289,5 +289,7 @@ out:
 
 const struct hype_backend hype_svm = {
 	.name = "amd-svm", .probe = probe, .run = run,
+	.pending_irq = hype_pending_irq, .pin_service = hype_pin_service,
+	.service_run = hype_service_run, .revoke_page = hype_revoke_page,
 	.code = hype_amd, .end = hype_amd_end,
 };
