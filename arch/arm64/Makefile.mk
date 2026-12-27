@@ -10,7 +10,7 @@ OPENBIOS_ARM64_DICT_SRCS := \
 	arch/common/pci-ecam.fs \
 	arch/common/qemu-virt.fs
 
-$(eval $(call add-dict,openbios-arm64,openbios,$(OPENBIOS_ARM64_DICT_SRCS)))
+$(eval $(call add-dict,openbios-arm64,openbios,$(OPENBIOS_ARM64_DICT_SRCS) $(HYPE_FS)))
 
 arm64-y := \
 	arch/arm64/entry.o \
@@ -24,7 +24,7 @@ arm64-y := \
 arm64-$(CONFIG_EFI) += arch/arm64/efi.o arch/arm64/efi_entry.o \
 	arch/arm64/wakeup.o
 
-ARM64_OBJS := $(addprefix $(ODIR)/target/,$(arm64-y))
+ARM64_OBJS := $(addprefix $(ODIR)/target/,$(arm64-y)) $(HYPE_OBJS)
 
 $(ODIR)/target/arch/arm64/%.o: EXTRA_CFLAGS := -I$(SRCDIR)/arch/arm64
 
