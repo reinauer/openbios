@@ -4220,6 +4220,8 @@ def test_prep(t, kind):
     good = bytes(512) + struct.pack('<II', 0x400, 0x400 + len(code)) + \
         bytes(504) + code
     with t.boot(t.disk(kind, image.gpt([(prep, good)]))) as c:
+        if not number(c, '" prep-loader" find-package if drop 1 else 0 then'):
+            raise Skip('this build has no loader for PReP')
         c.command('load hd:1')
         equal(number(c, 'load-state >ls.entry @ load-base -'), 0x400, 'entry')
         equal(number(c, 'load-base 405 + c@'), 5, 'code')
