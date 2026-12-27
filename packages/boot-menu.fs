@@ -1837,8 +1837,6 @@ d# 128 buffer: status-buf
 \ ---------------------------------------------------------------------------
 
 d# 11 constant PTR-SZ                  \ in pixels of the image
-3     constant PTR-SCALE-MAX
-PTR-SZ PTR-SCALE-MAX * dup * 4 * constant PTR-BUF-SZ
 
 \ After the pointer of AmigaOS 3.1, which is a sprite with three colors:
 \ 1 = red, 2 = black, 3 = cream, 0 = transparent. The hot spot is at the
@@ -1900,6 +1898,7 @@ false value ptr-on?
 0 value ptr-save                       \ screen contents behind the pointer
 0 value ptr-pix
 0 value ptr-scale
+0 value ptr-buf-sz
 0 value ptr-x
 0 value ptr-y
 0 value ptr-w                          \ visible part
@@ -1924,10 +1923,13 @@ false value ptr-shown?
   ptr-wheels #PTRS cells erase
   #PTRS 0 do i ptr-open-slot loop
   ptr-on? 0= if exit then
-  PTR-BUF-SZ alloc-mem to ptr-save
-  PTR-BUF-SZ alloc-mem to ptr-pix
-  screen-width d# 640 < if 1 else screen-width d# 1920 < if 2 else 3 then then
-  to ptr-scale
+  \ As large on a 4K screen as on one with half of its width. The longer side
+  \ counts, so that it does not change when a tablet is turned.
+  screen-width screen-height max
+  dup d# 640 < if drop 1 else d# 640 / 2 max then to ptr-scale
+  PTR-SZ ptr-scale * dup * 4 * to ptr-buf-sz
+  ptr-buf-sz alloc-mem to ptr-save
+  ptr-buf-sz alloc-mem to ptr-pix
   ptr-placed? 0= if
     screen-width 2/ to ptr-x
     screen-height 3 * 4 / to ptr-y
@@ -1945,8 +1947,8 @@ false value ptr-shown?
     i ptr-ih @ ?dup if safe-close-dev then
   loop
   false to ptr-on?
-  ptr-save PTR-BUF-SZ free-mem 0 to ptr-save
-  ptr-pix  PTR-BUF-SZ free-mem 0 to ptr-pix
+  ptr-save ptr-buf-sz free-mem 0 to ptr-save
+  ptr-pix  ptr-buf-sz free-mem 0 to ptr-pix
 ;
 
 : ptr-hide ( -- )
