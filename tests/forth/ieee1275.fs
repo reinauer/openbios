@@ -235,6 +235,9 @@ device-end
 { 21 " parent-twice" i3 $call-method -> 42 }
 { " inherited" i3 $call-method -rot decode-int nip nip -> false 77 }
 { " own" i3 $call-method " nothing" i3 $call-method -> true true }
+\ Outside of a package there is no instance data
+i3 to my-self  5 instance value i4  6 to i4  0 to my-self
+{ i4 -> 6 }
 { i3 close-dev -> }
 { " /test-node/child" find-package nip -> true }
 { " /test-node/child" find-package drop parent tp = -> true }

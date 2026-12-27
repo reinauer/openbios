@@ -522,8 +522,10 @@ variable #overload
 : instance ( -- ) true #instance ! ;
 : overload ( -- ) true #overload ! ;
 
+\ Only packages have instance data. The boot block of Solaris uses instance
+\ outside of one.
 : instance? ( -- flag )
-  #instance @ dup if false #instance ! then ;
+  #instance @ dup if false #instance ! active-package 0<> and then ;
 
 : overload? ( -- flag )
   #overload @ dup if false #overload ! then ;
