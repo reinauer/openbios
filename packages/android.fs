@@ -533,9 +533,29 @@ create uuid-order 3 c, 2 c, 1 c, 0 c, 5 c, 4 c, 7 c, 6 c,
   uuid-buf d# 36
 ;
 
-: system-params ( -- )
+: contains? ( str len word wlen -- flag )
+  begin 3 pick 3 pick 3 pick 3 pick begins? 0= while
+    2 pick 0= if 2drop 2drop false exit then
+    2swap 1 /string 2swap
+  repeat
+  2drop 2drop true
+;
+
+\ Android finds its disk by the partition that we have started, and then it
+\ ignores androidboot.boot_devices. That does not work for virtio disks, so
+\ somebody who has set this knows better.
+: disk-named? ( args alen -- flag )
+  " androidboot.boot_devices=" contains?
+  bootconfig? if
+    config initrd-end over - " androidboot.boot_devices" contains? or
+  then
+  cmdline cmdline-len " androidboot.boot_devices=" contains? or
+;
+
+: system-params ( args alen -- )
   slot if " _b" else " _a" then " androidboot.slot_suffix" param
   recovery? 0= if " 1" " androidboot.force_normal_boot" param then
+  disk-named? if exit then
   " boot" open-slot if
     part-entry d# 16 + uuid$ " androidboot.boot_part_uuid" param
   then
@@ -571,7 +591,7 @@ create uuid-order 3 c, 2 c, 1 c, 0 c, 5 c, 4 c, 7 c, 6 c,
   read-vendor
   read-generic
   start-config
-  system-params
+  2dup system-params
   vbmeta-params
   user-params
   finish-config

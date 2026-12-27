@@ -1336,6 +1336,11 @@ def test_android(t, kind):
                 'androidboot.vbmeta.hash_alg': 'sha256',
                 'androidboot.vbmeta.digest': digest.hexdigest(),
                 'androidboot.mine': '1'}, 'boot configuration')
+        # Android would ignore the devices if it got the partition, too
+        params = boot_config(android.start(
+            c, 'boot-android disk quiet androidboot.boot_devices=x/y')[2])[1]
+        equal(params.get('androidboot.boot_devices'), 'x/y', 'devices')
+        assert 'androidboot.boot_part_uuid' not in params, params
         # Another system gets the ACPI tables again
         out = c.command('boot disk:%d,\\KERNEL.EFI' % len(android.parts))
         assert '|A|' in out, out
