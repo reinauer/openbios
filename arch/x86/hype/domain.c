@@ -78,9 +78,17 @@ static uint8_t *allocate(unsigned long size)
 			const struct domain *d = &domains[i];
 			uintptr_t other = (uintptr_t)d->ram;
 
-			if (d->state != FREE && base < other + d->size &&
+			if (d->state == FREE)
+				continue;
+			if (base < other + d->size &&
 			    base + size > other) {
 				base = other + d->size;
+				break;
+			}
+			other = (uintptr_t)d->disk.image;
+			if (other && base < other + d->disk.sectors * 512 &&
+			    base + size > other) {
+				base = other + d->disk.sectors * 512;
 				break;
 			}
 		}
@@ -90,10 +98,9 @@ static uint8_t *allocate(unsigned long size)
 	return NULL;
 }
 
-static void clear_ram(struct domain *d)
+static void clear_range(uint8_t *ram, unsigned long bytes)
 {
-	uint8_t *ram = d->ram;
-	unsigned long count = d->size / 8;
+	unsigned long count = bytes / 8;
 
 	asm volatile("rep stosq" : "+D"(ram), "+c"(count) : "a"(0UL) : "memory");
 }
@@ -123,7 +130,7 @@ static void prepare(struct domain *d)
 	uint64_t flags = backend == &hype_vmx ? 0x37 : 7;
 	unsigned int i;
 
-	clear_ram(d);
+	clear_range(d->ram, d->size);
 	p->root[0] = (uintptr_t)p->pdpt | 7;
 	p->pdpt[0] = (uintptr_t)p->pd | 7;
 	guest[0] = 0x2003;
@@ -149,7 +156,7 @@ static void prepare(struct domain *d)
 	p->size = d->size;
 	/* A private guest page table covers just the device window.
 	 * Leave MMIO absent in the second stage to intercept accesses. */
-	if (d->disk.handle || d->peer || p->ethernet)
+	if (d->disk.sectors || d->peer || p->ethernet)
 		guest[1024 + (HYPE_DISK_BASE >> 21)] = 0x4003;
 	if (d->peer) {
 		guest[1537] = HYPE_RX | 1;
@@ -163,7 +170,7 @@ static void prepare(struct domain *d)
 		guest[1539] = HYPE_NET_BASE | 0x1b;
 		p->regs.r9 = HYPE_NET_BASE;
 	}
-	if (d->disk.handle) {
+	if (d->disk.sectors) {
 		guest[1536] = HYPE_DISK_BASE | 0x1b;
 		p->disk = &d->disk;
 		p->regs.r8 = HYPE_DISK_BASE;
@@ -481,6 +488,29 @@ static int disk_property(ihandle_t ih, const char *name, ucell *value)
 	return 1;
 }
 
+/* Allocate outside guest RAM. The image survives reset but never
+ * becomes part of the guest physical map. */
+static void attach_ramdisk(void)
+{
+	ucell size = POP();
+	struct domain *d = lookup(POP());
+
+	if (!d)
+		return push_str("No such domain");
+	if (d->state != STOPPED || d->cpu.initialized)
+		return push_str("Reset the domain first");
+	if (d->disk.sectors)
+		return push_str("Disk already assigned");
+	if (!size || size > MAX_MB * MIB || size % MIB)
+		return push_str("Use 1 to 256 whole MiB");
+	d->disk.image = allocate(size);
+	if (!d->disk.image)
+		return push_str("Not enough domain RAM");
+	clear_range(d->disk.image, size);
+	d->disk.sectors = size / 512;
+	push_str("Attached RAM disk");
+}
+
 /* Keep a single open disk so aliases cannot assign it to two domains. */
 static void attach_disk(void)
 {
@@ -493,6 +523,8 @@ static void attach_disk(void)
 		return push_str("No such domain");
 	if (d->state != STOPPED || d->cpu.initialized)
 		return push_str("Reset the domain first");
+	if (d->disk.sectors)
+		return push_str("Disk already assigned");
 	if (!len || !sys_info.module_size || sys_info.module_size > 8 * MIB ||
 	    d->size < 64 * MIB)
 		return push_str("Need a disk path, kernel and at least 64 MiB");
@@ -528,7 +560,7 @@ static void show_domains(void)
 			n += snprintf(message + n, sizeof(message) - n,
 				      "%u   %-9s  %3lu MB  1      %s\n",
 				      i + 1, names[d->state], d->size / MIB,
-				      d->disk.handle ? "vda" : "-");
+				      d->disk.image ? "vda (RAM)" : d->disk.handle ? "vda" : "-");
 	}
 	push_str(message);
 }
@@ -570,7 +602,7 @@ static void reset_domain(void)
 	disconnect(d);
 	unplug(d);
 	d->sent = 0;
-	clear_ram(d);
+	clear_range(d->ram, d->size);
 	memset(&d->cpu, 0, sizeof(d->cpu));
 	d->turns = d->dropped = 0;
 	d->fault = NULL;
@@ -616,7 +648,9 @@ static void destroy_domain(void)
 	unplug(d);
 	if (d->disk.handle)
 		close_dev(d->disk.handle);
-	clear_ram(d);
+	if (d->disk.image)
+		clear_range(d->disk.image, d->disk.sectors * 512);
+	clear_range(d->ram, d->size);
 	memset(d, 0, sizeof(*d));
 	push_str("Domain destroyed");
 }
@@ -691,6 +725,7 @@ void hype_domains_init(const struct hype_backend *b)
 	bind_func("(link-domains)", link_domains);
 	bind_func("(unlink-domain)", unlink_domain);
 	bind_func("(show-channels)", show_channels);
+	bind_func("(attach-ramdisk)", attach_ramdisk);
 	bind_func("(attach-disk)", attach_disk);
 	bind_func("(show-domains)", show_domains);
 	bind_func("(start-domain)", start_domain);

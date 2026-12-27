@@ -63,6 +63,7 @@ device-end
 : link-domains ( id1 id2 -- ) " (link-domains)" (hype-command) ;
 : unlink-domain ( id -- ) " (unlink-domain)" (hype-command) ;
 : show-channels ( -- ) cr " (show-channels)" (hype-command) ;
+: attach-ramdisk ( id bytes -- ) " (attach-ramdisk)" (hype-command) ;
 : attach-disk ( id "device" -- ) parse-word " (attach-disk)" (hype-command) ;
 : show-domains ( -- ) cr " (show-domains)" (hype-command) ;
 : start-domain ( id -- ) " (start-domain)" (hype-command) ;

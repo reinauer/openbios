@@ -22,6 +22,15 @@ static int transfer(struct hype_disk *disk, uint64_t sector, uint32_t bytes, int
 	if (!count || bytes % SECTOR || sector >= disk->sectors ||
 	    count > disk->sectors - sector)
 		return 0;
+	if (disk->image) {
+		uint8_t *data = disk->image + sector * SECTOR;
+
+		if (out)
+			memcpy(data, bounce, bytes);
+		else
+			memcpy(bounce, data, bytes);
+		return 1;
+	}
 	PUSH(pointer2cell(bounce));
 	PUSH(sector);
 	PUSH(count);

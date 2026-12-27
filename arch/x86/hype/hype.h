@@ -46,6 +46,7 @@ struct hype_msr {
 
 /* The backing handle survives a cold reset. The transport does not. */
 struct hype_disk {
+	uint8_t *image;
 	unsigned long handle;
 	uint64_t sectors;
 };

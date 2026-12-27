@@ -37,6 +37,11 @@ def check(c, disk=False, verify=False, network=False):
     expect('d# 256 mb create-domain', 'Created domain 1')
     if network:
         expect('d# 128 mb create-domain', 'Created domain 2')
+        expect('2 0 attach-ramdisk', 'Use 1 to 256')
+        expect('2 d# 256 mb attach-ramdisk', 'Not enough domain RAM')
+        expect('2 d# 16 mb attach-ramdisk', 'Attached RAM disk')
+        expect('2 d# 16 mb attach-ramdisk', 'Disk already assigned')
+        expect('2 reset-domain', 'Domain reset')
         expect('1 1 link-network', 'Need two distinct domains')
         expect('1 2 link-network', 'Network connected')
         expect('2 1 link-network', 'Network already connected')
@@ -101,6 +106,10 @@ def check(c, disk=False, verify=False, network=False):
         start = len(c.log)
         c.send('boot')
         c.wait(re.compile(rb'OF Hype Linux ready.*# ', re.S), 90, start)
+        c.key('cat /sys/block/vda/size\r', '\n32768\r\n')
+        c.key('echo $((123*456)) | dd of=/dev/vda bs=512 conv=sync && sync'
+              ' && dd if=/dev/vda bs=512 count=1 2>/dev/null | head -n 1\r',
+              '\n56088\r\n', 30)
         configure(2)
         detach(2)
     else:

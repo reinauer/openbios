@@ -69,6 +69,7 @@ destruction.
 | --- | --- |
 | `d# 64 mb create-domain` | Allocate a stopped domain and print its ID. |
 | `show-domains` | List IDs, states, memory sizes and vCPU counts. |
+| `1 d# 16 mb attach-ramdisk` | Allocate a private, initially blank 16 MiB virtio disk. |
 | `1 attach-disk virtio0` | Give a new or reset domain read/write access to a host block device. |
 | `1 2 link-network` | Connect two cold domains with a private Ethernet link. |
 | `1 unlink-network` | Disconnect both ports. |
@@ -169,6 +170,16 @@ can fall behind when the host is busy or a domain is stopped. The RTC supplies a
 date. The monitor emulates a subset of MSRs and
 ignores unsupported writes. This is a test platform for the supplied
 kernel configuration. It does not implement a full PC.
+
+## Try a disposable disk
+
+For a raw, zero-filled disk, use `1 d# 16 mb attach-ramdisk` between
+`create-domain` and `start-domain`. Boot Linux and check the size in
+sectors with `cat /sys/block/vda/size`. Expect `32768`. There is no
+filesystem until you format it. RAM disks use the same pool as domain
+memory and take 1 to 256 whole MiB apiece. Each domain has one disk
+slot. Reset preserves the contents. Destroying the domain or quitting
+the emulator loses them.
 
 ## Give Linux a persistent disk
 
