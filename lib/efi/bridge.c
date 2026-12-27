@@ -45,7 +45,7 @@ int efi_secure_wanted(void)
 	return !eword("secure-boot?", 0) && POP() != 0;
 }
 
-/* See drivers/nor-flash.fs */
+/* See drivers/flash/nor-flash.fs */
 int efi_settings_lost(void)
 {
 	feval("\" (nvram-lost?)\" $find if execute else 2drop false then");
@@ -110,7 +110,7 @@ void *efi_read_fw_cfg(const char *name, uint32_t *size)
 	return cell2pointer(POP());
 }
 
-/* See nor-efi-region in drivers/nor-flash.fs. Returns nonzero if there is a
+/* See nor-efi-region in drivers/flash/nor-flash.fs. Returns nonzero if there is a
  * place for the variables, but it can not be used. */
 int efi_find_flash(struct efi_flash *flash)
 {

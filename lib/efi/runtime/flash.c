@@ -7,7 +7,7 @@
  * the copyright and warranty status of this work.
  *
  * The operating system can change variables, when the drivers in Forth
- * (drivers/ich-spi.fs and drivers/cfi-flash.fs) are not there any more. They
+ * (drivers/flash/ich-spi.fs and drivers/flash/cfi-flash.fs) are not there any more. They
  * have found the flash and made it writable, so only the commands to read,
  * program and erase are needed here.
  */

@@ -41,14 +41,14 @@ drv-fcode-$(CONFIG_DRIVER_AHCI)       += storage/sata-disk.fs:sata-disk
 drv-fcode-$(CONFIG_DRIVER_NVME)       += storage/nvme.fs:pciclass,010802
 drv-fcode-$(CONFIG_DRIVER_SDMMC)      += storage/sdmmc.fs:pciclass,0805
 drv-fcode-$(or $(CONFIG_DRIVER_NVME),$(CONFIG_DRIVER_SDMMC)) += storage/block-disk.fs:block-disk
-drv-fcode-$(CONFIG_DRIVER_ICH_SPI)    += ich-spi.fs:pciclass,0601:$(subst $(space),:,$(addprefix pci8086$(comma),$(ICH_SPI_IDS)))
+drv-fcode-$(CONFIG_DRIVER_ICH_SPI)    += flash/ich-spi.fs:pciclass,0601:$(subst $(space),:,$(addprefix pci8086$(comma),$(ICH_SPI_IDS)))
 drv-fcode-$(CONFIG_DRIVER_I2C_HID)    += i2c/i2c-designware.fs:$(subst $(space),:,$(addprefix pci8086$(comma),$(LPSS_I2C_IDS)))
 drv-fcode-$(CONFIG_DRIVER_I2C_HID)    += i2c/i2c-hid.fs:i2c-hid
 drv-fcode-$(CONFIG_DRIVER_TPM)        += tpm-tis.fs:tpm-tis
 drv-fcode-$(CONFIG_DRIVER_TPM)        += tpm-gsc.fs:tpm-gsc
 drv-fcode-$(CONFIG_DRIVER_CHROMEEC)   += chromeec.fs:chromeec
-drv-fcode-$(CONFIG_DRIVER_CFI_FLASH)  += cfi-flash.fs:cfi-flash
-drv-fcode-$(CONFIG_DRIVER_SMM_FLASH)  += smm-flash.fs:smm-flash
+drv-fcode-$(CONFIG_DRIVER_CFI_FLASH)  += flash/cfi-flash.fs:cfi-flash
+drv-fcode-$(CONFIG_DRIVER_SMM_FLASH)  += flash/smm-flash.fs:smm-flash
 drv-fcode-$(CONFIG_DRIVER_LSI_53C810) += storage/lsi.fs:pci1000,1:pci1000,3:pci1000,f
 drv-fcode-$(CONFIG_DRIVER_SBUS)       += display/tcx.fs:QEMU,tcx
 drv-fcode-$(CONFIG_DRIVER_SBUS)       += display/cgthree.fs:QEMU,cgthree
@@ -90,7 +90,7 @@ $(filter $(ODIR)/fcode/virtio-%.fc,$(FCODE_FILES)): $(SRCDIR)/drivers/virtio/vir
 $(filter $(addprefix $(ODIR)/fcode/,nvme.fc sdmmc.fc),$(FCODE_FILES)): \
 	$(SRCDIR)/drivers/storage/pci-disk.fs
 $(filter $(addprefix $(ODIR)/fcode/,ich-spi.fc cfi-flash.fc smm-flash.fc),$(FCODE_FILES)): \
-	$(SRCDIR)/drivers/nor-flash.fs $(SRCDIR)/drivers/option-store.fs
+	$(SRCDIR)/drivers/flash/nor-flash.fs $(SRCDIR)/drivers/flash/option-store.fs
 $(filter $(addprefix $(ODIR)/fcode/,sungem.fc e1000.fc rtl8139.fc rtl8168.fc iwm.fc usbecm.fc),$(FCODE_FILES)): \
 	$(SRCDIR)/drivers/net/pci-nic.fs $(SRCDIR)/drivers/net/pci-nic-methods.fs
 $(filter $(ODIR)/fcode/hda%.fc,$(FCODE_FILES)): \

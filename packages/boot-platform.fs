@@ -2,7 +2,7 @@
 \
 \ coreboot describes its options in a table of nested records: forms, and in
 \ them options with a name, a text, the possible values and the default. The
-\ values are in the flash, see drivers/option-store.fs. coreboot reads them
+\ values are in the flash, see drivers/flash/option-store.fs. coreboot reads them
 \ when the machine starts.
 \
 \ This is a part of boot-setup.fs.
