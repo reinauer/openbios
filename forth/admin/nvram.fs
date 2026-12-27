@@ -613,6 +613,17 @@ s" false"    s" default-mac-address"  bool-config
 s" false"    s" local-mac-address?"   bool-config
 s" false"    s" skip-netboot?"        bool-config
 s" "         s" netboot-file"         str-config    \ [server,]file
+[IFDEF] CONFIG_EFI
+\ A program from the internet for the boot menu. HTTP does not protect it, see
+\ forth/packages/http.fs for how to give its hash.
+[IFDEF] CONFIG_AMD64
+s" http://boot.netboot.xyz/ipxe/netboot.xyz-snp.efi" s" netboot-url" str-config
+[ELSE] [IFDEF] CONFIG_ARM64
+s" http://boot.netboot.xyz/ipxe/netboot.xyz-arm64-snp.efi" s" netboot-url" str-config
+[ELSE]
+s" "         s" netboot-url"          str-config
+[THEN] [THEN]
+[THEN]
 s" true"     s" scroll-lock"          bool-config
 
 [IFDEF] CONFIG_PPC

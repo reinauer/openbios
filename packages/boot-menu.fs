@@ -63,6 +63,7 @@ fcode-version3
 " (boot-default)"     find-xt value boot-default-xt
 " auto-boot-timeout"  find-xt value boot-timeout-xt
 " boot-device"        find-xt value boot-device-xt
+" netboot-url"        find-xt value netboot-url-xt
 " (attended)"         find-xt value attended-xt
 " wifi-network"       find-xt value wifi-network-xt
 " wifi-count"         find-xt value wifi-count-xt
@@ -1019,6 +1020,7 @@ h# 10 constant FLAG-ROOT                \ holds a system, but no boot loader for
 h# 40 constant FLAG-WIFI
 h# 20 constant FLAG-RAW                 \ no file system that we know
 h# 80 constant FLAG-SETUP
+h# 100 constant FLAG-WEB                \ from the internet
 
 0 constant MEDIA-HDD
 1 constant MEDIA-CD
@@ -1643,6 +1645,45 @@ d# 512 buffer: blk0-buf
   repeat
 ;
 
+\ The first wired network, or else the first wireless one
+: net-entry ( -- idx true | false )
+  num-entries 0 ?do
+    i ent-flags FLAG-NET FLAG-WIFI or and FLAG-NET = if
+      i true unloop exit
+    then
+  loop
+  num-entries 0 ?do
+    i ent-flags FLAG-NET and if i true unloop exit then
+  loop
+  false
+;
+
+: host-name ( url-a url-l -- str len )
+  ascii / left-parse-string 2drop      ( /host/path )
+  ascii / left-parse-string 2drop
+  ascii / left-parse-string 2swap 2drop
+  ascii : left-parse-string 2swap 2drop
+  \ boot.netboot.xyz is better known as netboot.xyz
+  2dup d# 5 min " boot." $= if d# 5 - swap d# 5 + swap then
+;
+
+\ A program to load from the internet, which UEFI has to start
+: add-web-entry ( -- )
+  netboot-url-xt 0= efi-boot-xt 0= or if exit then
+  netboot-url-xt execute dup 0= if 2drop exit then
+  net-entry 0= if 2drop exit then      ( url-a url-l idx )
+  probe-reset ent-path probe-cat " :" probe-cat
+  2dup probe-cat
+  \ A slash would end the arguments of the device
+  probe-buf probe-len + over -         ( url-a url-l copy )
+  over 0 ?do
+    dup i + dup c@ ascii / = if ascii \ swap c! else drop then
+  loop
+  drop
+  host-name probe-buf probe-len 2swap " Internet"
+  ICON-NET BADGE-NONE FLAG-WEB add-entry
+;
+
 : scan-boot-entries ( -- )
   0 to num-entries
   0 to cur-sel
@@ -1652,6 +1693,7 @@ d# 512 buffer: blk0-buf
       scan-tree-node
     then
   then
+  add-web-entry
   \ The prompt and the settings are always there
   " " " OpenBIOS" " OF Prompt" ICON-SHELL BADGE-NONE FLAG-SHELL add-entry
   " " " Setup" " Settings" ICON-SETUP BADGE-NONE FLAG-SETUP add-entry
@@ -2671,7 +2713,7 @@ fload boot-setup.fs
   pkg-path-xt execute                  ( idx path len )
   num-entries 0 ?do
     2dup i -rot on-device? if
-      i ent-flags FLAG-ROOT FLAG-RAW or and 0= if
+      i ent-flags FLAG-ROOT FLAG-RAW or FLAG-WEB or and 0= if
         2drop i = unloop exit
       then
     then
