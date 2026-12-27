@@ -2213,7 +2213,9 @@ create batt-bolt
   \ Something of the level is always visible
   2dup batt-color 2 2                  ( percent flags col x y )
   4 pick BATT-W 4 - * d# 99 + d# 100 / 1 max BATT-H 4 - batt-rect
-  nip 8 and if
+  \ The lightning is for external power. A full battery is not charging then,
+  \ and some machines even use it for a while.
+  nip 9 and if
     \ The outline is visible on every color of the level, and without it
     COL-TEXT  9 3 draw-bolt  COL-TEXT d# 11 3 draw-bolt
     COL-TEXT d# 10 2 draw-bolt  COL-TEXT d# 10 4 draw-bolt
