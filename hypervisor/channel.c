@@ -63,8 +63,8 @@ void unlink_domain(void)
 	push_str("Channel disconnected");
 }
 
-/* The sender writes its own page. Only the length and doorbell pass
- * through the monitor. A peer cannot choose a destination or an HPA. */
+/* The sender chooses only the length. The backend maps or copies
+ * the page to the configured peer. */
 void channel_call(struct domain *d)
 {
 	struct hype_pages *p = &d->cpu;
@@ -85,6 +85,8 @@ void channel_call(struct domain *d)
 		break;
 	case HYPE_POST:
 		if (len && len <= PAGE_SIZE && !peer->pending) {
+			if (backend->copy_message)
+				backend->copy_message(d, peer, len);
 			peer->pending = len;
 			d->sent++;
 			wake(peer);

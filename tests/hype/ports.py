@@ -64,9 +64,22 @@ def check(vm, arch, disabled):
     expect('hype-test', 'unmapped read trapped ok.')
     for i in (1, 2):
         expect('d# 32 mb create-domain', f'Created domain {i}')
+    expect('1 2 link-domains', 'Channel connected')
+    expect('1 d# 32 mb grant-control', 'Control granted')
+    for i in (1, 2):
         expect(f'{i} start-domain', 'Domain started')
         expect(f'{i} console', f'[guest {i}]')
         expect(f': identity-value {i} ;', ' ok')
+        if i == 1:
+            expect('d# 32 ctl-create .', ' 3  ok')
+            expect('d# 32 ctl-create .', ' 0  ok')
+            expect('2 ctl-destroy .', ' 0  ok')
+            expect('3 ctl-destroy .', ' 1  ok')
+            expect('" hello" send-message .', '-1  ok')
+        else:
+            expect('receive-message type', 'hello ok')
+            expect('d# 32 ctl-create .', ' 0  ok')
+            expect('" reply" send-message .', '-1  ok')
         expect('detach', f'Detached from domain {i}')
     expect('hype-test', 'unmapped read trapped ok.')
     for i in (1, 2):
@@ -74,6 +87,10 @@ def check(vm, arch, disabled):
         expect(f'{i} start-domain', 'Domain started')
         expect(f'{i} console', f'[guest {i}]')
         expect('identity-value .', f'{i}  ok')
+        if i == 1:
+            expect('receive-message type', 'reply ok')
+        else:
+            expect('channel-peer .', ' 0  ok')
         vm.key('\x1d', 'Detached from domain')
         expect(f'{i} show-registers', 'pc=')
         expect(f'{i} stop-domain', 'Domain stopped')

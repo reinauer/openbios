@@ -8,8 +8,12 @@
 #include "calls.h"
 #ifdef CONFIG_AMD64
 #include "hype-arch.h"
+#define HYPE_RX 0x10001000
+#define HYPE_TX 0x10002000
 #else
 #include "native.h"
+#define HYPE_RX 0xa000
+#define HYPE_TX 0xb000
 #endif
 
 enum hype_command {
@@ -70,6 +74,7 @@ struct hype_backend {
 	int (*pending_irq)(struct hype_pages *);
 	const char *(*pin_service)(void);
 	const char *(*service_run)(struct domain *, uint64_t, uint32_t, int);
+	void (*copy_message)(struct domain *, struct domain *, unsigned int);
 	void (*revoke_page)(struct hype_pages *, uint8_t *);
 };
 

@@ -10,7 +10,8 @@
 #include "libopenbios/openbios.h"
 #include "libopenbios/startup.h"
 #include "libopenbios/sys_info.h"
-#include "calls.h"
+#include "hype.h"
+#include "client.h"
 #include "guest.h"
 #include "hype-dict.h"
 
@@ -25,6 +26,15 @@ static void yield(unsigned long op)
 {
 	box->op = op;
 	guest_yield();
+}
+
+ucell hype_request(ucell op, ucell arg, ucell command, ucell peer)
+{
+	box->command = command;
+	box->peer = peer;
+	box->arg = arg;
+	yield(op);
+	return box->arg;
 }
 
 static int transmit(int ch)
@@ -61,6 +71,7 @@ static void guest_init(void)
 
 	openbios_init();
 	modules_init();
+	hype_bind_client();
 	bind_func("(uart-out)", uart_out);
 	bind_func("(uart-in)", uart_in);
 	bind_func("(wait-key)", wait_key);

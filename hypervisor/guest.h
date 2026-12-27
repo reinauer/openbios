@@ -5,5 +5,6 @@
 
 struct mailbox {
 	unsigned long id, size, op, arg, count;
+	unsigned long command, peer;
 	unsigned char output[512];
 };

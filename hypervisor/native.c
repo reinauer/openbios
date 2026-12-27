@@ -56,6 +56,10 @@ static const char *step(struct hype_pages *p)
 	unsigned int i;
 
 	p->preempted = 0;
+	if (p->reply) {
+		box->arg = p->arg;
+		p->reply = 0;
+	}
 	if (p->initialized && p->op == HYPE_WAIT_KEY) {
 		if (u->head == u->tail)
 			return NULL;
@@ -73,6 +77,13 @@ static const char *step(struct hype_pages *p)
 	box->count = 0;
 	p->op = box->op;
 	switch (p->op) {
+	case HYPE_PEER ... HYPE_ACK:
+	case HYPE_CONTROL:
+		p->arg = box->arg;
+		p->command = box->command;
+		p->peer_id = box->peer;
+		p->channel_call = 1;
+		break;
 	case HYPE_FLUSH:
 		p->preempted = 1;
 		if (sizeof(u->output) - u->count < sizeof(box->output))
@@ -87,8 +98,23 @@ static const char *step(struct hype_pages *p)
 	return NULL;
 }
 
+/* The cooperative guests use private staging pages. Keep the last
+ * committed packet even if its destination has not booted yet. */
+static void revoke_page(struct hype_pages *p, uint8_t *empty)
+{
+	memset(p->ram + HYPE_RX, 0, PAGE_SIZE);
+}
+
+static void copy_message(struct domain *from, struct domain *to, unsigned int len)
+{
+	memcpy(from->tx, from->ram + HYPE_TX, len);
+	if (to->cpu.initialized)
+		memcpy(to->ram + HYPE_RX, from->tx, len);
+}
+
 static const struct hype_backend native = {
 	.name = native_name, .probe = native_probe, .run = step,
+	.revoke_page = revoke_page, .copy_message = copy_message,
 };
 
 void hype_init(void)
@@ -110,6 +136,8 @@ void hype_prepare(struct domain *d, unsigned int id)
 	d->cpu.size = d->size;
 	memcpy(d->ram + TEST_PC, guest_image, guest_image_len);
 	d->cpu.arch.pc = TEST_PC;
+	if (d->peer && d->pending)
+		memcpy(d->ram + HYPE_RX, d->peer->tx, d->pending);
 	box->id = id;
 	box->size = d->size;
 }

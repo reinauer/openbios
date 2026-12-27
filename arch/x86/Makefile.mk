@@ -46,7 +46,7 @@ ifeq ($(CONFIG_OF_HYPE),y)
 # but has its own board setup, dictionary and no host virtualization code.
 $(eval $(call add-dict,hype-guest,openbios,arch/x86/cpu.fs arch/x86/hype/guest.fs))
 HYPE_DIR := $(ODIR)/target/arch/x86/hype
-HYPE_GUEST := $(HYPE_DIR)/boot.o $(HYPE_DIR)/guest.o \
+HYPE_GUEST := $(ODIR)/target/hypervisor/client.o $(HYPE_DIR)/boot.o $(HYPE_DIR)/guest.o \
 	$(filter-out $(HYPE_DIR)/% %/sys_info.o,$(X86_OBJS))
 
 $(ODIR)/target/include/hype-dict.h: $(ODIR)/hype-guest.dict $(GEN_FORTH_BUNDLE)

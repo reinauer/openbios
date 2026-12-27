@@ -22,8 +22,6 @@
 #endif
 #define SERVICE_STORE	0x800000
 #define SERVICE_BYTES	0x1000000
-#define HYPE_RX		(HYPE_DISK_BASE + 0x1000)
-#define HYPE_TX		(HYPE_DISK_BASE + 0x2000)
 
 #ifndef __ASSEMBLER__
 #include "config.h"
