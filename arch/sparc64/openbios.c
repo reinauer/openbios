@@ -96,6 +96,36 @@ sparc64_set_tas_register(unsigned long val)
         : : "r" (val), "r" (addr) : "memory");
 }
 
+/* PCI Bus I/O space */
+unsigned long isa_io_base = APB_SPECIAL_BASE + 0x2000000ULL;
+
+/* Move a block through a 16 bit port. ( port buf bytes -- ) */
+static void
+sparc64_port_insw(void)
+{
+    ucell n = POP() / 2;
+    uint8_t *buf = cell2pointer(POP());
+    volatile uint16_t *port = (uint16_t *)(POP() + isa_io_base);
+
+    for (; n; n--, buf += 2) {
+        uint16_t val = in_be16(port);
+
+        buf[0] = val >> 8;
+        buf[1] = val;
+    }
+}
+
+static void
+sparc64_port_outsw(void)
+{
+    ucell n = POP() / 2;
+    const uint8_t *buf = cell2pointer(POP());
+    volatile uint16_t *port = (uint16_t *)(POP() + isa_io_base);
+
+    for (; n; n--, buf += 2)
+        out_be16(port, buf[0] << 8 | buf[1]);
+}
+
 /* space?@ and space?! words */
 static uint8_t
 sparc64_asi_loadb(uint8_t asi, unsigned long address)
@@ -534,6 +564,8 @@ arch_init( void )
         bind_func("spacec!", spacec_write);
         bind_func("spacew!", spacew_write);
         bind_func("spacel!", spacel_write);
+        bind_func("(port-insw)", sparc64_port_insw);
+        bind_func("(port-outsw)", sparc64_port_outsw);
 
         /* Point to the Forth obp-ticks variable before PCI probe so ms works */
         fword("obp-ticks");
@@ -559,9 +591,6 @@ arch_init( void )
 
 	bind_func("platform-boot", boot );
 }
-
-/* PCI Bus I/O space */
-unsigned long isa_io_base = APB_SPECIAL_BASE + 0x2000000ULL;
 
 extern struct _console_ops arch_console_ops;
 
