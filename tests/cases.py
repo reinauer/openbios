@@ -2244,7 +2244,10 @@ def test_sound(t, kind):
     out = os.path.join(t.dir, 'out.wav')
     disk = t.disk(t.machine.disks[0],
                   image.mbr([(6, image.fat16({'SONG.AU': name}))]))
+    # The clock of the machine counts its instructions, so that the sound is the
+    # same when the emulator has to wait for other programs
     with t.boot(disk + [
+            '-icount', 'shift=2,sleep=off',
             '-audiodev', 'wav,id=a,path=%s,out.frequency=48000' % out,
             '-device', 'intel-hda', '-device', 'hda-output,audiodev=a']) as c:
         for line in ('ofw-song', 'mitch', 'thank you, Mitch!', 'THANKS MITCH'):
@@ -2253,14 +2256,14 @@ def test_sound(t, kind):
             assert 'welcome' in c.command(line), c.text()
         c.command('setenv sound-volume 100')
         before = c.command('depth .')
-        answer = c.command('play disk:1,\\song.au', 20)
+        # In one line, because the clock does not wait for us to type
+        answer = c.command('" play disk:1,\\song.au" evaluate ' + {
+            'stop': 'd# 1000 ms stop-sound',
+            'mute': 'd# 1000 ms sound-mute d# 1000 ms sound-mute'
+        }.get(kind, ''), 60)
         assert not BAD.search(answer) and 'no' not in answer, answer
-        if kind == 'stop':
-            c.command('d# 1000 ms stop-sound')
-        if kind == 'mute':
-            c.command('d# 1000 ms sound-mute d# 1000 ms sound-mute')
         # The prompt can be used in the meantime
-        for i in range(100):
+        for i in range(300):
             time.sleep(.1)
             if '0' == c.command('snd-dev 0<> 1 and .').split()[0]:
                 break
@@ -2279,44 +2282,31 @@ def test_sound(t, kind):
         got = sound[::2]
         assert got == sound[1::2], 'left and right are different'
         first, last = first // 2, last // 2
-        # When the emulator is late, its codec records silence, or drops its
-        # buffer of 2048 frames, so look at short pieces
-        drops = round((72000 - (last - first)) / 2048)
-        assert drops < 8 and abs(last - first + 2048 * drops - 72000) < 100, \
-            last - first
-        wrong = []
+        assert abs(last - first - 72000) < 100, last - first
         for at in range(first + 2400, last - 2400, 2400):
             part = got[at:at + 480]
             ups = [i for i in range(1, 480) if part[i - 1] < 0 <= part[i]]
-            if not (11000 < max(part) < 12500 and
-                    {b - a for a, b in zip(ups, ups[1:])} <= {119, 120, 121}):
-                wrong.append((at, max(part), ups))
-        assert len(wrong) <= drops, wrong
+            assert (11000 < max(part) < 12500 and
+                    {b - a for a, b in zip(ups, ups[1:])} <= {119, 120, 121}
+                    ), (at, max(part), ups)
     elif kind == 'stereo':
-        # Exactly what is in the file. When the emulator is late, its codec
-        # records silence, or drops its buffer of 2048 frames.
+        # Exactly what is in the file
         want = [f for f in zip(left, right) if any(f)]
-        at = drops = 0
-        for frame in (f for f in zip(sound[::2], sound[1::2]) if any(f)):
-            if want[at:at + 1] != [frame]:
-                drops += 1
-                at += 2048
-                assert want[at:at + 1] == [frame], 'wrong at frame %d' % at
-            at += 1
-        assert at + 2048 > len(want), 'only %d frames' % at
-        assert drops < 8, '%d drops' % drops
+        got = [f for f in zip(sound[::2], sound[1::2]) if any(f)]
+        wrong = next((i for i, f in enumerate(zip(got, want)) if f[0] != f[1]),
+                     None)
+        equal(wrong, None, 'first wrong frame')
+        equal(len(got), len(want), 'frames')
     elif kind == 'mute':
         # It is silent at once and not when the buffer is empty, and the file
         # goes on in the meantime. The right side tells where we are in it.
-        # QEMU plays up to a third too fast when it has been late.
         got = list(zip(sound[::2], sound[1::2]))[first // 2:last // 2 + 1]
         at = next(i for i in range(len(got)) if not any(map(any, got[i:i + 9600])))
         end = next(i for i in range(at, len(got)) if any(got[i]))
         assert 36000 < at < 86000, 'silent after %d frames' % at
         assert 36000 < end - at < 90000, 'silent for %d frames' % (end - at)
-        assert abs(len(got) - 240000) < 20000, '%d frames' % len(got)
-        moved = (got[end + 99][1] + 15000 - (end + 99)) % 30000
-        assert moved in [2048 * drops for drops in range(8)], moved
+        assert abs(len(got) - 240000) < 100, '%d frames' % len(got)
+        equal(got[end + 99][1], right[end + 99], 'place in the file')
     else:
         seconds = (last - first) / 96000
         assert .5 < seconds < 6, 'stopped after %.1f s' % seconds
