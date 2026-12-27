@@ -2165,6 +2165,17 @@ def test_chosen_cpu(t):
         assert out.strip().startswith('cpu'), out
 
 
+@case('mac-ata-type', 'mac', 'newworld')
+def test_mac_ata_type(t):
+    """Mac OS 9 only looks at drives below a controller of the type ata."""
+    with t.boot() as c:
+        for unit in '20000', '21000':
+            path = c.command('dev mac-io pwd device-end').split()
+            path = [w for w in path if w.startswith('/')][-1]
+            equal(prop(c, '%s/ata-3@%s' % (path, unit), 'device_type'),
+                  b'ata\0', 'type of ' + unit)
+
+
 @case('map-in', 'mac', 'newworld')
 def test_map_in(t):
     """map-in takes addresses relative to a BAR, like the ROMs of cards."""

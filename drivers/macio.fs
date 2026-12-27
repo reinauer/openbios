@@ -716,7 +716,7 @@ create escc-sfx-buf d# 16 allot
 
     new-device
     " ata-3" device-name
-    " ide" device-type
+    " ata" device-type
     1 encode-int " #address-cells" property
     0 encode-int " #size-cells" property
     macio-ow? if " heathrow-ata" else " keylargo-ata" then
