@@ -1280,6 +1280,7 @@ class Android:
         """The slot, the command line and the RAM disk of what has started"""
         out = c.command(line)
         m = re.search(r'Loading Android(?: recovery)? from slot (.)\s+'
+                      r'(?:Verified, the key is [0-9a-f]{8}\s+)?'
                       r'(.*?)\|([AD]*)\|(.*)\|', out, re.S)
         assert m, out
         equal(c.command('depth .').split()[0], '0', 'depth')
@@ -1392,6 +1393,108 @@ def test_android_old(t, kind):
                      'androidboot.veritymode=disabled'):
             assert word in words, line
         assert 'digest' not in line, line
+
+
+def signed_android(t, bad):
+    """Partitions with signatures, one of them wrong in some way. Returns them
+    and the digest of the key."""
+    tool = shutil.which('openssl')
+    if not tool:
+        raise Skip('no openssl')
+    s = signing.Signing(tool, t.dir)
+    top, other = s.android_key('top', 4096), s.android_key('other')
+    parts = dict((name, contents) for _, contents, name in Android(t).parts
+                 if name[-2:] == '_a' or name == 'misc')
+    # As they are without the AVB structure that Android() has added
+    images = {name: parts[name + '_a'] for name in ('init_boot', 'vendor_boot')}
+    boot = parts['boot_a']
+    images['boot'] = boot[:struct.unpack('>Q', boot[-52:-44])[0]]
+    hashes = {n: image.android_hash(n, i) for n, i in images.items()}
+    if bad in images:
+        # A byte of the command line, or of the RAM disk
+        i = images[bad].index({'boot': b'generic-a', 'init_boot': b'(generic a)',
+                               'vendor_boot': b'vendor bootconfig'}[bad])
+        images[bad] = images[bad][:i] + b'X' + images[bad][i + 1:]
+    chained = hashes['boot']
+    if bad == 'list':
+        chained += hashes['vendor_boot']
+    signer = 'top' if bad == 'chain' else 'other'
+    chained = s.android_vbmeta(signer, top if bad == 'chain' else other,
+                               chained, sha='sha512')
+    if bad == 'chain-signature':
+        chained = chained[:300] + bytes([chained[300] ^ 1]) + chained[301:]
+    vbmeta = image.android_chain('boot', other) + hashes['vendor_boot']
+    if bad != 'missing':
+        vbmeta += hashes['init_boot']
+    vbmeta = s.android_vbmeta('top', top, vbmeta, 2 if bad == 'off' else 0)
+    if bad == 'signature':
+        i = vbmeta.index(b'vendor_boot')
+        vbmeta = vbmeta[:i - 100] + b'X' + vbmeta[i - 99:]
+    if bad == 'unsigned':
+        vbmeta = image.android_vbmeta(hashes['vendor_boot'])
+    parts['boot_a'] = image.android_footer(images['boot'], chained, len(boot))
+    parts['init_boot_a'] = images['init_boot']
+    parts['vendor_boot_a'] = images['vendor_boot']
+    parts['vbmeta_a'] = vbmeta.ljust(65536, b'\0')
+    return ([(image.BASIC, contents, name) for name, contents in parts.items()],
+            hashlib.sha256(top).hexdigest(),
+            hashlib.sha256(vbmeta + chained).hexdigest())
+
+
+@case('android-locked', 'efi', params=first_disk)
+def test_android_locked(t, kind):
+    """With the digest of a key, only images that were signed with it start."""
+    parts, key, digest = signed_android(t, None)
+    android = Android(t)
+    with t.boot(t.disk(kind, image.gpt(parts))) as c:
+        disk = android.start(c)[2]
+        params = boot_config(disk)[1]
+        equal(params['androidboot.verifiedbootstate'], 'orange', 'state')
+        c.command('setenv android-key ' + key[::-1])
+        out = c.command('boot-android disk')
+        assert 'Signed with another key' in out and key in out, out
+        c.command('setenv android-key ' + key)
+        for _ in range(2):
+            slot, line, disk = android.start(c, 'boot-android disk quiet')
+            equal(line, 'vendor bootconfig generic-a quiet', 'command line')
+            disks, params = boot_config(disk)
+            equal(disks, '(platform)(dlkm)(generic a)', 'RAM disks')
+            for name, wanted in (('verifiedbootstate', 'yellow'),
+                                 ('vbmeta.device_state', 'locked'),
+                                 ('vbmeta.digest', digest),
+                                 ('veritymode', 'enforcing')):
+                equal(params['androidboot.' + name], wanted, name)
+        # This one says who may start something, so it stays
+        c.command('set-defaults')
+        assert key in c.command('printenv android-key')
+
+
+ANDROID_BAD = {
+    'boot': 'boot is not what was signed',
+    'init_boot': 'init_boot is not what was signed',
+    'vendor_boot': 'vendor_boot is not what was signed',
+    'list': 'An image is on the wrong list',
+    'chain': 'A partition is signed with another key',
+    'chain-signature': 'The signature is wrong',
+    'signature': 'The signature is wrong',
+    'missing': 'A boot partition is not on the signed list',
+    'off': 'Verification is turned off in the image',
+    'unsigned': 'Signed with another key',
+}
+
+
+@case('android-bad', 'efi', params=lambda m: list(ANDROID_BAD))
+def test_android_bad(t, bad):
+    """A locked boot loader starts nothing that was changed."""
+    parts, key, _ = signed_android(t, bad)
+    with t.boot(t.disk(first_disk(t.machine)[0], image.gpt(parts))) as c:
+        # Without the key, it is only the business of Android
+        Android(t).start(c)
+        c.command('setenv android-key ' + key)
+        out = c.command('boot-android disk')
+        assert ANDROID_BAD[bad] in out, out
+        assert '|' not in out, out
+        equal(c.command('depth .').split()[0], '0', 'depth')
 
 
 @case('menu-gpt', 'efi', params=first_disk)

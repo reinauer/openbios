@@ -16,7 +16,7 @@
 #include "libc/vsprintf.h"
 #include "libopenbios/bindings.h"
 #include "libopenbios/efi.h"
-#include "libopenbios/wifi.h"
+#include "libopenbios/pkcs7.h"
 #include "efi.h"
 
 void efi_putchar(int c)
@@ -734,9 +734,31 @@ static void sha256(void)
 	hash_final(&h, out);
 }
 
+/* ( data len sig key size sha512? -- ok? ) An RSA signature with the exponent
+ * 65537. The signature and the modulus have the same size. */
+static void rsa_check(void)
+{
+	static const uint8_t exponent[] = { 1, 0, 1 };
+	enum digest_type type = POP() ? DIGEST_SHA512 : DIGEST_SHA256;
+	uint32_t size = POP();
+	const uint8_t *n = cell2pointer(POP());
+	const uint8_t *sig = cell2pointer(POP());
+	ucell len = POP();
+	const uint8_t *data = cell2pointer(POP());
+	struct rsa_key key = { { n, size }, { exponent, sizeof(exponent) } };
+	uint8_t out[DIGEST_MAX];
+	struct digest d;
+
+	digest_init(&d, type);
+	digest_update(&d, data, len);
+	digest_final(&d, out);
+	PUSH(rsa_verify(&key, (struct blob){ sig, size }, type, out) ? -1 : 0);
+}
+
 void efi_bind_forth(void)
 {
 	bind_func("(sha256)", sha256);
+	bind_func("(rsa-verify)", rsa_check);
 	PUSH_xt(bind_noname_func(boot_device));
 	feval("to (efi-boot)");
 	bind_func("(efi-init-program)", init_program);

@@ -5,6 +5,7 @@
 # See the file "COPYING" for further information about
 # the copyright and warranty status of this work.
 
+import hashlib
 import binascii
 import struct
 import uuid
@@ -577,12 +578,22 @@ def android_vbmeta(descriptors=b'', flags=0):
     return head.ljust(256, b'\0') + b'A' * 64 + descriptors
 
 
-def android_chain(partition):
+def android_chain(partition, key=b''):
     """A descriptor for a partition that has its own AVB structure"""
     name = partition.encode()
-    body = struct.pack('>IIII60x', 1, len(name), 0, 0) + name
+    body = struct.pack('>IIII60x', 1, len(name), len(key), 0) + name + key
     body += bytes(-len(body) % 8)
     return struct.pack('>QQ', 4, len(body)) + body
+
+
+def android_hash(partition, contents, salt=b'salt'):
+    """A descriptor with the digest of a boot image"""
+    name = partition.encode()
+    digest = hashlib.sha256(salt + contents).digest()
+    body = struct.pack('>Q32sIIII60x', len(contents), b'sha256', len(name),
+                       len(salt), len(digest), 0) + name + salt + digest
+    body += bytes(-len(body) % 8)
+    return struct.pack('>QQ', 2, len(body)) + body
 
 
 def android_footer(contents, vbmeta, size):

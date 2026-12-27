@@ -60,6 +60,31 @@ class Signing:
                    if issuer else ['-signkey', name + '.key']))
         return self.run('x509', '-in', name + '.pem', '-outform', 'DER')
 
+    def android_key(self, name, bits=2048):
+        """Makes a key, and returns the public one as Android has it."""
+        self.run('genrsa', '-out', name + '.key', str(bits))
+        n = int(self.run('rsa', '-in', name + '.key', '-noout',
+                         '-modulus').split(b'=')[1], 16)
+        return (struct.pack('>II', bits, -pow(n, -1, 1 << 32) % (1 << 32)) +
+                n.to_bytes(bits // 8, 'big') +
+                pow(2, 2 * bits, n).to_bytes(bits // 8, 'big'))
+
+    def android_vbmeta(self, name, key, descriptors, flags=0, sha='sha256'):
+        """An AVB structure with a signature"""
+        size = (len(key) - 8) // 2
+        algorithm = {256: 1, 512: 2}[size] + (3 if sha == 'sha512' else 0)
+        aux = descriptors + key
+        aux += bytes(-len(aux) % 64)
+        head = (struct.pack('>4sIIQQI', b'AVB0', 1, 0, size, len(aux),
+                            algorithm) +
+                struct.pack('>QQQQQQQQ', 0, 0, 0, size, len(descriptors),
+                            len(key), 0, 0) +
+                struct.pack('>QQQI', 0, len(descriptors), 0, flags))
+        head = head.ljust(256, b'\0')
+        signature = self.run('dgst', '-' + sha, '-sign', name + '.key',
+                             data=head + aux)
+        return head + signature + aux
+
     def cms(self, data, signer, *args):
         return self.run('cms', '-sign', '-binary', '-outform', 'DER',
                         '-md', 'sha256', '-signer', signer + '.pem', '-inkey',

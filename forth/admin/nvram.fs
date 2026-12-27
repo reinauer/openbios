@@ -604,6 +604,8 @@ s" security-#badlogins" no-reset-config
 [IFDEF] CONFIG_EFI
 s" false"    s" secure-boot?"         bool-config    \ for UEFI programs
 s" secure-boot?"        no-reset-config
+s" "         s" android-key"          str-config     \ see packages/android.fs
+s" android-key"         no-reset-config
 [THEN]
 
 \ --- devices ---

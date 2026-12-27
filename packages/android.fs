@@ -8,8 +8,16 @@
 \ Written from the documentation of Android: boot image header, vendor boot
 \ partitions, bootconfig, bootloader message and Android Verified Boot.
 \
-\ The images are not verified. Android learns that the boot loader is
-\ unlocked (verified boot state "orange").
+\ The configuration variable android-key locks the boot loader: it has the
+\ SHA-256 digest of the public key that must have signed the vbmeta partition,
+\ as hexadecimal digits. Then all boot images have to be as they were signed,
+\ and Android learns that the boot loader is locked, with a key that the user
+\ has chosen (verified boot state "yellow"). To find out the digest, set the
+\ variable to anything else: the message has it.
+\
+\ Without a key nothing is verified, and Android learns that the boot loader is
+\ unlocked ("orange"). There is no protection against old images that were
+\ signed with the same key: that needs a place to keep the rollback index.
 \
 \ Copyright (C) 2026 Stefan Reinauer
 \
@@ -41,11 +49,13 @@ headerless
 0 value initrd-xt
 0 value dtb-xt
 0 value sha256-xt
+0 value rsa-xt
 
 : find-efi ( -- ok? )
   " (efi-init-program)" find-xt to init-program-xt
   " (efi-initrd)" find-xt to initrd-xt
   " (efi-dtb)" find-xt to dtb-xt
+  " (rsa-verify)" find-xt to rsa-xt
   " (sha256)" find-xt dup to sha256-xt
   0<> initrd-xt 0<> and dtb-xt 0<> and init-program-xt 0<> and
 ;
@@ -103,6 +113,8 @@ h# 40000 constant /vbmeta
 0 value /sector
 0 value part-ih
 0 value part-entry                     \ of the partition that is open
+\ An image that was verified is in memory, and is not read again
+0 value image      0 value /image
 
 d# 256 buffer: path-buf
 d# 72 buffer: name-buf
@@ -116,10 +128,15 @@ d# 512 buffer: sector-buf
 ;
 
 : close-part ( -- )
+  0 to image
   part-ih ?dup if close-dev-xt execute 0 to part-ih then
 ;
 
 : read-at ( buf len pos -- ok? )
+  image if
+    2dup + /image u> over /image u> or if 3drop false exit then
+    image + -rot move true exit
+  then
   0 " seek" part-ih $call-method 0< if 2drop false exit then
   tuck " read" part-ih $call-method =
 ;
@@ -207,7 +224,41 @@ false value recovery?
   name-buf swap 2 +
 ;
 
-: open-slot ( name len -- ok? ) slot$ open-part ;
+\ With a locked boot loader, these have to be verified first
+false value locked?
+false value verified?
+3 constant #images
+#images /n* buffer: image-addrs
+#images /n* buffer: image-sizes
+
+: image-name ( i -- str len )
+  case
+    0 of " boot" endof
+    1 of " init_boot" endof
+    2 of " vendor_boot" endof
+    >r " " r>
+  endcase
+;
+
+: image# ( name len -- i | -1 )
+  #images 0 do
+    2dup i image-name $= if 2drop i unloop exit then
+  loop
+  2drop -1
+;
+
+: use-image ( i -- )
+  /n* dup image-addrs + @ dup 0= if
+    " A boot partition is not on the signed list" refuse
+  then
+  to image image-sizes + @ to /image
+;
+
+: open-slot ( name len -- ok? )
+  2dup slot$ open-part 0= if 2drop false exit then
+  verified? if image# dup 0< if drop else use-image then else 2drop then
+  true
+;
 
 h# ffff h# ffff wljoin constant u32-mask
 h# 8320 h# edb8 wljoin constant crc32-poly
@@ -339,11 +390,248 @@ false value bootconfig?
   " #BOOTCONFIG"(0a)" ramdisk+
 ;
 
+0 value header                         \ of the image that is being read
+
+\ ---------------------------------------------------------------------------
+\ Verified boot
+\ ---------------------------------------------------------------------------
+
+0 value vbmeta      0 value vbmeta-len
+0 value vbmeta-flags
+d# 32 buffer: digest
+d# 64 buffer: digest-hex
+
+: hex-digit ( n -- c ) dup d# 9 > if h# 57 else h# 30 then + ;
+
+: digest$ ( -- str len )
+  d# 32 0 do
+    digest i + c@ dup 4 rshift hex-digit digest-hex i 2* + c!
+    h# f and hex-digit digest-hex i 2* + 1+ c!
+  loop
+  digest-hex d# 64
+;
+
+\ The structure has a header, the signature, and then what is signed as well
+: auth-size ( hdr -- len ) d# 12 + be-x@ ;
+: aux-size ( hdr -- len ) d# 20 + be-x@ ;
+: aux ( hdr -- addr ) dup auth-size + d# 256 + ;
+: vbmeta-size ( hdr -- len ) dup auth-size swap aux-size + d# 256 + ;
+
+\ A field has offset and length of a part. Is that inside of a block?
+: inside? ( field size -- flag )
+  over be-x@ over u> if 2drop false exit then
+  over be-x@ -                         ( field left )
+  swap 8 + be-x@ u< 0=
+;
+
+: sane? ( hdr -- flag )
+  dup d# 64 + over aux-size inside?    \ the key
+  over d# 48 + 2 pick auth-size inside? and \ the signature
+  swap dup d# 96 + swap aux-size inside? and \ the descriptors
+;
+
+\ Read the structure at pos of the partition that is open
+: read-vbmeta ( pos -- hdr | 0 )
+  header d# 256 2 pick read-at 0= if drop 0 exit then
+  header 4 " AVB0" $= 0= if drop 0 exit then
+  header auth-size /vbmeta u> header aux-size /vbmeta u> or if drop 0 exit then
+  header sane? 0= if drop 0 exit then
+  header vbmeta-size                   ( pos len )
+  dup vbmeta-len + /vbmeta u> if 2drop 0 exit then
+  vbmeta vbmeta-len + swap rot         ( hdr len pos )
+  2 pick 2 pick rot read-at 0= if 2drop 0 exit then
+  over header d# 256 tuck $= 0= if 2drop 0 exit then
+  vbmeta-len + to vbmeta-len
+;
+
+\ Other partitions have theirs at a place that is in their last 64 bytes
+: footer-pos ( -- pos true | false )
+  header d# 64 /part d# 64 - read-at 0= if false exit then
+  header 4 " AVBf" $= 0= if false exit then
+  header d# 20 + be-x@ true
+;
+
+: key$ ( hdr -- addr len )
+  dup aux over d# 64 + be-x@ + swap d# 72 + be-x@
+;
+
+: signature$ ( hdr -- addr len )
+  dup d# 256 + over d# 48 + be-x@ + swap d# 56 + be-x@
+;
+
+0 value /signature
+false value sha512?
+
+: algorithm ( hdr -- ok? )
+  d# 28 + be-l@ dup 1 < over 6 > or if drop false exit then
+  1- 3 /mod 0<> to sha512?
+  d# 256 swap lshift to /signature
+  true
+;
+
+: signed? ( hdr buf len -- flag )
+  2 pick algorithm 0= if 3drop false exit then
+  2 pick signature$ /signature <> if 2drop 2drop false exit then
+  3 pick key$ /signature 2* 8 + <> if 3drop 2drop false exit then
+  dup be-l@ /signature 8 * <> if 3drop 2drop false exit then
+  8 + /signature sha512? rsa-xt execute nip
+;
+
+\ Header and signed block have to be in one piece for that
+: must-be-signed ( hdr -- )
+  dup aux-size d# 256 + dup alloc-mem  ( hdr len buf )
+  2 pick over d# 256 move
+  2 pick aux over d# 256 + 3 pick d# 256 - move
+  rot over 3 pick signed?              ( len buf flag )
+  -rot swap free-mem
+  0= if " The signature is wrong" refuse then
+;
+
+: find-key ( -- str len )
+  " android-key" find-xt dup if execute else 0 then
+;
+
+: check-key ( hdr -- )
+  key$ digest sha256-xt execute
+  digest$ find-key $= if exit then
+  ." Android: android-key is not the digest of this key:" cr
+  digest$ type cr
+  " Signed with another key" refuse
+;
+
+\ The images are behind the place for the kernel and the RAM disk, which are
+\ made from parts of them
+0 value image-end
+
+: first-image ( -- addr )
+  kernel h# 100000 +
+  #images 0 do
+    i image-name slot$ open-part if /part + then
+  loop
+  /page round-up
+;
+
+0 value desc
+
+: desc-l@ ( offset -- u ) desc + be-l@ ;
+
+\ The digest is of the salt and the image, so have them behind each other
+: load-image ( desc i -- )
+  swap to desc
+  desc d# 24 + d# 32 field$ " sha256" $= d# 64 desc-l@ d# 32 = and 0= if
+    " Only SHA-256 digests are supported" refuse
+  then
+  desc d# 132 + d# 56 desc-l@ + d# 60 desc-l@  ( i salt slen )
+  2dup image-end swap move
+  desc d# 16 + be-x@                   ( i salt slen size )
+  dup /part u> if " A signed image is too large" refuse then
+  2dup swap image-end + swap 0 must-read
+  image-end 2 pick 2 pick + digest sha256-xt execute
+  2 pick 2 pick + d# 32 digest d# 32 $= 0= if
+    ." Android: " 3 pick image-name type
+    ."  is not what was signed" cr -1 throw
+  then
+  rot drop swap image-end +            ( i size addr )
+  dup 3 pick /n* image-addrs + !
+  over 3 pick /n* image-sizes + !
+  + /page round-up to image-end drop
+;
+
+\ A partition with a list of its own can only have itself on it
+: check-hash ( desc owner olen -- )
+  2 pick d# 132 + 3 pick d# 56 + be-l@ ( desc owner olen name len )
+  2dup image# dup 0< if drop 2drop 2drop drop exit then
+  >r
+  2 pick if
+    2over 2over $= 0= if " An image is on the wrong list" refuse then
+  then
+  2swap 2drop
+  open-slot 0= if " A signed partition is missing" refuse then
+  r> load-image
+;
+
+\ The key for the other partition is in the descriptor
+: check-chained ( desc hdr -- )
+  tuck key$                            ( hdr desc key klen )
+  2 pick d# 92 + 3 pick d# 20 + be-l@ + 3 pick d# 24 + be-l@
+  $= 0= if " A partition is signed with another key" refuse then
+  drop must-be-signed
+;
+
+: chain-name ( desc -- name len ) dup d# 92 + swap d# 20 + be-l@ ;
+
+: chained-list ( desc -- hdr | 0 )
+  dup chain-name 2 pick d# 28 + be-l@
+  1 and if open-part else open-slot then
+  if footer-pos 0= if 0 then read-vbmeta else 0 then
+  locked? 0= if nip exit then
+  dup 0= if " A signature is missing" refuse then
+  tuck check-chained
+;
+
+: descriptors ( hdr -- end start )
+  dup aux over d# 96 + be-x@ + swap d# 104 + be-x@ bounds
+;
+
+: walk-list ( owner olen end desc -- )
+  begin 2dup d# 16 + u> while
+    dup 8 + be-x@ 2 pick 2 pick - d# 16 - u> if
+      " A signed list is damaged" refuse
+    then
+    dup be-x@ 2 = locked? and if dup 4 pick 4 pick check-hash then
+    dup be-x@ 4 = 3 pick 0= and if
+      dup chained-list ?dup if over chain-name rot descriptors recurse then
+    then
+    dup 8 + be-x@ + d# 16 +
+  repeat
+  2drop 2drop
+;
+
+\ Read all of the lists, and all that they are for
+: read-lists ( -- )
+  0 to vbmeta-len  0 to vbmeta-flags  false to verified?
+  image-addrs #images /n* 0 fill
+  find-key nip 0<> to locked?
+  " vbmeta" open-slot if 0 read-vbmeta else 0 then
+  ?dup 0= if
+    locked? if " There is no signature" refuse then exit
+  then
+  dup d# 120 + be-l@ to vbmeta-flags
+  locked? if
+    rsa-xt 0= if " Cannot verify signatures" refuse then
+    dup check-key dup must-be-signed
+    vbmeta-flags 3 and if " Verification is turned off in the image" refuse then
+    first-image to image-end
+  then
+  0 0 rot descriptors walk-list
+  locked? if
+    ." Verified, the key is " find-key drop 8 type cr
+    true to verified?
+  then
+;
+
+: vbmeta-params ( -- )
+  locked? if " yellow" else " orange" then
+  " androidboot.verifiedbootstate" param
+  locked? if " locked" else " unlocked" then
+  " androidboot.vbmeta.device_state" param
+  vbmeta-len 0= if exit then
+  vbmeta-flags 3 and if
+    " disabled"
+  else
+    " enforcing"
+  then " androidboot.veritymode" param
+  vbmeta-flags 2 and if exit then
+  vbmeta vbmeta-len digest sha256-xt execute
+  vbmeta-len (.d) " androidboot.vbmeta.size" param
+  " sha256" " androidboot.vbmeta.hash_alg" param
+  digest$ " androidboot.vbmeta.digest" param
+;
+
 \ ---------------------------------------------------------------------------
 \ The images
 \ ---------------------------------------------------------------------------
 
-0 value header                         \ of the image that is being read
 0 value vendor-version
 
 : ramdisk-at ( len pos -- )
@@ -431,86 +719,6 @@ false value bootconfig?
 ;
 
 \ ---------------------------------------------------------------------------
-\ Verified boot: only the digest that Android compares, nothing is verified
-\ ---------------------------------------------------------------------------
-
-0 value vbmeta      0 value vbmeta-len
-0 value vbmeta-flags
-d# 32 buffer: digest
-d# 64 buffer: digest-hex
-
-: vbmeta-size ( hdr -- len )
-  dup d# 12 + be-x@ swap d# 20 + be-x@ + d# 256 +
-;
-
-\ Read the structure at pos of the partition that is open
-: read-vbmeta ( pos -- hdr | 0 )
-  header d# 256 2 pick read-at 0= if drop 0 exit then
-  header 4 " AVB0" $= 0= if drop 0 exit then
-  header vbmeta-size                   ( pos len )
-  dup vbmeta-len + /vbmeta u> if 2drop 0 exit then
-  vbmeta vbmeta-len + swap rot         ( hdr len pos )
-  2 pick 2 pick rot read-at 0= if 2drop 0 exit then
-  vbmeta-len + to vbmeta-len
-;
-
-\ Other partitions have theirs at a place that is in their last 64 bytes
-: footer-pos ( -- pos true | false )
-  header d# 64 /part d# 64 - read-at 0= if false exit then
-  header 4 " AVBf" $= 0= if false exit then
-  header d# 20 + be-x@ true
-;
-
-: chained ( name len flags -- hdr | 0 )
-  1 and if open-part else open-slot then 0= if 0 exit then
-  footer-pos 0= if 0 else then
-  read-vbmeta
-;
-
-: walk-vbmeta ( hdr -- )
-  dup d# 256 + over d# 12 + be-x@ +    ( hdr aux )
-  over d# 96 + be-x@ + swap d# 104 + be-x@ bounds
-  begin 2dup > while                   ( end desc )
-    dup be-x@ 4 = if
-      dup d# 92 + over d# 20 + be-l@ 2 pick d# 28 + be-l@
-      chained ?dup if recurse then
-    then
-    dup 8 + be-x@ d# 16 + dup d# 16 < if 3drop exit then +
-  repeat
-  2drop
-;
-
-: hex-digit ( n -- c ) dup d# 9 > if h# 57 else h# 30 then + ;
-
-: digest$ ( -- str len )
-  d# 32 0 do
-    digest i + c@ dup 4 rshift hex-digit digest-hex i 2* + c!
-    h# f and hex-digit digest-hex i 2* + 1+ c!
-  loop
-  digest-hex d# 64
-;
-
-: vbmeta-params ( -- )
-  " orange" " androidboot.verifiedbootstate" param
-  " unlocked" " androidboot.vbmeta.device_state" param
-  0 to vbmeta-len
-  " vbmeta" open-slot 0= if exit then
-  0 read-vbmeta ?dup 0= if exit then
-  dup d# 120 + be-l@ to vbmeta-flags
-  walk-vbmeta
-  vbmeta-flags 3 and if
-    " disabled"
-  else
-    " enforcing"
-  then " androidboot.veritymode" param
-  vbmeta-flags 2 and if exit then
-  vbmeta vbmeta-len digest sha256-xt execute
-  vbmeta-len (.d) " androidboot.vbmeta.size" param
-  " sha256" " androidboot.vbmeta.hash_alg" param
-  digest$ " androidboot.vbmeta.digest" param
-;
-
-\ ---------------------------------------------------------------------------
 
 d# 36 buffer: uuid-buf
 0 value uuid-pos
@@ -587,6 +795,7 @@ create uuid-order 3 c, 2 c, 1 c, 0 c, 5 c, 4 c, 7 c, 6 c,
   read-misc
   ." Loading Android" recovery? if ."  recovery" then
   ."  from slot " slot h# 61 + emit cr
+  read-lists
   read-kernel
   read-vendor
   read-generic
