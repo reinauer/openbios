@@ -69,7 +69,10 @@ sector:
 	cmpl	$DICT_LBA, %ebx
 	jne	3f
 	movl	$0x800000, %edi
-3:	cmpl	$END_LBA, %ebx
+3:	cmpl	$KERNEL_LBA, %ebx
+	jne	4f
+	movl	$0xa00000, %edi
+4:	cmpl	$END_LBA, %ebx
 	jne	sector
 	movl	$0x2badb002, %eax
 	movl	$info, %ebx
@@ -80,8 +83,9 @@ gdt:	.quad	0, 0x00cf9b000000ffff, 0x00cf93000000ffff
 gdtr:	.word	23
 	.long	gdt
 	.align	4
-info:	.long	9, 640, 259072, 0, 0, 1, mods
+info:	.long	9, 640, 259072, 0, 0, MODULES, mods
 	.zero	64
 mods:	.long	0x800000, 0x800000+DICT_SIZE, 0, 0
+	.long	0xa00000, 0xa00000+KERNEL_SIZE, 0, 0
 	.org	510
 	.word	0xaa55

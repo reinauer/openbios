@@ -12,7 +12,7 @@ import time
 import tty
 
 
-def make_disk(tmp, build, prefix, locked_off):
+def make_disk(tmp, build, prefix, locked_off, kernel):
     # OpenBIOS has a single ELF32 load segment for Multiboot.
     elf = (build / 'openbios.multiboot').read_bytes()
     dictionary = (build / 'openbios-amd64.dict').read_bytes()
@@ -22,13 +22,17 @@ def make_disk(tmp, build, prefix, locked_off):
             pa + memsize > 0x800000 or not pa <= entry < pa + length):
         raise ValueError('unexpected Multiboot image layout')
     dict_lba = 1 + (length + 511) // 512
-    end = dict_lba + (len(dictionary) + 511) // 512
-    if end > 8 * 16 * 63:
+    kernel_lba = dict_lba + (len(dictionary) + 511) // 512
+    end = kernel_lba + (len(kernel) + 511) // 512
+    if end > 16 * 16 * 63:
         raise ValueError('firmware exceeds the size of the test disk')
 
     feature_control = 1 if locked_off else 5
     subprocess.run([prefix + 'as', '--32', '--defsym', f'ENTRY={entry}',
                     '--defsym', f'FEATURE_CONTROL={feature_control}',
+                    '--defsym', f'MODULES={2 if kernel else 1}',
+                    '--defsym', f'KERNEL_SIZE={len(kernel)}',
+                    '--defsym', f'KERNEL_LBA={kernel_lba}',
                     '--defsym', f'DICT_SIZE={len(dictionary)}',
                     '--defsym', f'DICT_LBA={dict_lba}', '--defsym', f'END_LBA={end}',
                     Path(__file__).resolve().with_name('boot.S'), '-o', 'boot.o'],
@@ -40,7 +44,9 @@ def make_disk(tmp, build, prefix, locked_off):
         disk.write(elf[offset:offset + length])
         disk.seek(dict_lba * 512)
         disk.write(dictionary)
-        disk.truncate(8 * 16 * 63 * 512)
+        disk.seek(kernel_lba * 512)
+        disk.write(kernel)
+        disk.truncate(16 * 16 * 63 * 512)
 
 
 def prompt(proc, fd, command=''):
@@ -66,13 +72,13 @@ def prompt(proc, fd, command=''):
     return out
 
 
-def check(tmp, bochs, fd, port, locked_off):
+def check(tmp, bochs, fd, port, locked_off, kernel):
     (tmp / 'bochsrc').write_text(f"""megs: 256
 cpu: model=corei7_skylake_x, count=1, ips=5000000, reset_on_triple_fault=0, ignore_bad_msrs=0
 romimage: file="{bochs}/bios/BIOS-bochs-legacy"
 vgaromimage: file="{bochs}/bios/VGABIOS-lgpl/VGABIOS-lgpl-latest.bin"
 display_library: nogui
-ata0-master: type=disk, path=boot.img, mode=flat, cylinders=8, heads=16, spt=63
+ata0-master: type=disk, path=boot.img, mode=flat, cylinders=16, heads=16, spt=63
 boot: disk
 log: bochs.log
 panic: action=fatal
@@ -93,7 +99,32 @@ com1: enabled=1, mode=term, dev={port}
                         raise RuntimeError('expected VMX to be unavailable')
                 elif b'intel-vmx HYPE hypercall, unmapped read trapped ok.' not in out:
                     raise RuntimeError('Intel VMX/EPT test failed')
-            if not locked_off:
+            if kernel and not locked_off:
+                prompt(proc, fd, 'd# 128 mb create-domain')
+                prompt(proc, fd, '1 start-domain')
+                prompt(proc, fd, '1 console')
+                for ch in b'boot\r':
+                    os.write(fd, bytes([ch]))
+                    time.sleep(0.045)
+                deadline = time.monotonic() + 300
+                out = bytearray()
+                sent = False
+                while time.monotonic() < deadline:
+                    if select.select([fd], [], [], 0.2)[0]:
+                        data = os.read(fd, 4096)
+                        print(data.decode('latin1'), end='', flush=True)
+                        out.extend(data)
+                        if b'OF Hype Linux ready' in out and not sent:
+                            for ch in b'uname -a\r':
+                                os.write(fd, bytes([ch]))
+                                time.sleep(0.045)
+                            sent = True
+                        if b'GNU/Linux' in out or out.endswith(b'\n0 > '):
+                            break
+                if b'GNU/Linux' not in out:
+                    raise RuntimeError('Linux did not answer uname')
+                prompt(proc, fd, '\x1d')
+            elif not locked_off:
                 for command, expected in [
                     ('d# 32 mb create-domain', b'Created domain 1'),
                     ('1 start-domain', b'Domain started'),
@@ -134,14 +165,18 @@ def main():
     parser.add_argument('--prefix', default='x86_64-elf-', help='GNU binutils prefix')
     parser.add_argument('--locked-off', action='store_true',
                         help='model firmware that locks VMX off')
+    parser.add_argument('--linux', type=Path, help='boot a test bzImage with built-in initramfs')
     args = parser.parse_args()
+    if args.linux and args.locked_off:
+        parser.error('--linux requires VMX')
+    kernel = args.linux.read_bytes() if args.linux else b''
     with tempfile.TemporaryDirectory() as name:
         tmp = Path(name)
-        make_disk(tmp, args.build / 'obj-amd64', args.prefix, args.locked_off)
+        make_disk(tmp, args.build / 'obj-amd64', args.prefix, args.locked_off, kernel)
         master, slave = os.openpty()
         try:
             tty.setraw(slave)
-            check(tmp, args.bochs.resolve(), master, os.ttyname(slave), args.locked_off)
+            check(tmp, args.bochs.resolve(), master, os.ttyname(slave), args.locked_off, kernel)
         finally:
             os.close(master)
             os.close(slave)

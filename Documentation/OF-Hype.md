@@ -3,7 +3,8 @@
 OF Hype boots OpenBIOS inside OpenBIOS. From the host Forth prompt you
 can create several domains, connect to their serial consoles and switch
 between them. Each domain has private RAM, a separate Forth dictionary
-and one virtual CPU.
+and one virtual CPU. The guest firmware can boot a small x86-64 Linux
+kernel with an embedded initramfs.
 
 Use this experimental build with trusted input in an emulator.
 There is no background scheduler or device assignment.
@@ -75,6 +76,55 @@ destruction.
 | `1 reset-domain` | Clear guest RAM and CPU state, retaining the ID and allocation in stopped state. |
 | `1 destroy-domain` | Clear a stopped or faulted domain and free its slot. |
 
+## Boot Linux in a domain
+
+Build the test payload once. The script uses Docker, Debian 13 packages
+and a cross compiler to make an x86-64 Linux 6.12 bzImage with a built-in
+BusyBox initramfs. It needs network access to the Debian repositories.
+
+```sh
+tests/hype/linux.sh obj-hype/linux
+python3 tests/hype/linux.py -i obj-hype/linux/bzImage
+```
+
+The interactive launcher starts QEMU with 640 MiB. Enter these commands
+at the host prompt.
+
+```forth
+d# 256 mb create-domain
+1 start-domain
+1 console
+```
+
+At the `[guest 1]` prompt, type `boot`. The guest OpenBIOS loader reads
+`/ramdisk` and passes the memory map and serial console settings to
+Linux. Use `printenv boot-file` to see the kernel arguments. The shell
+runs from RAM without job control or persistent storage. Try `uname -a` and
+`cat /proc/interrupts`. Press **Ctrl-]** to return to the host. The
+`detach` word works at the guest Forth prompt only.
+
+Use `1 console` to resume the shell. You can also stop domain 1 and
+create a second 64 MiB domain to use Forth while Linux is suspended.
+Both domains share the same initial boot image but receive private
+copies. No guest makes progress while detached.
+
+For a manual QEMU launch use the first command line above with `-m 640`
+and `-initrd obj-hype/obj-amd64/openbios-amd64.dict,obj-hype/linux/bzImage`.
+The second Multiboot module is a kernel with its own initramfs. The
+launcher accepts up to 8 MiB. The firmware copies it to guest physical
+address 8 MiB in domains of at least 64 MiB. The regular guest without
+the extra module still boots to Forth.
+
+The Linux test targets a single CPU with the legacy PIC, timer and COM1.
+It uses no ACPI, PCI, APIC, disk or network. The virtual PIC services
+IRQ0 and IRQ4. Timer ticks coalesce while a domain is suspended.
+The guest passes the measured TSC frequency for early delays and
+`tsc=unstable` so Linux uses timer ticks for timekeeping. Clock time
+can fall behind when the domain is detached. The RTC supplies a fixed
+date. The monitor emulates a subset of MSRs and
+ignores unsupported writes. This is a test platform for the supplied
+kernel configuration. It does not implement a full PC.
+
 ## Inspect the backend
 
 The original mapping self-test can run while guest sessions are detached.
@@ -98,11 +148,12 @@ does not enter virtualization mode. Each explicit test probes again.
 
 ## How it works
 
-On supported hosts, the opt-in build reserves up to 128 MiB from a
+On supported hosts, the opt-in build reserves up to 512 MiB from a
 contiguous free range above 64 MiB and below 4 GiB. The host memory
 map marks the pool as firmware-owned. `/hypervisor` publishes the pool
 capacity in `domain-memory-mib` and the slot count in `max-domains`.
-Each of the four slots can take 32 to 128 whole MiB, subject to space.
+Each of the four slots can take 32 to 256 whole MiB, subject to space.
+The 256 MiB QEMU configuration retains a 128 MiB pool.
 
 The build links a second AMD64 firmware with its own board description
 and dictionary. The monitor places it in the last 2 MiB of guest RAM
@@ -111,13 +162,17 @@ to the assigned allocation through NPT or EPT. The virtual board uses
 the existing PC serial driver, an emulated COM1 and a TSC clock calibrated
 against the host. Its root node exposes `domain-id`.
 
-Execution is driven by the attached console. A running domain can be waiting for input.
+Execution is driven by the attached console. A running domain can be
+waiting for input.
 The guest yields with a tagged HLT on a blocking key read. The monitor
 saves general registers and x87/SSE state alongside the VMCB or VMCS.
 It resumes the guest when the host forwards a key. The console drains
-long output in chunks. Unsupported port operations fault the requesting
-domain. There is no isolation guarantee for hostile guests, no extended
-AVX context switch and no concurrent execution of detached domains.
+long output in chunks. The Forth-only board faults on unknown ports.
+With the optional boot module, unpopulated byte ports read as 0xff and
+writes are ignored. The guest handles its own exceptions, including
+page faults in the Linux decompressor. Use trusted guests only. The
+monitor lacks an extended AVX context switch and does not provide
+isolation guarantees for hostile guests.
 
 To exercise preemption, define `: spin begin again ;` in a guest and
 run `spin`. Press **Ctrl-]** and use `1 show-registers` on the host.
@@ -186,5 +241,18 @@ small Multiboot loader and runs the same firmware and dictionary on
 Bochs' Skylake-X model. The harness selects `BIOS-bochs-legacy` so the
 test loader can set the simulated platform's VMX policy before starting
 OpenBIOS. The first invocation boots the embedded guest, stops and resumes
-it and checks that a guest word survives. The second invocation checks that OpenBIOS reports disabled VMX
-and returns to the prompt. Physical Eve validation is still pending.
+it and checks that a guest word survives. It also interrupts a spinning
+guest and checks a cold restart. The second invocation checks that
+OpenBIOS reports disabled VMX and returns to the prompt. Physical Eve validation is still pending.
+
+After building the test payload, run either Linux test from the checkout.
+
+```sh
+python3 tests/hype/linux.py obj-hype/linux/bzImage
+python3 tests/hype/bochs.py -b obj-hype --linux obj-hype/linux/bzImage /path/to/Bochs/bochs
+```
+
+The QEMU test checks shell input, a timed sleep, switching to a second
+OpenBIOS domain, resuming the shell and reclaiming both allocations.
+The Bochs test uses a 128 MiB guest and checks the response to
+`uname -a` before returning to the host interpreter.
