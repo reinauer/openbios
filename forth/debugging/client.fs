@@ -462,6 +462,8 @@ variable loader-list
 : ?go    ( -- )
   state-valid @ 0<> if
     go
+  else
+    ." There is no program to start" cr
   then
   ;
 

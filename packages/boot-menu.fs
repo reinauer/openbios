@@ -2328,6 +2328,17 @@ d# 240 buffer: boot-eval-buf
 
 false value boot-quiet?
 
+\ The user should learn why it did not work
+: .boot-error ( exception -- )
+  case
+    -1 of endof                        \ has said why
+    -2 of endof
+    d# -15 of ." Out of memory" cr endof
+    d# -22 of ." There is no such device" cr endof
+    ." Error " dup base @ >r decimal . r> base ! cr
+  endcase
+;
+
 : boot-selected ( -- )
   cur-sel ent-path dup 0<= if 2drop exit then
 
@@ -2338,7 +2349,7 @@ false value boot-quiet?
       ." EFI booting " cur-sel ent-label type
       ."  (" 2dup type ." )..." cr
     then
-    efi-boot-xt catch if 2drop then
+    efi-boot-xt catch ?dup if .boot-error 2drop then
   else
     \ Build "boot <path>" for native Open Firmware / ELF / bzImage / Mac boot
     " boot " dup to boot-eval-len boot-eval-buf swap move
@@ -2351,8 +2362,8 @@ false value boot-quiet?
       ."  (" cur-sel ent-path type ." )..." cr
     then
 
-    boot-eval-buf boot-eval-len ['] evaluate catch if
-      2drop
+    boot-eval-buf boot-eval-len ['] evaluate catch ?dup if
+      .boot-error 2drop
     then
 
     \ The EFI boot image of a CD is not in its file system, so the scan does
