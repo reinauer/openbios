@@ -5,7 +5,12 @@
 	.text
 	.globl hs_probe
 hs_probe:
-	csrr	t1, sstatus
+	/* An absent H extension raises an illegal-instruction trap.
+	 * Preserve the host trap record and mask IRQs around the probe. */
+	csrrci	t1, sstatus, 2
+	csrr	t3, sepc
+	csrr	t4, scause
+	csrr	t5, stval
 	la	t0, 1f
 	csrrw	t0, stvec, t0
 	li	a0, 0
@@ -13,6 +18,9 @@ hs_probe:
 	seqz	a0, t2
 	.balign 4
 1:	csrw	stvec, t0
+	csrw	sepc, t3
+	csrw	scause, t4
+	csrw	stval, t5
 	csrw	sstatus, t1
 	ret
 
@@ -26,10 +34,10 @@ hs_probe:
 	.endm
 hs_enter:
 	mv	a2, a0
+	csrrci	t2, sstatus, 2
 	la	t0, vs_exit
 	csrrw	t0, stvec, t0
 	csrr	t1, hstatus
-	csrr	t2, sstatus
 	csrr	t3, sepc
 	csrrw	t4, vsatp, zero
 	csrw	hgatp, a1
@@ -56,6 +64,10 @@ hs_enter:
 	sd	t2, 184(sp)
 	sd	t3, 192(sp)
 	sd	t4, 200(sp)
+	csrr	t5, scause
+	sd	t5, 208(sp)
+	csrr	t5, stval
+	sd	t5, 216(sp)
 	context ld, a2
 	ld	sp, 152(a2)
 	sret
@@ -74,7 +86,6 @@ vs_exit:
 	ld	t3, 192(sp)
 	ld	t4, 200(sp)
 	context ld, sp
-	addi	sp, sp, 224
 	csrr	t5, sepc
 	sd	t5, 0(a2)
 	sd	a0, 8(a2)
@@ -83,6 +94,11 @@ vs_exit:
 	csrr	t5, htval
 	slli	t5, t5, 2
 	sd	t5, 24(a2)
+	ld	t5, 208(sp)
+	csrw	scause, t5
+	ld	t5, 216(sp)
+	csrw	stval, t5
+	addi	sp, sp, 224
 unsupported:
 	csrw	hgatp, zero
 	hfence.gvma
