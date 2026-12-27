@@ -4331,6 +4331,10 @@ def test_sparc64_cpu(t, cpu):
                           '0= if 1- " cpu" $= else false then 0= while peer '
                           'repeat then " %s" rot get-package-property drop '
                           'decode-int nip nip device-end' % name), name
+        # Linux divides by this one on UltraSPARC III
+        equal(number(c, '" /" find-package drop " stick-frequency" rot '
+                     'get-package-property drop decode-int nip nip'),
+              100000000, 'stick-frequency')
 
 
 @case('pci-binding', 'pci')

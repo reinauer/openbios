@@ -65,6 +65,7 @@
 ;
 
 : ultrasparc-iii ( associativity ecache-size -- )
+  0 " portid" int-prop
   h# 40 swap ecache
   4 h# 20 h# 10000 dcache
   4 h# 20 h# 8000 icache
@@ -127,6 +128,8 @@ h# 3fd8 constant idprom-port           \ in the NVRAM on the EBus
   dup d# 32 encode-bytes " idprom" property
   d# 32 free-mem
   d# 500000000 " clock-frequency" int-prop
+  \ The system tick, which Linux uses on UltraSPARC III
+  d# 100000000 " stick-frequency" int-prop
   device-end
 ;
 
