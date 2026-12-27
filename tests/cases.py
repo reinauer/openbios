@@ -901,6 +901,26 @@ def test_disk_opens(t, kind):
         equal(c.command('depth .').split()[0], '0', 'depth')
 
 
+@case('boot-default', 'efi', params=first_disk)
+def test_boot_default(t, kind):
+    """boot finds the boot loader of a UEFI system by itself, but not when it
+    has been asked for something else."""
+    arch, name = (('x86_64', 'BOOTX64') if t.machine.target == 'amd64' else
+                  ('aarch64', 'BOOTAA64'))
+    app = image.efi_app(arch, 'Hello from UEFI\r\n')
+    esp = image.fat16({'EFI/BOOT/%s.EFI' % name: app})
+    disk = image.gpt([(image.ESP, esp)])
+    with t.boot(t.disk(kind, disk)) as c:
+        for command, wanted in (('boot', True), ('boot disk', True),
+                                ('boot disk with options', True),
+                                ('boot disk -h', False),
+                                ('boot disk:1,\\MISSING', False),
+                                ('boot nothing', False)):
+            out = c.command(command)
+            equal('Hello from UEFI' in out, wanted, command)
+            equal(c.command('depth .').split()[0], '0', 'depth')
+
+
 @case('uefi-path', 'efi', params=first_disk)
 def test_uefi_path(t, kind):
     """A program knows from which file it is. Without that, shim does not find

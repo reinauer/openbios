@@ -36,6 +36,15 @@ create (boot-cmd-buf) d# 256 allot
   (boot-cmd-buf) (bh-len) (bh-halt?)
 ;
 
+\ UEFI systems have their boot loader in a file of their own, so load finds
+\ nothing on the disk. Look for one, unless the user has named a file.
+: (boot-efi) ( dev-str dev-len -- )
+  state-valid @ if 2drop exit then
+  [char] : left-split 2swap nip if 2drop exit then
+  dup 0= if 2drop exit then
+  s" (efi-boot)" $find if execute else 2drop 2drop then
+;
+
 \ Boot with the text that would follow the boot command
 : $boot		( str len -- )
   (boot-parse-args) >r
@@ -57,8 +66,13 @@ create (boot-cmd-buf) d# 256 allot
   then
 
   (find-bootdevice)	\ Setup bootargs
-  $load			\ load program
-  r> 0= if
+  d# 255 min dup >r
+  (boot-cmd-buf) swap move		\ keep the name, bootargs is a copy
+  (boot-cmd-buf) r@ $load		\ load program
+  r> r> if
+    drop
+  else
+    (boot-cmd-buf) swap (boot-efi)
     ?go
   then
 ;
