@@ -2772,6 +2772,16 @@ def test_nvram_reset(t):
         assert 'test-setting' in out, out
 
 
+@case('boot-service')
+def test_boot_service(t):
+    """The client service boot restarts the machine."""
+    with t.boot(reset=True) as c:
+        start = len(c.log)
+        c.send('0 " boot" " /openprom/client-services" find-package drop '
+               'find-method drop execute')
+        c.wait(re.compile(rb'(?s)find-method.*OpenBIOS'), 40, start)
+
+
 @case('fcode-loader', 'sparc', 'pci')
 def test_fcode_loader(t):
     """A boot block in FCode prepares a program, and go starts it. Boot blocks

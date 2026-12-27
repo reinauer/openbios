@@ -297,9 +297,14 @@ external
 \ 6.3.2.5 Control transfer
 \ -------------------------------------------------------------
 
+\ This does not return. The system that calls it to restart has changed the
+\ memory, the MMU and the devices, so start over, unless it names a program.
 : boot ( bootspec -- )
-  dup 0= if drop exit then
-  dup cstrlen $boot
+  dup if dup cstrlen else 0 then       ( str len )
+  dup if $boot else 2drop then
+  \ This can take a moment. Not every machine can do it.
+  reset-all d# 2000 ms
+  s" " $boot
 ;
 
 : enter ( -- )
