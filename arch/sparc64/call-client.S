@@ -1,4 +1,5 @@
 #include "cpustate.h"
+#include "pstate.h"
 
 	.globl	sparc64_of_client_interface, client_tba
 
@@ -31,9 +32,18 @@ client_window:
 /*
 	make some more space on stack since linux kernel only provides 128 bytes
 	without memory to spill registers (used by gcc in -O0 mode)
+
+	No interrupt may come while we save or restore the state: we store below
+	the stack pointer of the caller, switch windows, and raise %tl. Solaris
+	panics when its clock interrupt arrives with %tl > 0. The caller does not
+	need %o5, and it is in the saved state at 0x98.
 */
 
 sparc64_of_client_interface:
+
+	rdpr	%pstate, %o5
+	andn	%o5, PSTATE_IE, %o4
+	wrpr	%o4, 0, %pstate
 
 	/* Save globals on callers stack */
 	stx	%g1, [%sp + 2047 - 248 + 192]
@@ -97,9 +107,17 @@ sparc64_of_client_interface:
 	add	%g1, %g7, %g7
 	mov	%g7, %sp
 
+	/* Interrupts as the caller had them */
+	ldx	[%g1 + 0x98], %g7
+	wrpr	%g7, 0, %pstate
+
 	/* Call client inteface */
 	call of_client_interface
 	 ldx	[%g1 + 0x70], %o0
+
+	rdpr	%pstate, %g7
+	andn	%g7, PSTATE_IE, %g7
+	wrpr	%g7, 0, %pstate
 
 	/* Restore windows */
 	setx	_fcstack_ptr, %g6, %g7
@@ -137,9 +155,10 @@ sparc64_of_client_interface:
 	ldx	[%g1 + 0x50], %g5 
 	ldx	[%g1 + 0x58], %g6
 	ldx	[%g1 + 0x60], %g7
-	
+	ldx	[%g1 + 0x30], %g1
+
 	jmp	%o7
-	 ldx	[%g1 + 0x30], %g1
+	 wrpr	%o5, 0, %pstate
 
 /* prom_arg_t arch_client_callback(prom_uarg_t fn, prom_args_t *pb) */
 	.globl arch_client_callback
