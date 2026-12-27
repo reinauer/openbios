@@ -3306,6 +3306,32 @@ def screendump(monitor, name):
     raise ConsoleError('no picture of the display')
 
 
+@case('sbus-display', params=lambda m: ('tcx', 'cg3')
+      if m.name == 'sparc32-ss5' else ())
+def test_sbus_display(t, card):
+    """A display on SBus without FCode of its own gets the right driver."""
+    for name in 'tcx', 'cgthree':
+        with open(t.path('QEMU,%s.bin' % name), 'wb') as f:
+            f.write(bytes(4))
+    path = os.path.join(t.dir, 'mon')
+    with t.boot(['-L', t.dir, '-vga', card, '-display', 'none', '-chardev',
+                 'socket,id=mon,server=on,wait=off,path=' + path,
+                 '-mon', 'chardev=mon'], without=['-nographic'],
+                prompt=False) as c, \
+            socket.socket(socket.AF_UNIX) as monitor:
+        c.wait(re.compile(rb'UUID'), 20)
+        monitor.connect(path)
+        # The banner is black on white
+        end = time.monotonic() + 40
+        while True:
+            pixels = screendump(monitor, t.path('screen'))[2]
+            if pixels[-3:] == b'\xff\xff\xff' and len(set(pixels)) > 2:
+                break
+            assert 'Exception' not in c.text(), c.text()[-200:]
+            assert time.monotonic() < end, 'nothing on the screen'
+            time.sleep(.5)
+
+
 @case('two-consoles', 'sound')
 def test_two_consoles(t):
     """The screen and the serial port show the same, and both can be used."""

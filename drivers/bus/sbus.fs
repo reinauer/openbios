@@ -609,7 +609,7 @@ headerless
   if finish-device then
 ;
 
-\ Display probe check & fallback (QEMU,tcx -> QEMU,cgthree)
+\ A display without FCode of its own
 0 value disp-found?
 
 : sbus-has-display? ( -- flag )
@@ -628,6 +628,13 @@ headerless
   disp-found?
 ;
 
+\ The registers of a cgthree are where a tcx has nothing
+: cgthree? ( slot -- flag )
+  h# 400000 swap 4 sbus-map-in         ( virt )
+  dup cpeek dup if nip then            ( virt flag )
+  swap 4 sbus-map-out
+;
+
 : sbus-probe-display-fallback ( slot -- )
   \ Under QEMU, skip display fallback when fw_cfg reports -nographic mode.
   fw-cfg-i16-xt ?dup if
@@ -635,13 +642,12 @@ headerless
   then
   sbus-slot-answers? 0= if drop exit then
   sbus-has-display? if drop exit then
-  >r
   push-sbus-context
+  dup cgthree? >r                      ( slot  R: cgthree? )
   new-device
-  0 0 0 r> sbus-slot-buf fmt-sbus-unit set-args
-  " QEMU,tcx" run-fcode-module 0= if
-    " QEMU,cgthree" run-fcode-module drop
-  then
+  0 0 0 3 roll sbus-slot-buf fmt-sbus-unit set-args
+  r> if " QEMU,cgthree" else " QEMU,tcx" then
+  run-fcode-module drop
   finish-device
   pop-sbus-context
 ;
