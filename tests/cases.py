@@ -308,6 +308,25 @@ def test_hype(t, mode):
             equal(number(c, '1 2 +'), 3, 'return to Forth')
 
 
+@case('hype-probe', params=lambda m: (None,) if m.name == 'amd64-q35' else ())
+def test_hype_probe(t):
+    """Read an emulated VT-d unit without enabling translation."""
+    require_hype(t)
+    args = ['-accel', 'tcg', '-cpu', 'max,+svm,+npt,enforce',
+            '-smp', '4,cores=2,threads=2', '-device', 'intel-iommu,intremap=on']
+    with t.boot(args) as c:
+        for cmd in ('.vmx', '.ept'):
+            assert 'VMX unavailable' in c.command(cmd)
+        topo = c.command('.cpu-topology')
+        assert 'logical-ID capacity=4' in topo, topo
+        table = c.command('.dmar')
+        assert 'DRHD segment=0' in table and 'CAP=' not in table, table
+        unit = c.command('.vtd')
+        assert 'interrupt-remap-capable=1 translation-on=0 remap-on=0' in unit, unit
+        equal(c.command('.vtd'), unit, 'stable register read')
+        equal(number(c, 'depth'), 0, 'probe stack depth')
+
+
 @case('hype-domains', params=lambda m: (None,) if m.name == 'amd64-q35' else ())
 def test_hype_domains(t):
     """Keep independent dictionaries alive across console and vCPU changes."""

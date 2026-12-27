@@ -92,6 +92,10 @@ com1: enabled=1, mode=term, dev={port}
             status = b'"disabled"' if locked_off else b'"okay"'
             if b'"intel-vmx"' not in props or status not in props:
                 raise RuntimeError('unexpected VMX probe result')
+            if b'locked=1' not in prompt(proc, fd, '.vmx'):
+                raise RuntimeError('missing feature control report')
+            if b'walk4=1 WB=1 INVEPT=1' not in prompt(proc, fd, '.ept'):
+                raise RuntimeError('missing EPT capabilities')
             for cmd in ('hype-test', 'test /hypervisor'):
                 out = prompt(proc, fd, cmd)
                 if locked_off:

@@ -109,5 +109,6 @@ void hype_init(void)
 			set_property(ph, "reason", error, strlen(error) + 1);
 	}
 	bind_func("(hype-test)", selftest);
+	hype_probe_init();
 	hype_domains_init(error ? NULL : backend);
 }

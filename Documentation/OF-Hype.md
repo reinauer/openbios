@@ -285,6 +285,30 @@ Use `1 show-registers` to see transmit and drop counts. Reset, fault,
 destruction or `1 unlink-network` disconnects both ends. The peer still
 sees its device. Reset both domains to reconnect.
 
+## Inspect the host before assigning hardware
+
+Run these words at the host prompt. Save the output together with
+`dev /hypervisor .properties device-end` when investigating a new board.
+
+| Word | Report |
+| --- | --- |
+| `.cpu-topology` | Boot CPU APIC ID, logical processor capacity and CPUID topology levels when available. |
+| `.vmx` | Intel feature control, preemption timer and the result of the backend probe. |
+| `.ept` | Page walk, memory type, invalidation and other VMX capabilities. |
+| `.dmar` | ACPI remapping units, reserved ranges and PCI paths from DRHD and RMRR records. |
+| `.vtd` | The same table plus VT-d capability and status registers below 4 GiB. |
+
+These reports do not change VMX policy or enable translation. Use
+`.dmar` first and inspect the reported addresses before using `.vtd`,
+which trusts firmware-supplied register locations. A topology report
+describes the boot processor. It doesn't start other processors.
+A remapping unit alone says nothing about whether a device can be
+assigned or reset independently.
+
+In QEMU, add `-device intel-iommu,intremap=on -smp 4,cores=2,threads=2`
+to exercise the table and register reports. VMX remains unavailable in
+the SVM configuration. The Intel CPU checks run in Bochs.
+
 ## Inspect the backend
 
 The original mapping self-test can run while guest sessions are detached.

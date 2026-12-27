@@ -115,6 +115,7 @@ struct hype_backend {
 };
 
 extern const struct hype_backend hype_svm, hype_vmx;
+void hype_probe_init(void);
 void hype_domains_init(const struct hype_backend *backend);
 void *hype_ram(struct hype_pages *p, uint64_t addr, uint64_t length);
 int hype_mmio(struct hype_pages *p, uint64_t gpa, int write);

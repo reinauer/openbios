@@ -85,7 +85,8 @@ static void short_delay(int usecs)
 /* Map a 64-bit table address; tables above 4 GiB are out of reach */
 static const uint8_t *map_table(const uint8_t *addr64)
 {
-	if (le32(addr64 + 4) || !le32(addr64))
+	if (le32(addr64 + 4) || !le32(addr64) ||
+	    le32(addr64) > 0xffffffffU - (SDT_HEADER_SIZE - 1))
 		return NULL;
 	return phys_to_virt(le32(addr64));
 }
@@ -127,6 +128,14 @@ const void *x86_find_rsdp(void)
 	return find_rsdp();
 }
 
+/* Bound checksum walks to the identity map, including corrupt sizes. */
+static int valid_sdt(const uint8_t *table, uint32_t len)
+{
+	return len >= SDT_HEADER_SIZE && len <= (16U << 20) &&
+	       (uint64_t)(unsigned long)table + len <= (1ULL << 32) &&
+	       checksum_ok(table, len);
+}
+
 /* Return the n-th table with the given signature */
 static const uint8_t *find_table(const char *sig, int n)
 {
@@ -143,7 +152,7 @@ static const uint8_t *find_table(const char *sig, int n)
 			sdt = NULL;
 	}
 	if (!sdt) {
-		if (!le32(rsdp + 16))
+		if (!le32(rsdp + 16) || le32(rsdp + 16) > 0xffffffffU - (SDT_HEADER_SIZE - 1))
 			return NULL;
 		sdt = phys_to_virt(le32(rsdp + 16));
 		if (memcmp(sdt, "RSDT", 4))
@@ -151,18 +160,26 @@ static const uint8_t *find_table(const char *sig, int n)
 	}
 
 	len = le32(sdt + 4);
+	if (!valid_sdt(sdt, len) || (len - SDT_HEADER_SIZE) % entry)
+		return NULL;
 	for (i = SDT_HEADER_SIZE; i + entry <= len; i += entry) {
 		const uint8_t *t;
 
 		if (entry == 8)
 			t = map_table(sdt + i);
 		else
-			t = le32(sdt + i) ? phys_to_virt(le32(sdt + i)) : NULL;
-		if (t && !memcmp(t, sig, 4) && checksum_ok(t, le32(t + 4)) &&
+			t = le32(sdt + i) && le32(sdt + i) <= 0xffffffffU - (SDT_HEADER_SIZE - 1)
+				? phys_to_virt(le32(sdt + i)) : NULL;
+		if (t && !memcmp(t, sig, 4) && valid_sdt(t, le32(t + 4)) &&
 		    !n--)
 			return t;
 	}
 	return NULL;
+}
+
+const uint8_t *x86_find_acpi_table(const char *signature)
+{
+	return find_table(signature, 0);
 }
 
 /* Read a constant integer in AML, ACPI 20.2.3; return its length or 0 */

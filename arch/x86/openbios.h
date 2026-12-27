@@ -41,6 +41,7 @@ void hype_init(void);
 
 /* power.c */
 const void *x86_find_rsdp(void);
+const uint8_t *x86_find_acpi_table(const char *signature);
 /* PM1 control registers and sleep types for S5, returns 0 if unknown */
 int x86_acpi_s5(uint16_t *cnt_a, uint8_t *typ_a, uint16_t *cnt_b, uint8_t *typ_b);
 
