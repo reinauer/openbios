@@ -430,6 +430,114 @@ def boot_entry(path, partition, active=True):
             'Test'.encode('utf-16le') + b'\0\0' + nodes)
 
 
+# Machine code of kernel.c
+KERNEL = {
+    'x86_64': '''
+554889e54157415641545657534881ecb0000000488b72404c8b62604c8b7e08488d8550
+ffffff488d7db848890748c745c00000000049b8a1311b5b6295d211488d9570ffffff4c
+890249b88e3f00a0c969723b4c89420849b8c1c00640b3fc3e40488d5d904c890349b899
+6d4a6c8724e06d4c89430849b80403140027e468554c890049b8fc683d4fac74ca554c89
+400849b85231cc687fff04004c8940104c8d75804d89f041ff942498000000498b06488b
+50384889f141ffd7488d55cc66c74202000066c7027c004889f141ffd74c8d45a84889d9
+4889fa41ff9424b80000004885c00f85bb000000488b4da8488d5590488d7d884989f841
+ff942498000000488b0f488b55b848c744242000000000488d5dc04531c04989d9ff1148
+8b134c8d75b0b9040000004d89f041ff542440488b0f488b55b8498b0648894424204531
+c04989d9ff114885c0755848837dc000744231db41be3b000000488d7dcc488b45b00fb6
+04188d5081b93f00000080faa1720289c13c0a410f44ce0fb6c1668945cc4889f14889fa
+41ffd748ffc3483b5dc072ca488d55cc66c7027c004889f141ffd731c04881c4b0000000
+5b5f5e415c415e415f5dc3''',
+    'aarch64': '''
+ffc302d1e8e30091293486d2f44f0aa9e81300f9c8f187d26963abf20800b4f2332040f9
+49acd2f22839cdf2fd7b07a9fdc30191493ae2f2486ee7f2f74300f9f65709a9353040f9
+740640f9ff0b00f9a14300d1a2630091a9031ff8a8831ff8281898d2c800a8f26896dff2
+c807e8f2a8031ef828b38dd24889adf2e890c4f208bcedf2a8831ef8886080d28802a0f2
+e884dcf208adeaf2e81f00f9881f8dd2a8e7a9f28895cef248b9eaf2e82300f9482a86d2
+8819adf2e8efdff28800e0f2e82700f9a84e40f900013fd6a80f40f9e00313aa011d40f9
+80023fd6880f8052e1330091e00313aaff1f0079e81b007980023fd6a85e40f9a08300d1
+e1830091e2c3009100013fd6200600b5a84e40f9e01b40f9a18300d1e2a3009100013fd6
+e10342a9e3430091e2031faae4031faa080040f900013fd6a82240f9e10b40f9e2630091
+8000805200013fd6e10342a9e3430091e40f40f9e2031faa080040f900013fd6400300b5
+e80b40f9680200b4f5031faaf607805277078052e80f40f9e1330091e00313aa08697538
+09fd01513f7d0131c932881a1f290071e802891ae81b007980023fd6e80b40f9b5060091
+bf0208eb43feff54880f8052e1330091e00313aae81b007980023fd6f44f4aa9e0031faa
+f65749a9f74340f9fd7b47a9ffc30291c0035fd6''',
+}
+
+
+def efi_kernel(arch):
+    """Stands in for a Linux kernel: prints its options, and the RAM disk that
+    it gets from the firmware. See kernel.c."""
+    return _efi_file({'x86_64': 0x8664, 'aarch64': 0xaa64}[arch],
+                     bytes.fromhex(KERNEL[arch]))
+
+
+def _pages(data, size=4096):
+    return data + bytes(-len(data) % size)
+
+
+def android_boot(kernel=b'', ramdisk=b'', cmdline='', version=4):
+    """An Android boot image"""
+    head = struct.pack('<8sIIII16xI1536sI', b'ANDROID!', len(kernel),
+                       len(ramdisk), 0, 1584 if version == 4 else 1580,
+                       version, cmdline.encode(), 0)
+    return _pages(_pages(head) + _pages(kernel) + _pages(ramdisk))
+
+
+def android_vendor_boot(ramdisks, cmdline='', config=b'', version=4):
+    """An Android vendor boot image. RAMDISKS are (type, contents) pairs."""
+    data = b''.join(contents for _, contents in ramdisks)
+    table = b''
+    offset = 0
+    for kind, contents in ramdisks:
+        table += struct.pack('<III96x', len(contents), offset, kind)
+        offset += len(contents)
+    if version == 3:
+        table = config = b''
+    head = struct.pack('<8sIIIII2048sI16sIIQ', b'VNDRBOOT', version, 2048, 0,
+                       0, len(data), cmdline.encode(), 0, b'',
+                       2128 if version == 4 else 2112, 5, 0)
+    if version == 4:
+        head += struct.pack('<IIII', len(table), len(ramdisks), 108,
+                            len(config))
+    image = b''.join(_pages(part, 2048)
+                     for part in (head, data, b'dtb..', table, config))
+    return _pages(image)
+
+
+def android_vbmeta(descriptors=b'', flags=0):
+    """An AVB structure without a signature"""
+    head = struct.pack('>4sIIQQI', b'AVB0', 1, 0, 64, len(descriptors), 0)
+    head += bytes(64) + struct.pack('>QQQI', 0, len(descriptors), 0, flags)
+    return head.ljust(256, b'\0') + b'A' * 64 + descriptors
+
+
+def android_chain(partition):
+    """A descriptor for a partition that has its own AVB structure"""
+    name = partition.encode()
+    body = struct.pack('>IIII60x', 1, len(name), 0, 0) + name
+    body += bytes(-len(body) % 8)
+    return struct.pack('>QQ', 4, len(body)) + body
+
+
+def android_footer(contents, vbmeta, size):
+    """A partition of SIZE bytes with CONTENTS and its AVB structure"""
+    footer = struct.pack('>4sIIQQQ28x', b'AVBf', 1, 0, len(contents),
+                         len(_pages(contents)), len(vbmeta))
+    return (_pages(contents) + vbmeta).ljust(size - 64, b'\0') + footer
+
+
+def android_misc(slots=None, command=''):
+    """The partition misc. SLOTS are (priority, tries, successful)."""
+    data = command.encode().ljust(2048, b'\0')
+    if slots:
+        control = struct.pack('<4sIBBxx', b'_a', 0x42414342, 1, len(slots))
+        for priority, tries, good in slots:
+            control += bytes([priority | tries << 4 | good << 7, 0])
+        control = control.ljust(28, b'\0')
+        data += control + struct.pack('<I', binascii.crc32(control))
+    return data.ljust(65536, b'\0')
+
+
 def _efi_file(machine, code):
     size = (len(code) + 511) & ~511
     pages = (size + 4095) & ~4095
@@ -462,15 +570,17 @@ BASIC = uuid.UUID('ebd0a0a2-b9e5-4433-87c0-68b6b72699c7')
 
 
 def gpt(parts, start=2048):
-    """A disk with a GPT. PARTS are (type uuid, contents) pairs."""
+    """A disk with a GPT. PARTS are (type uuid, contents) pairs, or have a name
+    as well."""
     body = bytearray()
     entries = bytearray(128 * 128)
     lba = start
-    for i, (kind, contents) in enumerate(parts):
+    for i, (kind, contents, *name) in enumerate(parts):
+        name = name[0] if name else 'part%d' % (i + 1)
         sectors = len(contents) // SECTOR
         struct.pack_into('<16s16sQQQ72s', entries, i * 128, kind.bytes_le,
                          uuid.UUID(int=i + 1).bytes_le, lba, lba + sectors - 1,
-                         0, ('part%d' % (i + 1)).encode('utf-16le'))
+                         0, name.encode('utf-16le'))
         body += contents
         lba += sectors
     total = lba + 33

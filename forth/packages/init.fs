@@ -98,5 +98,6 @@
 [IFDEF] CONFIG_EFI
   s" pe-loader" init-fcode-package
   s" efi-volume" init-fcode-package
+  s" android" init-fcode-package
 [THEN]
 ;

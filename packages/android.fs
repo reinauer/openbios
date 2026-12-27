@@ -1,0 +1,616 @@
+\ tag: Android boot images
+\
+\ Starts Android from the partitions boot, init_boot and vendor_boot of a disk
+\ with a GPT, for images with header version 3 or 4. The kernel is a UEFI
+\ program. It gets its command line and its RAM disk through UEFI, so this is
+\ the same for all architectures.
+\
+\ Written from the documentation of Android: boot image header, vendor boot
+\ partitions, bootconfig, bootloader message and Android Verified Boot.
+\
+\ The images are not verified. Android learns that the boot loader is
+\ unlocked (verified boot state "orange").
+\
+\ Copyright (C) 2026 Stefan Reinauer
+\
+\ See the file "COPYING" for further information about
+\ the copyright and warranty status of this work.
+
+fcode-version3
+
+headers
+
+" android" device-name
+
+headerless
+
+: find-xt ( str len -- xt | 0 )
+  $find if exit then 2drop 0
+;
+
+" open-dev"            find-xt value open-dev-xt
+" close-dev"           find-xt value close-dev-xt
+" parse"               find-xt value parse-xt
+" load-base"           find-xt value load-base-xt
+" !load-size"          find-xt value set-size-xt
+" (property)"          find-xt value property-xt
+" go"                  find-xt value go-xt
+
+\ These come from C code that starts after the packages
+0 value init-program-xt
+0 value initrd-xt
+0 value sha256-xt
+
+: find-efi ( -- ok? )
+  " (efi-init-program)" find-xt to init-program-xt
+  " (efi-initrd)" find-xt to initrd-xt
+  " (sha256)" find-xt dup to sha256-xt
+  0<> initrd-xt 0<> and init-program-xt 0<> and
+;
+
+d# 4096 constant /page                 \ of a boot image
+h# 4000 constant /cmdline
+h# 40000 constant /vbmeta
+
+\ ---------------------------------------------------------------------------
+\ Bytes and strings
+\ ---------------------------------------------------------------------------
+
+\ Not every tokenizer and system has this one
+: /string ( str len n -- str' len' ) tuck - -rot + swap ;
+
+: le-w@ ( addr -- u16 ) dup c@ swap 1+ c@ bwjoin ;
+: le-l@ ( addr -- u32 ) dup le-w@ swap 2 + le-w@ wljoin ;
+: le-x@ ( addr -- u ) dup le-l@ swap 4 + le-l@ d# 32 lshift or ;
+: be-w@ ( addr -- u16 ) dup 1+ c@ swap c@ bwjoin ;
+: be-l@ ( addr -- u32 ) dup 2 + be-w@ swap be-w@ wljoin ;
+: be-x@ ( addr -- u ) dup 4 + be-l@ swap be-l@ d# 32 lshift or ;
+
+: le-l! ( u32 addr -- )
+  4 0 do 2dup i + swap i 3 lshift rshift h# ff and swap c! loop 2drop
+;
+
+: $= ( a1 l1 a2 l2 -- same? )
+  rot over <> if 3drop false exit then
+  comp 0=
+;
+
+: begins? ( str len prefix plen -- flag )
+  2 pick over < if 2drop 2drop false exit then
+  rot drop tuck $=
+;
+
+\ The length of a string that ends with a zero, or fills its field
+: field$ ( addr max -- addr len )
+  over + over                          ( addr end p )
+  begin 2dup > if dup c@ 0<> else false then while 1+ repeat
+  nip over -
+;
+
+: round-up ( n unit -- n' ) 1- tuck + swap invert and ;
+
+\ Say what is wrong, and give up
+: refuse ( str len -- ) ." Android: " type cr -1 throw ;
+
+\ ---------------------------------------------------------------------------
+\ The disk and its partitions
+\ ---------------------------------------------------------------------------
+
+0 value disk-str   0 value disk-len
+0 value table      0 value /table   0 value #entries   0 value /entry
+0 value /sector
+0 value part-ih
+0 value part-entry                     \ of the partition that is open
+
+d# 256 buffer: path-buf
+d# 72 buffer: name-buf
+d# 512 buffer: sector-buf
+
+: open-disk ( args alen -- ih | 0 )
+  disk-str path-buf disk-len move
+  h# 3a path-buf disk-len + c!
+  tuck path-buf disk-len + 1+ swap move
+  path-buf swap disk-len + 1+ open-dev-xt execute
+;
+
+: close-part ( -- )
+  part-ih ?dup if close-dev-xt execute 0 to part-ih then
+;
+
+: read-at ( buf len pos -- ok? )
+  0 " seek" part-ih $call-method 0< if 2drop false exit then
+  tuck " read" part-ih $call-method =
+;
+
+: must-read ( buf len pos -- )
+  read-at 0= if " Cannot read the disk" refuse then
+;
+
+: find-table ( -- ok? )
+  false
+  2 0 do
+    dup 0= if
+      i if d# 4096 else d# 512 then to /sector
+      sector-buf d# 512 /sector read-at if
+        sector-buf 8 " EFI PART" $= if drop true then
+      then
+    then
+  loop
+;
+
+: free-table ( -- )
+  table ?dup if /table free-mem 0 to table then
+;
+
+: read-table ( -- )
+  free-table
+  " 0" open-disk ?dup 0= if " Cannot open the disk" refuse then to part-ih
+  find-table 0= if " There is no GPT on the disk" refuse then
+  sector-buf h# 50 + le-l@ d# 1024 min to #entries
+  sector-buf h# 54 + le-l@ d# 128 max d# 4096 min to /entry
+  #entries /entry * to /table
+  /table alloc-mem to table
+  table /table sector-buf h# 48 + le-x@ /sector * must-read
+  close-part
+;
+
+: name-is? ( name nlen entry -- flag )
+  over d# 36 > if 3drop false exit then
+  h# 38 +                              ( name nlen utf16 )
+  over d# 36 < if 2dup swap 2* + le-w@ if 3drop false exit then then
+  true swap rot 0 ?do                  ( name flag utf16 )
+    dup i 2* + le-w@ 3 pick i + c@ <> if nip false swap then
+  loop
+  drop nip
+;
+
+: part-number ( name len -- n | 0 )
+  #entries 0 ?do
+    2dup table i /entry * + name-is? if
+      2drop i 1+ unloop exit
+    then
+  loop
+  2drop 0
+;
+
+: (.d) ( u -- str len ) base @ >r d# 10 base ! (u.) r> base ! ;
+
+: open-part ( name len -- ok? )
+  close-part
+  part-number ?dup 0= if false exit then
+  dup 1- /entry * table + to part-entry
+  (.d) open-disk dup to part-ih 0<>
+;
+
+: /part ( -- bytes )
+  part-entry h# 28 + le-x@ part-entry h# 20 + le-x@ - 1+ /sector *
+;
+
+\ ---------------------------------------------------------------------------
+\ Which system, and what for: the partition misc
+\ ---------------------------------------------------------------------------
+
+h# 800 constant slots-pos              \ struct bootloader_control
+d# 32 constant /slots
+
+/slots buffer: slots
+d# 32 buffer: command
+
+0 value slot                           \ 0 for a, 1 for b
+false value recovery?
+
+: slot$ ( name len -- name_a len' )
+  tuck name-buf swap move
+  dup name-buf + h# 5f over c! 1+ h# 61 slot + swap c!
+  name-buf swap 2 +
+;
+
+: open-slot ( name len -- ok? ) slot$ open-part ;
+
+h# ffff h# ffff wljoin constant u32-mask
+h# 8320 h# edb8 wljoin constant crc32-poly
+
+: crc32 ( addr len -- crc )
+  u32-mask -rot bounds ?do
+    i c@ xor
+    8 0 do dup 1 and if 1 rshift crc32-poly xor else 1 rshift then loop
+  loop
+  u32-mask xor
+;
+
+: slots-valid? ( -- flag )
+  slots 4 + 4 " BCAB" $= 0= if false exit then
+  slots d# 28 crc32 slots d# 28 + le-l@ =
+;
+
+: slot-info ( n -- addr ) 2* slots + d# 12 + ;
+: slot-priority ( n -- u ) slot-info c@ h# f and ;
+: slot-tries ( n -- u ) slot-info c@ 4 rshift 7 and ;
+: slot-good? ( n -- flag ) slot-info c@ h# 80 and 0<> ;
+
+: slot-usable? ( n -- flag )
+  dup slot-priority 0= if drop false exit then
+  dup slot-info 1+ c@ 1 and if drop false exit then
+  dup slot-good? swap slot-tries 0<> or
+;
+
+: write-at ( buf len pos -- )
+  0 " seek" part-ih $call-method 0< if
+    2drop true
+  else
+    tuck " write" part-ih $call-method <>
+  then
+  if ." Android: cannot write to misc" cr then
+;
+
+\ A new system has a few tries to say that it works. After that, the other one
+\ is used again.
+: use-try ( -- )
+  slot slot-good? if exit then
+  slot slot-info dup c@ h# 10 - swap c!
+  slots d# 28 crc32 slots d# 28 + le-l!
+  slots /slots slots-pos write-at
+;
+
+: choose-slot ( -- )
+  slots /slots slots-pos must-read
+  slots-valid? 0= if exit then
+  -1
+  slots 9 + c@ 7 and 2 min 0 ?do
+    i slot-usable? if
+      dup 0< if
+        drop i
+      else
+        dup slot-priority i slot-priority < if drop i then
+      then
+    then
+  loop
+  dup 0< if drop " No system can be started, all tries are used up" refuse then
+  to slot
+  use-try
+;
+
+: read-misc ( -- )
+  0 to slot  false to recovery?
+  " misc" open-part 0= if exit then
+  command d# 32 0 must-read
+  command d# 32 field$ " bootonce-bootloader" begins? if
+    command d# 32 0 fill
+    command d# 32 0 write-at
+    " restarted for the boot loader" refuse
+  then
+  command d# 32 field$ 2dup " boot-recovery" begins? >r
+  " boot-fastboot" begins? r> or to recovery?
+  choose-slot
+;
+
+\ ---------------------------------------------------------------------------
+\ Command line and boot configuration
+\ ---------------------------------------------------------------------------
+
+0 value cmdline     0 value cmdline-len
+0 value kernel      0 value /kernel
+0 value initrd      0 value initrd-end
+false value bootconfig?
+0 value config                         \ start of the boot configuration
+
+: cmd+ ( str len -- )
+  dup cmdline-len + /cmdline >= if " The command line is too long" refuse then
+  tuck cmdline cmdline-len + swap move
+  cmdline-len + to cmdline-len
+;
+
+: cmd-word+ ( str len -- )
+  dup 0= if 2drop exit then
+  cmdline-len if "  " cmd+ then cmd+
+;
+
+: has-word? ( word wlen -- flag )
+  cmdline cmdline-len
+  begin dup while                      ( word wlen str len )
+    bl left-parse-string               ( word wlen rest rlen str len )
+    5 pick 5 pick $= if 2drop 2drop true exit then
+  repeat
+  2drop 2drop false
+;
+
+: ramdisk+ ( str len -- )
+  tuck initrd-end swap move initrd-end + to initrd-end
+;
+
+\ Before Android 12 all of this was in the command line
+: param ( value vlen key klen -- )
+  bootconfig? if
+    ramdisk+ " =""" ramdisk+ ramdisk+ " """(0a)" ramdisk+
+  else
+    cmd-word+ " =" cmd+ cmd+
+  then
+;
+
+: finish-config ( -- )
+  bootconfig? 0= if exit then
+  initrd-end config - >r
+  0 initrd-end config ?do i c@ + loop
+  r> initrd-end le-l!
+  initrd-end 4 + le-l!
+  initrd-end 8 + to initrd-end
+  " #BOOTCONFIG"(0a)" ramdisk+
+;
+
+\ ---------------------------------------------------------------------------
+\ The images
+\ ---------------------------------------------------------------------------
+
+0 value header                         \ of the image that is being read
+0 value vendor-version
+
+: ramdisk-at ( len pos -- )
+  over 0= if 2drop exit then
+  initrd-end 2 pick rot must-read
+  initrd-end + to initrd-end
+;
+
+: check-boot ( name len -- )
+  2dup open-slot 0= if
+    ." Android: there is no partition " slot$ type cr -1 throw
+  then
+  2drop
+  header /page 0 must-read
+  header 8 " ANDROID!" $= 0= if " This is not a boot image" refuse then
+  header d# 40 + le-l@ dup 3 < swap 4 > or if
+    " Only boot images of version 3 and 4 are supported" refuse
+  then
+;
+
+: read-kernel ( -- )
+  " boot" check-boot
+  header 8 + le-l@ to /kernel
+  kernel /kernel /page must-read
+  kernel le-w@ h# 5a4d <> if
+    " The kernel is compressed, or no UEFI program" refuse
+  then
+  kernel /kernel + /page round-up dup to initrd to initrd-end
+;
+
+: vendor-page ( -- u ) header d# 12 + le-l@ ;
+: vendor-size ( -- u ) header d# 24 + le-l@ ;
+: vendor-start ( -- pos ) header d# 2096 + le-l@ vendor-page round-up ;
+
+: vendor-table ( -- pos )
+  vendor-start vendor-size vendor-page round-up +
+  header d# 2100 + le-l@ vendor-page round-up +
+;
+
+\ The parts for the recovery system are only needed there
+: vendor-parts ( -- )
+  header d# 2120 + le-l@ dup alloc-mem ( size buf )
+  header d# 2116 + le-l@ 0 ?do
+    2dup swap dup i * vendor-table + must-read
+    dup 8 + le-l@ 2 = recovery? 0= and 0= if
+      dup le-l@ over 4 + le-l@ vendor-start + ramdisk-at
+    then
+  loop
+  swap free-mem
+;
+
+: read-vendor ( -- )
+  " vendor_boot" open-slot 0= if " There is no partition vendor_boot" refuse then
+  header /page 0 must-read
+  header 8 " VNDRBOOT" $= 0= if " This is not a vendor boot image" refuse then
+  header 8 + le-l@ to vendor-version
+  vendor-version dup 3 < swap 4 > or if
+    " Only vendor boot images of version 3 and 4 are supported" refuse
+  then
+  header d# 28 + d# 2048 field$ cmd-word+
+  vendor-version 4 = if vendor-parts else vendor-size vendor-start ramdisk-at then
+;
+
+\ The generic RAM disk has to be the last one
+: read-generic ( -- )
+  " init_boot" slot$ part-number if " init_boot" else " boot" then check-boot
+  header d# 12 + le-l@
+  header 8 + le-l@ /page round-up /page + ramdisk-at
+  " boot" check-boot
+  header d# 44 + d# 1536 field$ cmd-word+
+;
+
+: start-config ( -- )
+  vendor-version 4 = if " bootconfig" has-word? else false then to bootconfig?
+  bootconfig? 0= if exit then
+  initrd-end to config
+  " vendor_boot" open-slot drop
+  header /page 0 must-read
+  header d# 2124 + le-l@
+  vendor-table header d# 2112 + le-l@ vendor-page round-up +
+  ramdisk-at
+  initrd-end config > if
+    initrd-end 1- c@ h# 0a <> if " "(0a)" ramdisk+ then
+  then
+;
+
+\ ---------------------------------------------------------------------------
+\ Verified boot: only the digest that Android compares, nothing is verified
+\ ---------------------------------------------------------------------------
+
+0 value vbmeta      0 value vbmeta-len
+0 value vbmeta-flags
+d# 32 buffer: digest
+d# 64 buffer: digest-hex
+
+: vbmeta-size ( hdr -- len )
+  dup d# 12 + be-x@ swap d# 20 + be-x@ + d# 256 +
+;
+
+\ Read the structure at pos of the partition that is open
+: read-vbmeta ( pos -- hdr | 0 )
+  header d# 256 2 pick read-at 0= if drop 0 exit then
+  header 4 " AVB0" $= 0= if drop 0 exit then
+  header vbmeta-size                   ( pos len )
+  dup vbmeta-len + /vbmeta u> if 2drop 0 exit then
+  vbmeta vbmeta-len + swap rot         ( hdr len pos )
+  2 pick 2 pick rot read-at 0= if 2drop 0 exit then
+  vbmeta-len + to vbmeta-len
+;
+
+\ Other partitions have theirs at a place that is in their last 64 bytes
+: footer-pos ( -- pos true | false )
+  header d# 64 /part d# 64 - read-at 0= if false exit then
+  header 4 " AVBf" $= 0= if false exit then
+  header d# 20 + be-x@ true
+;
+
+: chained ( name len flags -- hdr | 0 )
+  1 and if open-part else open-slot then 0= if 0 exit then
+  footer-pos 0= if 0 else then
+  read-vbmeta
+;
+
+: walk-vbmeta ( hdr -- )
+  dup d# 256 + over d# 12 + be-x@ +    ( hdr aux )
+  over d# 96 + be-x@ + swap d# 104 + be-x@ bounds
+  begin 2dup > while                   ( end desc )
+    dup be-x@ 4 = if
+      dup d# 92 + over d# 20 + be-l@ 2 pick d# 28 + be-l@
+      chained ?dup if recurse then
+    then
+    dup 8 + be-x@ d# 16 + dup d# 16 < if 3drop exit then +
+  repeat
+  2drop
+;
+
+: hex-digit ( n -- c ) dup d# 9 > if h# 57 else h# 30 then + ;
+
+: digest$ ( -- str len )
+  d# 32 0 do
+    digest i + c@ dup 4 rshift hex-digit digest-hex i 2* + c!
+    h# f and hex-digit digest-hex i 2* + 1+ c!
+  loop
+  digest-hex d# 64
+;
+
+: vbmeta-params ( -- )
+  " orange" " androidboot.verifiedbootstate" param
+  " unlocked" " androidboot.vbmeta.device_state" param
+  0 to vbmeta-len
+  " vbmeta" open-slot 0= if exit then
+  0 read-vbmeta ?dup 0= if exit then
+  dup d# 120 + be-l@ to vbmeta-flags
+  walk-vbmeta
+  vbmeta-flags 3 and if
+    " disabled"
+  else
+    " enforcing"
+  then " androidboot.veritymode" param
+  vbmeta-flags 2 and if exit then
+  vbmeta vbmeta-len digest sha256-xt execute
+  vbmeta-len (.d) " androidboot.vbmeta.size" param
+  " sha256" " androidboot.vbmeta.hash_alg" param
+  digest$ " androidboot.vbmeta.digest" param
+;
+
+\ ---------------------------------------------------------------------------
+
+d# 36 buffer: uuid-buf
+0 value uuid-pos
+
+: uuid-byte ( b -- )
+  uuid-pos dup d# 8 = over d# 13 = or over d# 18 = or swap d# 23 = or if
+    h# 2d uuid-buf uuid-pos + c! uuid-pos 1+ to uuid-pos
+  then
+  dup 4 rshift hex-digit uuid-buf uuid-pos + c!
+  h# f and hex-digit uuid-buf uuid-pos + 1+ c!
+  uuid-pos 2 + to uuid-pos
+;
+
+create uuid-order 3 c, 2 c, 1 c, 0 c, 5 c, 4 c, 7 c, 6 c,
+  8 c, 9 c, d# 10 c, d# 11 c, d# 12 c, d# 13 c, d# 14 c, d# 15 c,
+
+: uuid$ ( guid -- str len )
+  0 to uuid-pos
+  d# 16 0 do uuid-order i + c@ over + c@ uuid-byte loop drop
+  uuid-buf d# 36
+;
+
+: system-params ( -- )
+  slot if " _b" else " _a" then " androidboot.slot_suffix" param
+  recovery? 0= if " 1" " androidboot.force_normal_boot" param then
+  " boot" open-slot if
+    part-entry d# 16 + uuid$ " androidboot.boot_part_uuid" param
+  then
+;
+
+\ What starts with androidboot. belongs into the boot configuration
+: user-params ( args alen -- )
+  begin dup while
+    bl left-parse-string               ( rest rlen word wlen )
+    2dup " androidboot." begins? if
+      h# 3d left-parse-string param
+    else
+      cmd-word+
+    then
+  repeat
+  2drop
+;
+
+: set-chosen ( str len name nlen -- )
+  2swap encode-string 2swap
+  " /chosen" find-package 0= if 2drop 2drop exit then
+  property-xt execute
+;
+
+: (load-android) ( args alen -- )
+  load-base-xt execute to kernel
+  0 to cmdline-len  0 to vendor-version
+  read-table
+  read-misc
+  ." Loading Android" recovery? if ."  recovery" then
+  ."  from slot " slot h# 61 + emit cr
+  read-kernel
+  read-vendor
+  read-generic
+  start-config
+  system-params
+  vbmeta-params
+  user-params
+  finish-config
+  cmdline cmdline-len " bootargs" set-chosen
+  disk-str disk-len " bootpath" set-chosen
+;
+
+: load-android ( args alen -- ok? )
+  /page alloc-mem to header
+  /cmdline alloc-mem to cmdline
+  /vbmeta alloc-mem to vbmeta
+  ['] (load-android) catch if 2drop false else true then
+  close-part free-table
+  vbmeta /vbmeta free-mem
+  cmdline /cmdline free-mem
+  header /page free-mem
+;
+
+\ The arguments are for the kernel, after its own
+: start-android ( disk dlen args alen -- )
+  2swap dup d# 200 > find-efi 0= or if 2drop 2drop exit then
+  to disk-len to disk-str
+  load-android 0= if exit then
+  initrd initrd-end over - initrd-xt execute 0= if
+    ." Android: no memory for the RAM disk" cr exit
+  then
+  /kernel set-size-xt execute
+  init-program-xt execute
+  go-xt execute
+;
+
+\ boot-android [device] [arguments for the kernel]
+: boot-android ( "line<cr>" -- )
+  h# 0a parse-xt execute
+  begin dup if over c@ bl <= else false then while 1 /string repeat
+  begin dup if 2dup + 1- c@ bl <= else false then while 1- repeat
+  bl left-parse-string dup 0= if 2drop " disk" then
+  2swap start-android
+;
+
+" boot-android" ['] boot-android (is-user-word)
+" (boot-android)" ['] start-android (is-user-word)
+
+end0

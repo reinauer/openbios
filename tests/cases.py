@@ -1170,6 +1170,138 @@ def test_boot_default(t, kind):
             equal(c.command('depth .').split()[0], '0', 'depth')
 
 
+class Android:
+    """A disk with Android boot images. The kernel is image.efi_kernel."""
+
+    def __init__(self, t, **options):
+        arch = {'amd64': 'x86_64', 'arm64': 'aarch64'}.get(t.machine.target)
+        if not arch:
+            raise Skip('the test program is for x86_64 and arm64')
+        version = options.get('version', 4)
+        kernel = image.efi_kernel(arch)
+        self.vbmeta = image.android_vbmeta(image.android_chain('boot'),
+                                           options.get('flags', 0))
+        self.chained = image.android_vbmeta(b'')
+        parts = [('misc', image.android_misc(options.get('slots'),
+                                             options.get('command', '')))]
+        for slot in 'ab':
+            boot = image.android_boot(kernel, b'', 'generic-' + slot, version)
+            parts += [
+                ('boot_' + slot, image.android_footer(boot, self.chained,
+                                                      1 << 20)),
+                ('init_boot_' + slot, image.android_boot(
+                    b'', b'(generic %s)' % slot.encode(), '', version)),
+                ('vendor_boot_' + slot, image.android_vendor_boot(
+                    [(1, b'(platform)'), (2, b'(recovery)'), (3, b'(dlkm)')],
+                    'vendor bootconfig', b'androidboot.hardware=test\n',
+                    version)),
+                ('vbmeta_' + slot, self.vbmeta.ljust(65536, b'\0'))]
+        self.parts = [(image.BASIC, contents, name)
+                      for name, contents in parts]
+        self.disk = image.gpt(self.parts)
+
+    @staticmethod
+    def start(c, line='boot-android disk'):
+        """The slot, the command line and the RAM disk of what has started"""
+        out = c.command(line)
+        m = re.search(r'Loading Android(?: recovery)? from slot (.)\s+'
+                      r'(.*?)\|(.*)\|', out, re.S)
+        assert m, out
+        equal(c.command('depth .').split()[0], '0', 'depth')
+        return m.groups()
+
+
+def boot_config(disk):
+    """Splits RAM disk and boot configuration, and checks the end"""
+    start = disk.index('androidboot.')
+    params, end = disk[start:].rsplit(';', 2)[0] + ';', disk[-20:]
+    data = params.replace(';', '\n').encode()
+    # The kernel program prints bytes that are no text as question marks
+    numbers = struct.pack('<II', len(data), sum(data))
+    shown = ''.join(chr(b) if 32 <= b < 127 else ';' if b == 10 else '?'
+                    for b in numbers)
+    equal(end, shown + '#BOOTCONFIG;', 'end of the boot configuration')
+    return disk[:start], dict(
+        (key, value.strip('"')) for key, value in
+        (line.split('=', 1) for line in params.split(';') if line))
+
+
+@case('android', 'efi', params=first_disk)
+def test_android(t, kind):
+    """Android starts from its boot partitions, with everything that it wants
+    to know."""
+    android = Android(t)
+    with t.boot(t.disk(kind, android.disk)) as c:
+        for _ in range(2):
+            slot, line, disk = android.start(
+                c, 'boot-android disk quiet androidboot.mine=1 last')
+            equal(slot, 'a', 'slot')
+            equal(line, 'vendor bootconfig generic-a quiet last', 'command line')
+            disks, params = boot_config(disk)
+            # Without what is only for the recovery system
+            equal(disks, '(platform)(dlkm)(generic a)', 'RAM disks')
+            digest = hashlib.sha256(android.vbmeta + android.chained)
+            equal(params, {
+                'androidboot.hardware': 'test',
+                'androidboot.slot_suffix': '_a',
+                'androidboot.force_normal_boot': '1',
+                'androidboot.boot_part_uuid':
+                    '00000000-0000-0000-0000-000000000002',
+                'androidboot.verifiedbootstate': 'orange',
+                'androidboot.vbmeta.device_state': 'unlocked',
+                'androidboot.veritymode': 'enforcing',
+                'androidboot.vbmeta.size':
+                    str(len(android.vbmeta + android.chained)),
+                'androidboot.vbmeta.hash_alg': 'sha256',
+                'androidboot.vbmeta.digest': digest.hexdigest(),
+                'androidboot.mine': '1'}, 'boot configuration')
+        out = c.command('boot-android nothing')
+        assert 'Android: Cannot open the disk' in out, out
+
+
+@case('android-slots', 'efi', params=first_disk)
+def test_android_slots(t, kind):
+    """A new system that does not say that it works gets only some tries."""
+    android = Android(t, slots=[(14, 0, 1), (15, 2, 0)])
+    with t.boot(t.disk(kind, android.disk)) as c:
+        for wanted in 'bbaa':
+            slot, line, disk = android.start(c)
+            equal(slot, wanted, 'slot')
+            assert 'generic-' + wanted in line, line
+            assert '(generic %s)' % wanted in disk, disk
+            assert 'slot_suffix="_%s"' % wanted in disk, disk
+
+
+@case('android-recovery', 'efi', params=first_disk)
+def test_android_recovery(t, kind):
+    """Android asks for the recovery system in the partition misc."""
+    android = Android(t, command='boot-recovery')
+    with t.boot(t.disk(kind, android.disk)) as c:
+        _, _, disk = android.start(c)
+        assert '(platform)(recovery)(dlkm)(generic a)' in disk, disk
+        assert 'force_normal_boot' not in disk, disk
+    android = Android(t, command='bootonce-bootloader')
+    with t.boot(t.disk(kind, android.disk)) as c:
+        out = c.command('boot-android disk')
+        assert 'restarted for the boot loader' in out, out
+        android.start(c)
+
+
+@case('android-old', 'efi', params=first_disk)
+def test_android_old(t, kind):
+    """Version 3 has everything in the command line. Without verification,
+    there is no digest."""
+    android = Android(t, version=3, flags=2)
+    with t.boot(t.disk(kind, android.disk)) as c:
+        _, line, disk = android.start(c)
+        equal(disk, '(platform)(recovery)(dlkm)(generic a)', 'RAM disk')
+        words = line.split()
+        for word in ('vendor', 'generic-a', 'androidboot.slot_suffix=_a',
+                     'androidboot.veritymode=disabled'):
+            assert word in words, line
+        assert 'digest' not in line, line
+
+
 @case('uefi-path', 'efi', params=first_disk)
 def test_uefi_path(t, kind):
     """A program knows from which file it is. Without that, shim does not find
