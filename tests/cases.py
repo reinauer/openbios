@@ -3103,6 +3103,11 @@ def test_fcode_loader(t):
         out = c.command('go')
         assert 'FCode' in out and 'Forth' in out, out
         equal(number(c, 'runs'), 1, 'starts of the program')
+        # Sun's tokenizer writes the format 3 instead of 8
+        c.command('3 block 1+ c!')
+        c.command('block to load-base %x !load-size init-program' % len(code))
+        c.command('go')
+        equal(number(c, 'runs'), 2, 'starts with the format 3')
 
 
 @case('flash', 'flash')

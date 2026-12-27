@@ -100,8 +100,9 @@ external
   dup c@ fcode-magic? 0= if
     drop false exit
   then
-  \ IEEE 1275 FCode header: byte 1 is format (0x08), bytes 4..7 are length >= 8
-  dup 1+ c@ h# 08 <> if
+  \ Byte 1 is the format, 8 in IEEE 1275. The tokenizer of Sun writes a 3, which
+  \ is what the boot blocks of Solaris have. Bytes 4..7 are the length, >= 8.
+  dup 1+ c@ dup h# 08 = swap 3 = or 0= if
     drop false exit
   then
   4 + get-be32 8 u>=
