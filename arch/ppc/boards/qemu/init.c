@@ -469,7 +469,31 @@ cpu_970_init(const struct cpudef *cpu)
     mtspr(S_HIOR, 0);
 }
 
+/* The 603 family. All have 128 sets of cache lines, and 64 TLB entries that
+ * start.S loads. */
+#define CPU_603(version, model, cache) { \
+        .iu_version = version, \
+        .name = "PowerPC," model, \
+        .icache_size = cache, \
+        .dcache_size = cache, \
+        .icache_sets = 0x80, \
+        .dcache_sets = 0x80, \
+        .icache_block_size = 0x20, \
+        .dcache_block_size = 0x20, \
+        .tlb_sets = 0x20, \
+        .tlb_size = 0x40, \
+        .initfn = cpu_750_init, \
+    }
+
 static const struct cpudef ppc_defs[] = {
+    CPU_603(0x00030000, "603", 0x2000),
+    CPU_603(0x00060000, "603e", 0x4000),
+    CPU_603(0x00070000, "603ev", 0x4000),
+    CPU_603(0x00810000, "G2", 0x4000),
+    CPU_603(0x00830000, "e300", 0x8000),        /* e300c1 */
+    CPU_603(0x00840000, "e300", 0x4000),        /* e300c2 */
+    CPU_603(0x00850000, "e300", 0x4000),        /* e300c3 */
+    CPU_603(0x00860000, "e300", 0x8000),        /* e300c4 */
     {
         .iu_version = 0x00040000,
         .name = "PowerPC,604",

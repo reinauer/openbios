@@ -2315,14 +2315,22 @@ def test_map_in(t):
         assert checked, addrs
 
 
-@case('cpu', 'mac', params=lambda m: ['750fx', '750gx', '7400', '7410']
+@case('cpu', 'mac', params=lambda m: ['750fx', '750gx', '7400', '7410', '603',
+                                      '603e', '603r', 'g2', 'e300c1', 'e300c4']
       if m.name == 'ppc-g3beige' else [])
 def test_cpu(t, cpu):
-    """The number of the 750FX is higher than those of many 64-bit CPUs."""
+    """The number of the 750FX is higher than those of many 64-bit CPUs. The
+    603 family needs our help to find a page."""
     with t.boot(['-cpu', cpu]) as c:
         equal(number(c, '1 1+'), 2, 'sum')
         equal('64-bit' in c.command('dev /cpus/@0 .properties device-end'),
               False, '64-bit')
+        # More pages than the TLB has entries, and one that is not there
+        c.command(': pages load-base 200000 bounds ;')
+        c.command(': fill-pages pages do i i ! 1000 +loop ;')
+        c.command(': check-pages 0 pages do i @ i <> - 1000 +loop ;')
+        equal(number(c, 'hex fill-pages check-pages'), 0, 'wrong pages')
+        equal(number(c, '70000000 lpeek'), 0, 'an address without memory')
 
 
 @case('serial-absent', 'smbios')

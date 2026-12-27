@@ -690,6 +690,13 @@ setup_mmu(unsigned long ramsize)
 
     patch_rfi();
 
+#ifndef __powerpc64__
+    /* The TLB may start with anything in it. The low bits choose the entry */
+    for (i = 0; i < 64; i++)
+        asm volatile("tlbie %0" :: "r" (i << 12));
+    asm volatile("sync");
+#endif
+
     /* Enable MMU */
 
     mtmsr(mfmsr() | MSR_IR | MSR_DR);

@@ -270,6 +270,61 @@
 
 #endif /* !CONFIG_PPC_64BITSUPPORT */
 
+#ifndef __powerpc64__
+
+/* The 603 family, which includes the e300, does not look into the hash table
+ * itself. It computes where the entry should be, and what it looks like. r0 to
+ * r3 are other registers than usual in these handlers, and SRR1 has a copy of
+ * cr0. We never use the second place that the hash table has for a page.
+ */
+#define SPR_DMISS	976
+#define SPR_DCMP	977
+#define SPR_HASH1	978
+#define SPR_IMISS	980
+#define SPR_ICMP	981
+#define SPR_RPA		982
+
+/* Continues with the address in r0, or at 2: */
+.macro TLB_SEARCH cmp, miss
+	mfspr	r2,SPR_HASH1
+	mfspr	r3,\cmp
+	mfctr	r0
+	li	r1,8
+	mtctr	r1
+	addi	r2,r2,-8
+1:	lwzu	r1,8(r2)
+	cmpw	r1,r3
+	bdnzf	eq,1b
+	mtctr	r0
+	bne	2f
+	lwz	r1,4(r2)
+	ori	r1,r1,0x180			/* referenced and changed */
+	mtspr	SPR_RPA,r1
+	mfsrr1	r3
+	mtcrf	0x80,r3
+	mfspr	r0,\miss
+.endm
+
+/* The upper half of SRR1 is about the miss. In the MSR, the bit for a store
+ * would turn on little-endian exceptions. */
+.macro TLB_RETURN
+	rlwinm	r3,r3,0,16,31
+	mtsrr1	r3
+	rfi
+.endm
+
+/* Continue as if the CPU had searched. r3: old SRR1, r2: new one */
+.macro TLB_FAULT
+	mtsrr1	r2
+	mtcrf	0x80,r3
+	mfmsr	r0
+	xoris	r0,r0,0x2			/* back to the usual r0 to r3 */
+	mtmsr	r0
+	isync
+.endm
+
+#endif
+
 /************************************************************************/
 /*	vectors								*/
 /************************************************************************/
@@ -335,9 +390,43 @@ ILLEGAL_VECTOR( 0xd00 )
 ILLEGAL_VECTOR( 0xe00 )
 ILLEGAL_VECTOR( 0xf00 )
 ILLEGAL_VECTOR( 0xf20 )
+#ifdef __powerpc64__
 ILLEGAL_VECTOR( 0x1000 )
 ILLEGAL_VECTOR( 0x1100 )
 ILLEGAL_VECTOR( 0x1200 )
+#else
+VECTOR( 0x1000, "ITLB miss" ):
+	TLB_SEARCH	SPR_ICMP, SPR_IMISS
+	tlbli	r0
+	TLB_RETURN
+2:	mfsrr1	r3				/* not there: as an ISI */
+	rlwinm	r2,r3,0,16,31
+	oris	r2,r2,0x4000
+	TLB_FAULT
+	b	real_isi
+
+VECTOR( 0x1100, "DTLB miss on load" ):
+	TLB_SEARCH	SPR_DCMP, SPR_DMISS
+	tlbld	r0
+	TLB_RETURN
+2:	lis	r1,0x4000			/* not there: as a DSI */
+	b	dtlb_fault
+
+VECTOR( 0x1200, "DTLB miss on store" ):
+	TLB_SEARCH	SPR_DCMP, SPR_DMISS
+	tlbld	r0
+	TLB_RETURN
+2:	lis	r1,0x4200
+dtlb_fault:
+	mtdsisr	r1
+	mfspr	r1,SPR_DMISS
+	mtdar	r1
+	mfsrr1	r3
+	rlwinm	r2,r3,0,16,31
+	TLB_FAULT
+	b	real_dsi
+#endif
+
 ILLEGAL_VECTOR( 0x1300 )
 ILLEGAL_VECTOR( 0x1400 )
 ILLEGAL_VECTOR( 0x1500 )
