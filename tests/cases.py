@@ -2584,6 +2584,20 @@ def test_interrupt_map(t):
         assert 0x15 in slots, slots
 
 
+@case('interrupt-map', 'sparc', 'pci')
+def test_sparc_interrupt_map(t):
+    """The bridges have entries as in the firmware of Sun, without the address
+    of the interrupt parent. OpenBSD takes other cells for a node."""
+    with t.boot(['-device', 'rtl8139,bus=pciB']) as c:
+        host = number(c, '" /pci" find-package drop')
+        for bridge in '/pci/pci@1', '/pci/pci@1,1':
+            entries = cells(prop(c, bridge, 'interrupt-map'))
+            assert entries and len(entries) % 6 == 0, (bridge, entries)
+            for i in range(0, len(entries), 6):
+                equal(entries[i + 4], host & 0xffffffff, bridge)
+                assert 0 < entries[i + 5] < 0x40, (bridge, entries[i:i + 6])
+
+
 @case('chosen-cpu', 'mac')
 def test_chosen_cpu(t):
     with t.boot() as c:

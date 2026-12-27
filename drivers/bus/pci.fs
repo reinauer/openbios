@@ -2365,6 +2365,8 @@ defer scan-pci-bus-vec
 \ The interrupt-map-mask ignores the function, so the entries must too
 : imap-slot ( bdf -- bdf' ) h# 700 invert and ;
 
+\ Operating systems for these machines expect the maps in the format of Sun's
+\ firmware, which leaves out the address cells of the interrupt parent.
 : build-simba-b-interrupt-map ( simba-ph -- )
   0 to prop-acc-len
   child to sb-child
@@ -2380,7 +2382,6 @@ defer scan-pci-bus-vec
               0 pci-space-cfg sb-bdf imap-slot 0 0 encode-pci-phys
               sb-pin encode-int encode+
               pci-host-ph encode-int encode+
-              0 encode-int encode+ 0 encode-int encode+ 0 encode-int encode+
               sb-bdf d# 11 rshift 2 lshift sb-pin + 1- h# 10 + h# 1f and
               encode-int encode+
               append-prop
@@ -2418,11 +2419,9 @@ defer scan-pci-bus-vec
     \ Interrupt map for onboard NIC (1:1.0 -> 0x21) & IDE (1:3.0 -> 0x20)
     0 pci-space-cfg h# 010800 0 0 encode-pci-phys
     1 encode-int encode+ pci-host-ph encode-int encode+
-    0 encode-int encode+ 0 encode-int encode+ 0 encode-int encode+
     h# 21 encode-int encode+
     0 pci-space-cfg h# 011800 0 0 encode-pci-phys encode+
     1 encode-int encode+ pci-host-ph encode-int encode+
-    0 encode-int encode+ 0 encode-int encode+ 0 encode-int encode+
     h# 20 encode-int encode+
     " interrupt-map" property
     h# 00fff800 encode-int 0 encode-int encode+ 0 encode-int encode+
