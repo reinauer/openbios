@@ -65,6 +65,13 @@ ucell ofmem_arch_get_virt_top(void)
 	return (ucell)OFMEM_VIRT_TOP;
 }
 
+/* The last address that the property "available" lists. We allocate nothing
+   above OFMEM_VIRT_TOP, but Solaris does, and counts its pages there. */
+ucell ofmem_arch_get_last_virt(void)
+{
+	return (ucell)-1;
+}
+
 ucell ofmem_arch_get_iomem_base(void)
 {
 	return (ucell)&_iomem;
@@ -358,6 +365,9 @@ void ofmem_init( void )
 
         /* Map the memory */
         ofmem_map_page_range(PAGE_SIZE, PAGE_SIZE, 0x800000, 0x36);
+
+	/* The MMU has only 44 bits of virtual address: nobody can use the hole */
+	ofmem_claim_virt(VA_HOLE_START, VA_HOLE_END - VA_HOLE_START, 0);
 
 	if (!(retained->magic == RETAIN_MAGIC)) {
 		OFMEM_TRACE("ofmem_init: no retained magic found, creating\n");

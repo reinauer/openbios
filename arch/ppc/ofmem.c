@@ -166,6 +166,12 @@ ucell ofmem_arch_get_virt_top(void)
     return IO_BASE;
 }
 
+/* The last address that the property "available" lists */
+ucell ofmem_arch_get_last_virt(void)
+{
+	return ofmem_arch_get_virt_top() - 1;
+}
+
 void ofmem_arch_unmap_pages(ucell virt, ucell size)
 {
     /* kill page mappings in provided range */

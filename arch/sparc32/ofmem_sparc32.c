@@ -66,6 +66,12 @@ ucell ofmem_arch_get_virt_top(void)
 	return (ucell)OFMEM_VIRT_TOP;
 }
 
+/* The last address that the property "available" lists */
+ucell ofmem_arch_get_last_virt(void)
+{
+	return ofmem_arch_get_virt_top() - 1;
+}
+
 ucell ofmem_arch_get_iomem_base(void)
 {
 	return pointer2cell(&_end);

@@ -4342,6 +4342,27 @@ def test_sparc64_cpu(t, cpu):
               100000000, 'stick-frequency')
 
 
+@case('virt-available', params=lambda m: ('top',)
+      if m.name == 'sparc64-sun4u' else ())
+def test_virt_available(t, _):
+    """Solaris counts the pages it has mapped from the gaps in this list, also
+    those above the addresses that we allocate."""
+    with t.boot([]) as c:
+        def free():
+            value = prop(c, '/virtual-memory', 'available')
+            return struct.unpack('>%dQ' % (len(value) // 8), value)
+
+        old = free()
+        equal(old[-2:], (0xfffff80000000000, 0x80000000000), 'above the hole')
+        equal(old[-4] + old[-3], 0x80000000000, 'below the hole')
+        c.command('" /virtual-memory" open-dev value mmu')
+        c.command('30000000000 2000 0 " claim" mmu $call-method .')
+        assert (0x30000002000, 0x80000000000 - 0x30000002000) in \
+            zip(free()[::2], free()[1::2])
+        c.command('30000000000 2000 " release" mmu $call-method')
+        equal(free(), old, 'after the release')
+
+
 @case('client-tte', params=lambda m: ('trap',)
       if m.name == 'sparc64-sun4u' else ())
 def test_client_tte(t, _):
