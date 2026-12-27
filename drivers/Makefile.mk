@@ -17,9 +17,9 @@ GFX_IDS := 1916 191e 1926 5916 5917 591c 591e 5926 3ea0 3ea5 9b41 9bca
 # Format: source:module[:alias...]
 # PCI drivers are registered under their IEEE 1275 compatible names so the
 # generic PCI bus stack can dispatch them dynamically by walking "compatible".
-drv-fcode-$(CONFIG_DRIVER_PCI)        += pci.fs:pci
-drv-fcode-$(CONFIG_DRIVER_OBIO)       += obio.fs:obio
-drv-fcode-$(CONFIG_DRIVER_SBUS)       += sbus.fs:sbus
+drv-fcode-$(CONFIG_DRIVER_PCI)        += bus/pci.fs:pci
+drv-fcode-$(CONFIG_DRIVER_OBIO)       += bus/obio.fs:obio
+drv-fcode-$(CONFIG_DRIVER_SBUS)       += bus/sbus.fs:sbus
 drv-fcode-$(CONFIG_DRIVER_ESP)        += storage/esp.fs:esp
 drv-fcode-$(CONFIG_DRIVER_FLOPPY)     += storage/floppy.fs:floppy
 drv-fcode-$(CONFIG_DRIVER_IDE)        += storage/ide.fs:ide:pciclass,0101
@@ -69,8 +69,8 @@ drv-fcode-$(CONFIG_DRIVER_MACIO)      += cuda.fs:cuda
 drv-fcode-$(CONFIG_DRIVER_MACIO)      += pmu.fs:pmu
 drv-fcode-$(CONFIG_DRIVER_MACIO)      += macio.fs:pci106b,10:pci106b,17:pci106b,22
 drv-fcode-$(CONFIG_DRIVER_MACIO)      += sungem.fs:pci106b,21
-drv-fcode-$(CONFIG_DRIVER_EBUS)       += ebus.fs:pci108e,1000
-drv-fcode-$(CONFIG_PPC)               += i82378.fs:pci8086,484
+drv-fcode-$(CONFIG_DRIVER_EBUS)       += bus/ebus.fs:pci108e,1000
+drv-fcode-$(CONFIG_PPC)               += bus/i82378.fs:pci8086,484
 drv-fcode-$(CONFIG_DRIVER_PCI)        += usb/usbhid.fs:usbhid
 drv-fcode-$(CONFIG_DRIVER_PCI)        += usb/usbmouse.fs:usbmouse
 drv-fcode-$(CONFIG_DRIVER_PCI)        += usb/usbhub.fs:usbhub

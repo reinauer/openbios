@@ -38,8 +38,8 @@ struct hwdef {
     int machine_id_low, machine_id_high;
 };
 
-/* What is needed before the device tree exists. drivers/obio.fs and
- * drivers/sbus.fs know the other devices. */
+/* What is needed before the device tree exists. drivers/bus/obio.fs and
+ * drivers/bus/sbus.fs know the other devices. */
 static const struct hwdef hwdefs[] = {
     /* SS-5 */
     {
