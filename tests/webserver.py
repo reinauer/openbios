@@ -66,6 +66,7 @@ class WebServer(threading.Thread):
         self.swap = swap
         self.ip6 = ip6
         self.client6 = None     # the address
+        self.groups = set()     # that it listens to
         self.neighbour = False  # has it told us its Ethernet address?
         self.held = None
         self.count = 0
@@ -135,6 +136,9 @@ class WebServer(threading.Thread):
     def receive6(self, data):
         size, protocol, hops = struct.unpack('>HBB', data[4:8])
         source, to, body = data[8:24], data[24:40], data[40:40 + size]
+        if protocol == 0:
+            self.report(source, to, hops, body)
+            return
         if checksum(data[8:40] + struct.pack('>II', size, protocol) + body):
             self.errors.append('wrong checksum of protocol %d' % protocol)
         if protocol == 58:
@@ -166,8 +170,21 @@ class WebServer(threading.Thread):
         elif protocol == 6:
             self.tcp(body)
 
+    def report(self, source, to, hops, data):
+        """The groups that the client listens to, MLD version 2"""
+        body = data[8:]
+        if (data[:8] != b'\x3a\0\5\2\0\0\1\0' or hops != 1 or
+                to != bytes.fromhex('ff02' + '0' * 26 + '16') or
+                body[:2] != b'\x8f\0' or body[6:12] != b'\0\1\4\0\0\0' or
+                checksum(source + to + struct.pack('>II', len(body), 58) +
+                         body)):
+            self.errors.append('wrong report of groups: ' + data.hex())
+        self.groups.add(body[12:28])
+
     def who_is_client(self):
         group = bytes.fromhex('ff0200000000000000000001ff') + self.client6[13:]
+        if group not in self.groups:
+            return              # like switches and access points that filter
         self.send_ip6(58, ROUTER6, group, struct.pack(
             '>BBHI', 135, 0, 0, 0) + self.client6 + b'\1\1' + SERVER_MAC)
 

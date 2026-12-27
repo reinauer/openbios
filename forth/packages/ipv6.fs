@@ -116,10 +116,12 @@ false instance value nd-done?
   tx d# 22 + ip6!  tx d# 38 + ip6!
 ;
 
+h# ff value hop-limit
+
 : send-ip6 ( len protocol dst-mac -- )
   h# 86dd ethernet-header              ( len protocol )
   h# 60000000 tx >l3 + net-l!
-  tx d# 20 + c!  h# ff tx d# 21 + c!
+  tx d# 20 + c!  hop-limit tx d# 21 + c!
   dup tx d# 18 + net-w!
   d# 54 + send-frame
 ;
@@ -152,9 +154,25 @@ false instance value nd-done?
   d# 13 + group-ip d# 13 + 3 move  group-ip
 ;
 
+\ Tell the network that we listen to the group for our addresses (MLD version
+\ 2). There are access points and switches that do not pass on questions for
+\ us before that.
+: send-report ( -- )
+  icmp6 d# 36 erase
+  \ A header with the option "router alert", then the report
+  h# 3a000502 icmp6 net-l!  h# 100 icmp6 6 + net-w!
+  d# 143 icmp6 8 + c!  1 icmp6 d# 14 + net-w!
+  4 icmp6 d# 16 + c!  my-ll solicited icmp6 d# 20 + ip6!
+  h# 16 all-nodes ip6-addresses
+  0 tx d# 22 + d# 32 sum16 d# 58 + d# 28 + icmp6 8 + d# 28 sum16
+  fold h# ffff xor icmp6 d# 10 + net-w!
+  1 to hop-limit  d# 36 0 group-ip multicast-mac send-ip6  h# ff to hop-limit
+;
+
 : mac-option ( type addr -- ) tuck c!  1 over 1+ c!  2+ my-mac swap 6 move ;
 
 : send-ns ( -- )
+  send-report
   nd-ip solicited ip6-addresses
   icmp6 d# 32 erase  d# 135 icmp6 c!
   nd-ip icmp6 8 + ip6!  1 icmp6 d# 24 + mac-option
@@ -162,6 +180,7 @@ false instance value nd-done?
 ;
 
 : send-rs ( -- )
+  send-report
   2 all-nodes ip6-addresses
   icmp6 d# 16 erase  d# 133 icmp6 c!  1 icmp6 8 + mac-option
   d# 16 group-ip multicast-mac send-icmp6
@@ -259,7 +278,11 @@ false instance value nd-done?
   rx-len d# 54 < if false exit then
   rx d# 14 + c@ 4 rshift 6 <> if false exit then
   rx d# 18 + net-w@ dup to nd-len  d# 54 + rx-len > if false exit then
-  rx d# 20 + c@ d# 58 = if handle-icmp6 then
+  rx d# 20 + c@ case
+    d# 58 of handle-icmp6 endof
+    \ Behind the option "router alert": who listens to groups?
+    0 of nd net-w@ h# 3a00 = nd 8 + c@ d# 130 = and if send-report then endof
+  endcase
   ip6?
 ;
 
