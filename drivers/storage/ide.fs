@@ -1111,6 +1111,9 @@ false value pio-write?
       new-device
       i encode-int " reg" property
       drv-type type-atapi = if " cdrom" else " disk" then device-name
+      \ Solaris finds its driver by this
+      drv-type type-atapi = if " ide-cdrom" else " ide-disk" then
+      encode-string " compatible" property
       " block" device-type
       cur-drv ide-bind-drive
       quiesce-add-xt ?dup if

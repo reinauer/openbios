@@ -336,6 +336,10 @@ headerless
   cfg-bar0 bar-prefetch?
 ;
 
+: ndrv? ( -- flag )
+  " driver,AAPL,MacOS,PowerPC" get-my-property if false else 2drop true then
+;
+
 : qemu-vga-driver-init
   vga-id? to qemu-vga?
   usable? 0= if exit then
@@ -366,6 +370,8 @@ headerless
   mode-props
 
   \ Is the VGA NDRV driver enabled? (PPC only)
+  \ It is only for QEMU's own card, and the ROM may have brought a driver
+  qemu-vga? ndrv? 0= and if
   " /options" find-package drop s" vga-ndrv?" rot get-package-property not if
     decode-string 2swap 2drop    \ ( addr len )
     s" true" drop -rot comp 0= if
@@ -374,6 +380,7 @@ headerless
         encode-string " driver,AAPL,MacOS,PowerPC" property
       then
     then
+  then
   then
 
   ['] qemu-vga-driver-install is-install
