@@ -1261,9 +1261,11 @@ def test_android(t, kind):
 
 @case('android-slots', 'efi', params=first_disk)
 def test_android_slots(t, kind):
-    """A new system that does not say that it works gets only some tries."""
-    android = Android(t, slots=[(14, 0, 1), (15, 2, 0)])
+    """A new system that does not say that it works gets only some tries. The
+    first one is used when the machine starts."""
+    android = Android(t, slots=[(14, 0, 1), (15, 3, 0)])
     with t.boot(t.disk(kind, android.disk)) as c:
+        assert 'Loading Android from slot b' in c.text(), c.text()
         for wanted in 'bbaa':
             slot, line, disk = android.start(c)
             equal(slot, wanted, 'slot')
@@ -1282,8 +1284,9 @@ def test_android_recovery(t, kind):
         assert 'force_normal_boot' not in disk, disk
     android = Android(t, command='bootonce-bootloader')
     with t.boot(t.disk(kind, android.disk)) as c:
-        out = c.command('boot-android disk')
-        assert 'restarted for the boot loader' in out, out
+        # This start was the one that the machine makes by itself
+        assert 'restarted for the boot loader' in c.text(), c.text()
+        assert 'Loading Android' not in c.text(), c.text()
         android.start(c)
 
 
@@ -1300,6 +1303,30 @@ def test_android_old(t, kind):
                      'androidboot.veritymode=disabled'):
             assert word in words, line
         assert 'digest' not in line, line
+
+
+@case('menu-gpt', 'efi', params=first_disk)
+def test_menu_gpt(t, kind):
+    """The menu finds an EFI system partition behind many others, as Android
+    and ChromeOS have it, and the boot partitions of Android."""
+    if t.machine.target != 'amd64':
+        raise Skip('the test program is for x86_64')
+    app = image.efi_app('x86_64', 'Hello from UEFI\r\n')
+    esp = image.fat16({'EFI/BOOT/BOOTX64.EFI': app})
+    android = Android(t)
+    disk = image.gpt(android.parts + [(image.BASIC, bytes(512))] * 3 +
+                     [(image.ESP, esp)])
+    with t.boot(t.disk(kind, disk)) as c:
+        for wanted, answer in (('Android', 'vendor bootconfig generic-a'),
+                               (':%d)' % (len(android.parts) + 4),
+                                'Hello from UEFI')):
+            start = len(c.log)
+            c.key('boot-menu\r', 'Prompt: ', 40)
+            lines = [l for l in c.text(start).split('\n') if wanted in l]
+            assert len(lines) == 1, c.text(start)
+            c.key(lines[0].split()[0], answer)
+            c.key(' ', 'Prompt: ')
+            c.key('q', '0 > ')
 
 
 @case('uefi-path', 'efi', params=first_disk)

@@ -1021,6 +1021,7 @@ h# 40 constant FLAG-WIFI
 h# 20 constant FLAG-RAW                 \ no file system that we know
 h# 80 constant FLAG-SETUP
 h# 100 constant FLAG-WEB                \ from the internet
+h# 200 constant FLAG-ANDROID            \ Android boot partitions
 
 0 constant MEDIA-HDD
 1 constant MEDIA-CD
@@ -1421,7 +1422,7 @@ d# 240 buffer: part-path
 0 value cur-blk-ph
 0 value cur-try-ih
 0 value cur-raw-ih
-0 value cur-ptable    \ 0=none, 1=MBR, 2=GPT/APM
+0 value cur-ptable    \ 0=none, 1=MBR, 2=APM, 3=GPT
 d# 512 buffer: blk0-buf
 
 : probe-one-part ( part# -- found? )
@@ -1436,6 +1437,66 @@ d# 512 buffer: blk0-buf
   else
     2drop false
   then
+;
+
+\ What the menu wants to know about the partitions of a GPT
+d# 128 constant GPT-MAX
+GPT-MAX buffer: gpt-parts              \ 0=empty, 1=used, 2=EFI system partition
+false value android?
+
+create esp-guid
+  h# 28 c, h# 73 c, h# 2a c, h# c1 c, h# 1f c, h# f8 c, h# d2 c, h# 11 c,
+  h# ba c, h# 4b c, h# 00 c, h# a0 c, h# c9 c, h# 3e c, h# c9 c, h# 3b c,
+
+: raw-read ( buf len pos -- ok? )
+  " seek" cur-raw-ih ihandle>phandle find-method 0= if 3drop false exit then
+  0 swap cur-raw-ih call-package drop
+  " read" cur-raw-ih ihandle>phandle find-method 0= if 2drop false exit then
+  over >r cur-raw-ih call-package r> =
+;
+
+\ Android has the parts of its boot image in partitions with fixed names
+: vendor-boot? ( entry -- flag )
+  d# 56 + " vendor_boot_a" 0 do        ( utf16 str )
+    2dup i + c@ swap i 2* + c@ <> if 2drop false unloop exit then
+  loop
+  2drop true
+;
+
+: gpt-kind ( entry -- 0 | 1 | 2 )
+  0 d# 16 0 do over i + c@ or loop 0= if drop 0 exit then
+  esp-guid d# 16 comp if 1 else 2 then
+;
+
+\ Without a table that we can read, try the first ones
+: read-gpt ( -- )
+  gpt-parts GPT-MAX 0 fill  gpt-parts 8 1 fill
+  false to android?
+  d# 512
+  " block-size" cur-raw-ih ihandle>phandle find-method if
+    cur-raw-ih call-package d# 4096 = if drop d# 4096 then
+  then                                 ( blksize )
+  GPT-MAX d# 128 * alloc-mem swap      ( buf blksize )
+  2dup d# 512 swap raw-read if
+    over " EFI PART" comp 0= if
+      2dup 2* GPT-MAX d# 128 * swap raw-read if
+        GPT-MAX 0 do
+          over i d# 128 * +
+          dup gpt-kind gpt-parts i + c!
+          vendor-boot? if true to android? then
+        loop
+      then
+    then
+  then
+  drop GPT-MAX d# 128 * free-mem
+;
+
+\ To look into a partition takes a while, and there can be many of them. The
+\ boot loader is in an EFI system partition, wherever that is.
+: try-part? ( part# -- flag )
+  1- dup gpt-parts + c@
+  dup 2 = if 2drop true exit then
+  0<> swap 8 < and
 ;
 
 : detect-ptable ( ih -- )
@@ -1460,7 +1521,7 @@ d# 512 buffer: blk0-buf
     \ Protective GPT entry (type 0xEE in any primary slot)?
     d# 4 0 do
       blk0-buf d# 446 + i d# 16 * + d# 4 + c@ h# ee = if
-        2 to cur-ptable unloop exit
+        3 to cur-ptable read-gpt unloop exit
       then
     loop
     \ Distinguish real MBR from FAT boot sector (which also ends in 55 AA)
@@ -1560,11 +1621,26 @@ d# 512 buffer: blk0-buf
     loop
   else
     cur-ptable 2 = if
-      \ GPT / Apple Partition Map: partitions 1..8
+      \ Apple Partition Map: partitions 1..8
       d# 9 1 do
         num-entries MAX-ENTRIES >= if leave then
         i probe-one-part if dev-found 1+ to dev-found then
       loop
+    then
+    cur-ptable 3 = if
+      GPT-MAX 1+ 1 do
+        num-entries MAX-ENTRIES >= if leave then
+        i try-part? if
+          i probe-one-part if dev-found 1+ to dev-found then
+        then
+      loop
+      android? " (boot-android)" find-xt 0<> and
+      num-entries MAX-ENTRIES < and if
+        cur-devpath cur-devlen " Android" " Boot Partitions"
+        cur-media MEDIA-USB = if ICON-USB else ICON-HDD then
+        BADGE-NONE FLAG-ANDROID add-entry
+        dev-found 1+ to dev-found
+      then
     then
   then
 
@@ -2341,6 +2417,11 @@ false value boot-quiet?
 
 : boot-selected ( -- )
   cur-sel ent-path dup 0<= if 2drop exit then
+
+  cur-sel ent-flags FLAG-ANDROID and if
+    0 0 " (boot-android)" find-xt catch ?dup if .boot-error 2drop 2drop then
+    exit
+  then
 
   \ Launch EFI volumes via efi-boot when UEFI support is enabled
   cur-sel ent-flags FLAG-EFI and 0<> efi-boot-xt 0<> and if
