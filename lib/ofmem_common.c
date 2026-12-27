@@ -286,7 +286,7 @@ static void ofmem_update_translations( void )
 	ofmem_update_memory_available(s_phandle_memory, ofmem->phys_range, 
 			&phys_range_prop, &phys_range_prop_size, &phys_range_prop_used, get_ram_size() - 1);
 	ofmem_update_memory_available(s_phandle_mmu, ofmem->virt_range, 
-			&virt_range_prop, &virt_range_prop_size, &virt_range_prop_used, ofmem_arch_get_virt_top() - 1);
+			&virt_range_prop, &virt_range_prop_size, &virt_range_prop_used, ofmem_arch_get_last_virt());
 	ofmem_update_mmu_translations();
 }
 
@@ -341,9 +341,11 @@ static void join_ranges( range_t **rr )
 			break;
 
 		if( r->start + r->size - 1 >= n->start -1 ) {
-			int s = n->size + (n->start - r->start - r->size);
-			if( s > 0 )
-				r->size += s;
+			phys_addr_t last = r->start + r->size - 1;
+			phys_addr_t n_last = n->start + n->size - 1;
+
+			if( n_last > last )
+				r->size += n_last - last;
 			r->next = n->next;
 			free( n );
 			continue;
@@ -878,7 +880,8 @@ void ofmem_release_phys( phys_addr_t phys, ucell size )
                 phys, size);
 
     ofmem_t *ofmem = ofmem_arch_get_private();
-    remove_range(phys, size, &ofmem->phys_range);
+    if (remove_range(phys, size, &ofmem->phys_range) == 0)
+        ofmem_update_translations();
 }
 
 /* release memory allocated by ofmem_claim_virt */
@@ -888,7 +891,8 @@ void ofmem_release_virt( ucell virt, ucell size )
                 virt, size);
 
     ofmem_t *ofmem = ofmem_arch_get_private();
-    remove_range(virt, size, &ofmem->virt_range);
+    if (remove_range(virt, size, &ofmem->virt_range) == 0)
+        ofmem_update_translations();
 }
 
 /* release memory allocated by ofmem_claim_io */
