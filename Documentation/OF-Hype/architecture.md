@@ -42,7 +42,7 @@ children to host management.
 | AMD SVM | VMMCALL | NPT | Nested page fault |
 | Intel VT-x | VMCALL | EPT | EPT violation |
 | POWER9 HV | sc 1 | Partition radix tree | Hypervisor data storage interrupt |
-| sun4v | ta 0x80 | Explicit instruction and data TLB entries | Data TLB miss |
+| sun4v | ta 0xfd | Explicit instruction and data TLB entries | Data TLB miss |
 | Arm EL2 | HVC | Stage 2 | Data abort from EL1 |
 | RISC-V H | ECALL | Sv39x4 G-stage | Load guest-page fault |
 
@@ -56,7 +56,9 @@ call or on a timer interrupt. POWER9 uses HDEC, Arm uses the EL2
 physical timer and RV64 sets the supervisor deadline via OpenSBI.
 Niagara's guest vector saves the interrupted context and flushes its
 register windows before calling the monitor. This requires a working
-guest trap table and enabled interrupts.
+guest trap table and enabled interrupts. The [Niagara Linux
+test](architectures/sparc64.md#native-linux-test) takes over the trap
+table and runs until its own PID 1 requests a reboot.
 
 One vCPU runs at a time. The monitor polls runnable domains while
 waiting for input. The disk service runs synchronously on demand.

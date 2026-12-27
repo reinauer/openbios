@@ -49,8 +49,10 @@ The test checks the architecture, a timed sleep, the virtio disk size,
 a write to a temporary backing image, preemption and resuming the
 shell after switching to another firmware domain.
 
-The [sun4v test](architectures/sparc64.md#native-linux-entry-probe)
-checks the first Linux PROM console write separately.
+The separate [sun4v test](architectures/sparc64.md#native-linux-test)
+checks hypercall argument validation, both translation buffer sizes,
+Linux boot, a timed sleep in PID 1 and a reboot through the PROM.
+It then destroys the domain and reruns the host mapping test.
 
 ## Adding a backend
 
