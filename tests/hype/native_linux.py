@@ -35,7 +35,8 @@ def check(vm, arch):
     vm.wait(re.compile(rb'OF Hype Linux ready'), 90, start)
     vm.wait(re.compile(rb'~ # $'), 30, start)
     shell('uname -m', '\n' + arch + '\n')
-    shell('sleep 1; cat /sys/block/vda/size', '\n8192\n')
+    shell('sleep 1 && cat /sys/block/vda/size', '\n8192\n')
+    shell('dd if=/dev/vda bs=6 count=1 2>/dev/null; echo', '\nBEFORE\n')
     shell('printf OFHYPE | dd of=/dev/vda bs=512 seek=2; sync', 'records out')
     shell('echo $$ > /tmp/pid; cat /tmp/pid', '\n1\n')
     detach()
@@ -70,15 +71,18 @@ def main():
     with tempfile.TemporaryDirectory() as directory:
         temp = Path(directory)
         disk = temp / 'disk.img'
-        disk.write_bytes(bytes(4 << 20))
+        contents = bytearray(4 << 20)
+        contents[:6] = b'BEFORE'
+        disk.write_bytes(contents)
         cmd = machine(args.arch, args.build, temp)
         with host_resources(cmd, args.arch, temp, disk, args.kernel) as command, Console(command) as vm:
             try:
                 check(vm, {'arm64': 'aarch64', 'ppc64': 'ppc64le'}.get(args.arch, args.arch))
             finally:
                 print(vm.text())
-        if disk.read_bytes()[1024:1030] != b'OFHYPE':
-            raise ConsoleError('guest write missing from backing image')
+        contents[1024:1030] = b'OFHYPE'
+        if disk.read_bytes() != contents:
+            raise ConsoleError('unexpected changes to backing image')
         print('PASS', args.arch, 'Linux')
 
 
