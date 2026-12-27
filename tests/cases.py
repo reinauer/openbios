@@ -809,7 +809,7 @@ def first_disk(machine):
 
 def writable_disks(machine):
     # The drivers for the SCSI controllers of the old machines only read
-    return [k for k in machine.disks if k not in ('scsi', 'sbus')]
+    return [k for k in machine.disks if k not in ('scsi', 'lsi', 'sbus')]
 
 
 @case('fat-write', params=writable_disks)

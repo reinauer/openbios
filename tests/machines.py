@@ -114,7 +114,7 @@ MACHINES = [
     Machine('sparc32-ss5', 'sparc32', 'sparc', '-M SS-5 -m 128', SPARC,
             'sparc', big=True, disks=('sbus',)),
     Machine('sparc64-sun4u', 'sparc64', 'sparc64', '-M sun4u -m 256', SPARC,
-            'pci sparc', 64, big=True, disks=('ide', 'virtio'),
+            'pci sparc', 64, big=True, disks=('ide', 'virtio', 'lsi'),
             pci_bus='pciB',
             nics=('virtio-net-pci', 'e1000', 'rtl8139')),
 ]
@@ -124,6 +124,9 @@ DISK_ARGS = {
     'sata': ['-drive', 'if=ide,format=raw,file={}'],
     'sbus': ['-drive', 'if=scsi,format=raw,file={}'],
     'scsi': ['-drive', 'if=scsi,format=raw,file={}'],
+    'lsi': ['-device', 'lsi53c810,id=s,bus=pciB',
+            '-drive', 'if=none,id=d,format=raw,file={}',
+            '-device', 'scsi-hd,drive=d,bus=s.0'],
     'virtio': ['-drive', 'if=none,id=d,format=raw,file={}',
                '-device', 'virtio-blk-pci,drive=d'],
     'nvme': ['-drive', 'if=none,id=d,format=raw,file={}',
