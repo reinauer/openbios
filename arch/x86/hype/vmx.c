@@ -15,7 +15,7 @@
 
 enum {
 	FEATURE_CONTROL = 0x3a, VMX_BASIC = 0x480,
-	CR0_FIXED0 = 0x486, CR0_FIXED1, CR4_FIXED0, CR4_FIXED1,
+	VMX_MISC = 0x485, CR0_FIXED0, CR0_FIXED1, CR4_FIXED0, CR4_FIXED1,
 	SECONDARY = 0x48b, EPT_CAP, TRUE_PIN, TRUE_CPU, TRUE_EXIT, TRUE_ENTRY,
 	FS_BASE = 0xc0000100, GS_BASE,
 };
@@ -34,7 +34,7 @@ enum {
 	EXIT_REASON = 0x4402, INSN_LENGTH = 0x440c,
 	GUEST_ES_LIMIT = 0x4800, GDTR_LIMIT = 0x4810, IDTR_LIMIT = 0x4812,
 	GUEST_ES_ACCESS = 0x4814, INTERRUPTIBILITY = 0x4824, ACTIVITY = 0x4826,
-	GUEST_SYSENTER_CS = 0x482a,
+	GUEST_SYSENTER_CS = 0x482a, PREEMPT_TIMER = 0x482e,
 	CR0_MASK = 0x6000, CR4_MASK = 0x6002, CR0_SHADOW = 0x6004, CR4_SHADOW = 0x6006,
 	HOST_SYSENTER_CS = 0x4c00, EXIT_QUAL = 0x6400,
 	GUEST_CR0 = 0x6800, GUEST_CR3 = 0x6802, GUEST_CR4 = 0x6804,
@@ -217,15 +217,36 @@ static const char *execute(struct hype_pages *p)
 	unsigned int i;
 	uint64_t reason, rip, len, info;
 
+	unsigned int shift = read_msr(VMX_MISC) & 31;
+	uint64_t deadline = hype_ticks() + 20UL * p->khz;
+
+	if (control(PIN_CTLS, TRUE_PIN, BIT(0) | BIT(3) | BIT(6)))
+		return "VMX preemption timer unavailable";
 	/* VMCLEAR preserves the guest state and resets the launch state. */
 	for (i = 0; i < 65536; i++) {
+		uint64_t now = hype_ticks();
+
+		if (now >= deadline)
+			break;
+		if (vmwrite(PREEMPT_TIMER, ((deadline - now) >> shift) | 1))
+			return "VMX timer setup failed";
 		if (hype_vmx_enter(i != 0, &p->regs))
 			return "VM entry failed";
 		reason = vmread(EXIT_REASON);
 		rip = vmread(GUEST_RIP);
 		len = vmread(INSN_LENGTH);
 		info = vmread(EXIT_QUAL);
+		p->rip = rip;
+		p->rsp = vmread(GUEST_RSP);
+		p->flags = vmread(GUEST_RFLAGS);
+		p->cr3 = vmread(GUEST_CR3);
+		p->reason = reason;
+		p->info = reason == EXIT_EPT_VIOLATION ? vmread(GUEST_PHYS) : info;
+		p->exits++;
 		switch (reason) {
+		case 52: /* preemption timer */
+			p->preempted = 1;
+			return NULL;
 		case 10: /* CPUID */
 			hype_cpuid(&p->regs);
 			break;
@@ -251,7 +272,8 @@ static const char *execute(struct hype_pages *p)
 		if (!len || len > 15 || vmwrite(GUEST_RIP, rip + len))
 			return "Invalid VMX instruction length";
 	}
-	return "VMX exit limit";
+	p->preempted = 1;
+	return NULL;
 }
 
 static int invalidate(uint64_t ept)

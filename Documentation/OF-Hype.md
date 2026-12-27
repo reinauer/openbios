@@ -5,9 +5,8 @@ can create several domains, connect to their serial consoles and switch
 between them. Each domain has private RAM, a separate Forth dictionary
 and one virtual CPU.
 
-Use this experimental build with trusted input in an emulator. A guest
-can monopolize the boot CPU until it yields. There is no preemption,
-interrupt controller, Linux loader for domains or device assignment.
+Use this experimental build with trusted input in an emulator.
+There is no background scheduler or device assignment.
 
 ## Try it with QEMU
 
@@ -72,6 +71,8 @@ destruction.
 | `1 start-domain` | Boot the embedded image on first use or resume a stopped session. |
 | `1 console` | Attach to COM1 and display pending output or the current input line. |
 | `1 stop-domain` | Suspend the session and retain RAM and CPU state. |
+| `1 show-registers` | Show the last exit, registers and preemption count. |
+| `1 reset-domain` | Clear guest RAM and CPU state, retaining the ID and allocation in stopped state. |
 | `1 destroy-domain` | Clear a stopped or faulted domain and free its slot. |
 
 ## Inspect the backend
@@ -110,13 +111,21 @@ to the assigned allocation through NPT or EPT. The virtual board uses
 the existing PC serial driver, an emulated COM1 and a TSC clock calibrated
 against the host. Its root node exposes `domain-id`.
 
-Execution is cooperative. A running domain can be waiting for input.
+Execution is driven by the attached console. A running domain can be waiting for input.
 The guest yields with a tagged HLT on a blocking key read. The monitor
 saves general registers and x87/SSE state alongside the VMCB or VMCS.
 It resumes the guest when the host forwards a key. The console drains
 long output in chunks. Unsupported port operations fault the requesting
 domain. There is no isolation guarantee for hostile guests, no extended
-AVX context switch and no watchdog for a guest that never exits.
+AVX context switch and no concurrent execution of detached domains.
+
+To exercise preemption, define `: spin begin again ;` in a guest and
+run `spin`. Press **Ctrl-]** and use `1 show-registers` on the host.
+SVM borrows the idle xAPIC timer and intercepts physical interrupts
+(exit 0x60). Intel requires the VMX preemption timer (exit 0x34).
+Both return to the console polling loop even with guest interrupts
+disabled. Reattaching resumes the loop. Use `1 reset-domain` and
+`1 start-domain` for a cold boot instead.
 
 ### Mapping self-test
 

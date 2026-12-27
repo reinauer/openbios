@@ -1,5 +1,6 @@
 /* AMD SVM and nested paging. See COPYING for license details. */
 #include "hype.h"
+#include "../segment.h"
 #include "libc/string.h"
 #include "kernel/kernel.h"
 
@@ -12,6 +13,7 @@ static uint8_t intercept[5 * PAGE_SIZE] __attribute__((aligned(PAGE_SIZE)));
 #define MSR_VM_HSAVE	0xc0010117
 #define EFER_SVME	(1UL << 12)
 
+#define EXIT_INTR	0x60
 #define EXIT_CPUID	0x72
 #define EXIT_HLT	0x78
 #define EXIT_IOIO	0x7b
@@ -21,11 +23,11 @@ static uint8_t intercept[5 * PAGE_SIZE] __attribute__((aligned(PAGE_SIZE)));
 /* Offsets in the AMD virtual machine control block. */
 enum {
 	EXCEPTIONS = 0x008, INSTRUCTIONS = 0x010, IOPM = 0x040, MSRPM = 0x048,
-	ASID = 0x058, TLB_CONTROL = 0x05c,
+	ASID = 0x058, TLB_CONTROL = 0x05c, INT_CTL = 0x060,
 	EXIT_CODE = 0x070, EXIT_INFO_1 = 0x078, EXIT_INFO_2 = 0x080, NPT_ENABLE = 0x090,
 	NESTED_CR3 = 0x0b0, CS = 0x410, SS = 0x420, EFER = 0x4d0,
 	CR4 = 0x548, CR3 = 0x550, CR0 = 0x558, DR7 = 0x560,
-	RFLAGS = 0x570, RIP = 0x578, RAX = 0x5f8,
+	RFLAGS = 0x570, RIP = 0x578, RSP = 0x5d8, RAX = 0x5f8,
 };
 
 static const char *probe(void)
@@ -59,7 +61,17 @@ static const char *execute(struct hype_pages *p)
 
 	for (i = 0; i < 65536; i++) {
 		enter(p);
-		switch (v[EXIT_CODE / 8]) {
+		p->rip = v[RIP / 8];
+		p->rsp = v[RSP / 8];
+		p->flags = v[RFLAGS / 8];
+		p->cr3 = v[CR3 / 8];
+		p->reason = v[EXIT_CODE / 8];
+		p->info = v[(p->reason == EXIT_NPF ? EXIT_INFO_2 : EXIT_INFO_1) / 8];
+		p->exits++;
+		switch (p->reason) {
+		case EXIT_INTR:
+			p->preempted = 1;
+			return NULL;
 		case EXIT_CPUID:
 			hype_cpuid(&p->regs);
 			v[RIP / 8] += 2;
@@ -88,7 +100,8 @@ static const char *execute(struct hype_pages *p)
 			return "Unexpected SVM exit";
 		}
 	}
-	return "SVM exit limit";
+	p->preempted = 1;
+	return NULL;
 }
 
 static void setup(struct hype_pages *pages)
@@ -104,6 +117,8 @@ static void setup(struct hype_pages *pages)
 	/* CPUID, IOIO and MSR intercepts */
 	v[EXCEPTIONS / 8] |= (1UL << 50) | (1UL << 59) | (1UL << 60);
 	v[ASID / 8] = 1;
+	v[EXCEPTIONS / 8] |= 1UL << 32; /* intercept physical INTR */
+	v[INT_CTL / 8] = 1UL << 24; /* V_INTR_MASKING */
 	v[NPT_ENABLE / 8] = 1;
 	v[NESTED_CR3 / 8] = (uintptr_t)pages->root;
 	v[CS / 8] = 0xffffffff0a9b0008UL;
@@ -116,6 +131,64 @@ static void setup(struct hype_pages *pages)
 	v[RFLAGS / 8] = 2;
 	v[RIP / 8] = pages->entry ? pages->entry : GUEST_CODE;
 	pages->initialized = 1;
+}
+
+/* Borrow the idle local APIC timer while the firmware polls with IF=0.
+ * A physical interrupt exits SVM even while the guest has IF clear.
+ * The interrupt is still pending on exit. Acknowledge it with a private
+ * gate before returning to the normal exception-only firmware IDT. */
+extern void hype_timer_irq(void);
+
+static const char *run_timed(struct hype_pages *p)
+{
+	enum { TPR = 0x80/4, EOI = 0xb0/4, SVR = 0xf0/4,
+	       ISR = 0x170/4, IRR = 0x270/4, LVT = 0x320/4,
+	       INITIAL = 0x380/4, DIVIDE = 0x3e0/4, VECTOR = 0xf1 };
+	static uint64_t idt[256][2] __attribute__((aligned(16)));
+	struct {
+		uint16_t limit;
+		uint64_t base;
+	} __attribute__((packed)) old, tmp = { sizeof(idt) - 1, (uintptr_t)idt };
+	uint64_t base = read_msr(0x1b);
+	volatile uint32_t *apic = (void *)(base & ~0xfffUL);
+	uintptr_t handler = (uintptr_t)hype_timer_irq;
+	uint32_t svr, tpr, lvt, divide, bit = 1U << (VECTOR & 31);
+	const char *error;
+
+	if ((base & 0xc00) != 0x800 || base >> 32)
+		return "SVM needs xAPIC";
+	if (apic[INITIAL] || apic[IRR] || apic[ISR])
+		return "Local APIC timer busy";
+	svr = apic[SVR];
+	tpr = apic[TPR];
+	lvt = apic[LVT];
+	divide = apic[DIVIDE];
+	asm volatile("sidt %0" : "=m"(old));
+	if (old.limit > tmp.limit)
+		return "Unexpected firmware IDT";
+	memcpy(idt, (void *)old.base, old.limit + 1);
+	idt[VECTOR][0] = (handler & 0xffff) | (FLAT_CS64 << 16) |
+		(0x8eUL << 40) | ((handler & 0xffff0000) << 32);
+	idt[VECTOR][1] = handler >> 32;
+	apic[TPR] = 0xe0;
+	apic[SVR] = 0x1ff;
+	apic[DIVIDE] = 0xb;
+	apic[LVT] = VECTOR;
+	apic[INITIAL] = 10000000;
+	error = execute(p);
+	apic[LVT] = 1 << 16;
+	apic[INITIAL] = 0;
+	if (apic[IRR] & bit) {
+		asm volatile("lidt %0; sti; nop; cli; lidt %1"
+			     :: "m"(tmp), "m"(old) : "memory");
+		if (apic[ISR] & bit)
+			apic[EOI] = 0;
+	}
+	apic[DIVIDE] = divide;
+	apic[LVT] = lvt;
+	apic[SVR] = svr;
+	apic[TPR] = tpr;
+	return error;
 }
 
 static const char *run(struct hype_pages *pages)
@@ -133,7 +206,7 @@ static const char *run(struct hype_pages *pages)
 	write_msr(MSR_EFER, efer | EFER_SVME);
 	write_msr(MSR_VM_HSAVE, (uintptr_t)pages->host);
 	if (pages->entry) {
-		error = execute(pages);
+		error = run_timed(pages);
 		goto out;
 	}
 	enter(pages);

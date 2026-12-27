@@ -52,6 +52,9 @@ def prompt(proc, fd, command=''):
         # Drain the PTY immediately once the command starts printing.
         if command != '\x1d':
             os.write(fd, b'\r')
+            if command == 'spin':
+                time.sleep(0.5)
+                os.write(fd, b'\x1d')
     out = bytearray()
     deadline = time.monotonic() + 180
     while not out.endswith((b'\n0 > ', b'\n[guest 1] 0 > ')):
@@ -102,6 +105,12 @@ com1: enabled=1, mode=term, dev={port}
                     ('1 start-domain', b'Domain started'),
                     ('1 console', b'[guest 1] 0 > '),
                     ('3 twice .', b' 6  ok'),
+                    (': spin begin again ;', b' ok'),
+                    ('spin', b'Detached from domain 1'),
+                    ('1 show-registers', b'intel-vmx exit=34'),
+                    ('1 reset-domain', b'Domain reset'),
+                    ('1 start-domain', b'Domain started'),
+                    ('1 console', b'OF Hype guest'),
                     ('\x1d', b'Detached from domain 1'),
                     ('1 stop-domain', b'Domain stopped'),
                     ('1 destroy-domain', b'Domain destroyed'),

@@ -61,6 +61,8 @@ device-end
 : show-domains ( -- ) cr " (show-domains)" (hype-command) ;
 : start-domain ( id -- ) " (start-domain)" (hype-command) ;
 : stop-domain ( id -- ) " (stop-domain)" (hype-command) ;
+: reset-domain ( id -- ) " (reset-domain)" (hype-command) ;
+: show-registers ( id -- ) cr " (show-registers)" (hype-command) ;
 : destroy-domain ( id -- ) " (destroy-domain)" (hype-command) ;
 : console ( id -- )
   " (domain-console)" $find 0= if 2drop drop exit then >r
@@ -68,11 +70,10 @@ device-end
   -1 begin
     over swap r@ execute type dup
   while
-    dup 2 = if drop -2 else
-      3 = if h# 1d else key then
-      dup h# 1d = if
-        drop cr ." Detached from domain " . r> drop exit
-      then
+    dup 2 = if drop key? if key else -2 then
+    else 3 = if h# 1d else key then then
+    dup h# 1d = if
+      drop cr ." Detached from domain " . r> drop exit
     then
   repeat
   2drop r> drop

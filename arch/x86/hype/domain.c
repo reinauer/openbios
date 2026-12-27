@@ -25,7 +25,7 @@ struct domain {
 static struct domain domains[DOMAINS];
 static const struct hype_backend *backend;
 static uintptr_t pool, limit;
-static char message[256];
+static char message[768];
 
 /* Keep boot images, firmware and the low part of RAM out of the pool.
  * Reserve once in the physical map before Open Firmware publishes it. */
@@ -130,8 +130,7 @@ static void prepare(struct domain *d)
 	memcpy(d->ram + p->entry, guest_image, guest_image_len);
 	p->regs.rdi = d->size;
 	p->regs.rsi = d - domains + 1;
-	p->regs.rdx = ticks_per_ms();
-	p->uart.input = -1;
+	p->regs.rdx = p->khz = ticks_per_ms();
 }
 
 /* Expose a single processor without another virtualization layer. */
@@ -173,10 +172,9 @@ enum hype_io hype_io(struct hype_pages *p, uint16_t port, int read)
 	if (read) {
 		ch = 0;
 		if (port == 0x3fd)
-			ch = 0x60 | (u->input >= 0);
-		if (port == 0x3f8 && u->input >= 0) {
-			ch = u->input;
-			u->input = -1;
+			ch = 0x60 | (u->head != u->tail);
+		if (port == 0x3f8 && u->head != u->tail) {
+			ch = u->input[u->head++];
 		}
 		p->regs.rax = (p->regs.rax & ~0xffUL) | ch;
 	} else if (port == 0x3fb) {
@@ -283,6 +281,42 @@ static void stop_domain(void)
 	push_str("Domain stopped");
 }
 
+static void reset_domain(void)
+{
+	struct domain *d = lookup(POP());
+
+	if (!d)
+		return push_str("No such domain");
+	clear_ram(d);
+	memset(&d->cpu, 0, sizeof(d->cpu));
+	d->state = STOPPED;
+	push_str("Domain reset");
+}
+
+static void show_registers(void)
+{
+	struct domain *d = lookup(POP());
+	struct hype_pages *p;
+	struct hype_regs *r;
+
+	if (!d || !d->cpu.exits)
+		return push_str(d ? "No VM exits" : "No such domain");
+	p = &d->cpu;
+	r = &p->regs;
+	snprintf(message, sizeof(message),
+		 "%s exit=%lx info=%lx exits=%lu preemptions=%lu\n"
+		 "rip=%016lx rsp=%016lx flags=%lx cr3=%lx\n"
+		 "rax=%016lx rbx=%016lx rcx=%016lx rdx=%016lx\n"
+		 "rsi=%016lx rdi=%016lx rbp=%016lx\n"
+		 "r8 =%016lx r9 =%016lx r10=%016lx r11=%016lx\n"
+		 "r12=%016lx r13=%016lx r14=%016lx r15=%016lx\n",
+		 backend->name, p->reason, p->info, p->exits, p->slices,
+		 p->rip, p->rsp, p->flags, p->cr3,
+		 r->rax, r->rbx, r->rcx, r->rdx, r->rsi, r->rdi, r->rbp,
+		 r->r8, r->r9, r->r10, r->r11, r->r12, r->r13, r->r14, r->r15);
+	push_str(message);
+}
+
 static void destroy_domain(void)
 {
 	struct domain *d = lookup(POP());
@@ -296,7 +330,7 @@ static void destroy_domain(void)
 
 /* ( id ch|-1|-2 -- action addr len )
  * -1 attaches, -2 drains more output without consuming another key.
- * Return 0 on error, 1 for input, 2 to drain or 3 for guest detach. */
+ * Return 0 on error, 1 for input, 2 to poll and resume or 3 for guest detach. */
 static void console(void)
 {
 	cell ch = POP();
@@ -311,7 +345,8 @@ static void console(void)
 	u = &d->cpu.uart;
 	/* Ctrl-] leaves a pending read. The detach word instead needs
 	 * CPU time to finish and display the next prompt on reattach. */
-	if (ch == -1 && !u->count && d->cpu.regs.rdx == HYPE_DETACH)
+	if (ch == -1 && !u->count &&
+	    (d->cpu.preempted || u->full || d->cpu.regs.rdx == HYPE_DETACH))
 		ch = -2;
 	if (ch == -1 && !u->count) {
 		PUSH(1);
@@ -320,8 +355,8 @@ static void console(void)
 		return;
 	}
 	if (ch != -1) {
-		if (ch >= 0)
-			u->input = ch & 0xff;
+		if (ch >= 0 && (uint8_t)(u->tail + 1) != u->head)
+			u->input[u->tail++] = ch;
 		u->full = 0;
 		error = run(d);
 	}
@@ -329,7 +364,12 @@ static void console(void)
 		PUSH(0);
 		return push_str(error);
 	}
-	PUSH(u->full ? 2 : (d->cpu.regs.rdx == HYPE_DETACH ? 3 : 1));
+	if (u->full || d->cpu.preempted)
+		PUSH(2);
+	else if (d->cpu.regs.rdx == HYPE_DETACH)
+		PUSH(3);
+	else
+		PUSH(u->head != u->tail ? 2 : 1);
 	PUSH(pointer2cell(u->output));
 	PUSH(u->count);
 	u->count = 0;
@@ -351,6 +391,8 @@ void hype_domains_init(const struct hype_backend *b)
 	bind_func("(show-domains)", show_domains);
 	bind_func("(start-domain)", start_domain);
 	bind_func("(stop-domain)", stop_domain);
+	bind_func("(reset-domain)", reset_domain);
+	bind_func("(show-registers)", show_registers);
 	bind_func("(destroy-domain)", destroy_domain);
 	bind_func("(domain-console)", console);
 }

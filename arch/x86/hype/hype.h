@@ -34,11 +34,14 @@ struct hype_pages {
 	uint64_t control[512], host[512];
 	struct hype_regs regs;
 	uint64_t entry;
+	uint64_t rip, rsp, flags, cr3, reason, info, exits, slices;
+	uint32_t khz;
+	int preempted;
 	int initialized;
 	uint8_t fx[512] __attribute__((aligned(16)));
 	struct hype_uart {
 		uint8_t lcr;
-		int input;
+		uint8_t input[256], head, tail;
 		unsigned int count, column, full;
 		char line[128];
 		char output[4096];
