@@ -30,8 +30,6 @@ int native_enter(struct hype_arch *s, unsigned long ram, unsigned long bytes)
 		l3[TEST_PC >> 12] = ram | 0x77f;
 		l3[TEST_DATA >> 12] = (ram + 8192) | 0x7ff | (1UL << 54);
 	}
-	if (s->pc == TEST_PC)
-		arm64_sync_icache((char *)ram, (char *)ram + (bytes ?: 4096));
 	el2_enter(s, (uintptr_t)l1);
 	if (s->cause >> 26 == 0x16) {
 		s->pc -= 4; /* HVC saves the following PC. */

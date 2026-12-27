@@ -1,15 +1,24 @@
 /* Serialized, cooperative entry into a trusted fixed guest. See COPYING. */
 #include "internal.h"
+#include "libopenbios/arch.h"
 #include "guest.h"
 #include "hype-image.h"
 
 /* Niagara has 8 KiB pages. Each mapping is at least that well aligned. */
 static unsigned char test_ram[16384] __attribute__((aligned(8192)));
 
+/* Publish just the code copied into the guest, independent of RAM size. */
+static void load_image(void *addr, const void *image, unsigned long length)
+{
+	memcpy(addr, image, length);
+	if (arch_hooks.sync_icache)
+		arch_hooks.sync_icache(addr, (char *)addr + length);
+}
+
 static void prepare(struct hype_pages *p, unsigned char *ram)
 {
 	p->ram = ram;
-	memcpy(ram, native_guest, native_end - native_guest);
+	load_image(ram, native_guest, native_end - native_guest);
 	*(uint32_t *)(ram + 8192) = GUEST_MAGIC;
 	p->arch.pc = TEST_PC;
 }
@@ -164,7 +173,7 @@ void hype_prepare(struct domain *d, unsigned int id)
 	hype_clear_range(d->ram, d->size);
 	d->cpu.ram = d->ram;
 	d->cpu.size = d->size;
-	memcpy(d->ram + TEST_PC, guest_image, guest_image_len);
+	load_image(d->ram + TEST_PC, guest_image, guest_image_len);
 	d->cpu.arch.pc = TEST_PC;
 	if (d->peer && d->pending)
 		memcpy(d->ram + HYPE_RX, d->peer->tx, d->pending);
