@@ -8,7 +8,11 @@ vectors:
 	clr %\reg
 	.endr
 	retry
-#ifndef HYPE_GUEST
+#ifdef HYPE_GUEST
+	.org vectors + 0x4e*32
+	ba guest_tick
+	 nop
+#else
 	.org vectors + 0x68*32
 	ba sun4v_miss
 	 nop
@@ -32,6 +36,9 @@ vectors:
 #ifndef HYPE_GUEST
 	.org vectors + 0x180*32
 	ba sun4v_call
+	 nop
+	.org vectors + 0x181*32
+	ba sun4v_tick
 	 nop
 #endif
 	.org vectors + 0x4000

@@ -1,7 +1,7 @@
 /* Hyperprivileged monitor with a single guest window. See COPYING. */
 #include "../../../hypervisor/native.h"
 	.text
-	.globl sun4v_enter, sun4v_call, sun4v_miss
+	.globl sun4v_enter, sun4v_call, sun4v_miss, sun4v_tick
 sun4v_enter:
 	! Spill all older windows. Only this leaf frame must be switched.
 	save %sp, -176, %sp
@@ -20,6 +20,8 @@ sun4v_enter:
 	wrpr %g0, 1, %tl
 	wrhpr %g0, 0, %htstate
 	rdpr %cwp, %o4
+	ldx [%o0 + 88], %o3
+	or %o4, %o3, %o4
 	or %o4, 0x400, %o4
 	wrpr %o4, %tstate
 	ldx [%o0], %o4
@@ -28,9 +30,16 @@ sun4v_enter:
 	wrpr %o4, %tnpc
 	retry
 
+sun4v_tick:
+	ldxa [%g0] 0x4f, %o0
+	stx %g0, [%o0 + 88]
+	ba done_guest
+	 mov TIMER_EXIT, %o1
 sun4v_call:
 	ldxa [%g0] 0x4f, %o0
 	stx %o1, [%o0 + 8]
+	mov 0x200, %o3
+	stx %o3, [%o0 + 88]
 	ba done_guest
 	 mov TEST_CALL, %o1
 sun4v_miss:

@@ -37,7 +37,19 @@ int native_enter(struct hype_arch *s, unsigned long ram, unsigned long bytes)
 		map(0, TEST_PC, valid | ram, 0);
 		map(1, TEST_DATA, 0, valid | (ram + 8192) | 0x40);
 	}
+	if (s->timed) {
+		unsigned long ticks;
+		asm volatile("rd %%tick, %0" : "=r"(ticks));
+		ticks = (ticks & (~0UL >> 1)) + 1000000;
+		asm volatile("wr %0, 0, %%tick_cmpr" :: "r"(ticks));
+	}
 	result = sun4v_enter(s);
+	if (s->timed) {
+		asm volatile("wr %0, 0, %%tick_cmpr; wr %%g0, 1, %%clear_softint"
+			     :: "r"(1UL << 63));
+		if (result == TIMER_EXIT)
+			s->pc += 4; /* Resume the interrupt return stub. */
+	}
 	for (unsigned long i = 0; i < count; i++)
 		map(i, 0, 0, 0);
 	return result;

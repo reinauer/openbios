@@ -1,4 +1,4 @@
-/* Small cooperative guests for the non-PC backends. See COPYING. */
+/* Native guests for the non-PC backends. See COPYING. */
 #ifndef HYPE_NATIVE_H
 #define HYPE_NATIVE_H
 #define TEST_PC 0x10000
@@ -6,12 +6,14 @@
 #define TEST_HOLE 0x20000
 #define TEST_CALL 1
 #define TEST_FAULT 2
+#define TIMER_EXIT 3
 #ifndef __ASSEMBLER__
-/* Offsets 0..31 hold the exit record. The remainder saves the guest
- * ABI at a cooperative call boundary. No asynchronous guest exits. */
+/* The first four words form the common exit record. Entry assembly
+ * defines the register layout after it. */
 struct hype_arch {
 	unsigned long pc, value, cause, address;
-	unsigned long saved[32];
+	unsigned long saved[128];
+	unsigned long timed, deadline;
 };
 extern const unsigned char native_guest[], native_call[], native_fault[], native_end[];
 extern const char native_name[];

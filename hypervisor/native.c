@@ -1,4 +1,4 @@
-/* Serialized, cooperative entry into a trusted fixed guest. See COPYING. */
+/* Serialized entry into trusted native guests. See COPYING. */
 #include "internal.h"
 #include "libopenbios/arch.h"
 #include "guest.h"
@@ -56,13 +56,12 @@ static const char *selftest(void)
 	return NULL;
 }
 
-/* A yield commits output and returns to the host. Resume only at
- * explicit hypercalls. No arbitrary user-supplied machine code. */
 static const char *step(struct hype_pages *p)
 {
 	struct mailbox *box = (void *)(p->ram + MAILBOX);
 	struct hype_uart *u = &p->uart;
 	unsigned int i;
+	int exit;
 
 	p->preempted = 0;
 	if (p->reply) {
@@ -74,7 +73,16 @@ static const char *step(struct hype_pages *p)
 			return NULL;
 		box->arg = u->input[u->head++];
 	}
-	if (enter(p) != TEST_CALL || p->arch.pc >= p->size - 4)
+	exit = enter(p);
+	if (exit == TIMER_EXIT) {
+		/* A timer may interrupt the construction of a mailbox call.
+		 * Resume at the interrupted PC without consuming any buffers. */
+		p->op = HYPE_FLUSH;
+		p->initialized = p->preempted = 1;
+		p->slices++;
+		return NULL;
+	}
+	if (exit != TEST_CALL || p->arch.pc >= p->size - 4)
 		return "Unexpected guest exit";
 	p->initialized = 1;
 	p->arch.pc += 4;
@@ -175,6 +183,7 @@ void hype_prepare(struct domain *d, unsigned int id)
 	d->cpu.size = d->size;
 	load_image(d->ram + TEST_PC, guest_image, guest_image_len);
 	d->cpu.arch.pc = TEST_PC;
+	d->cpu.arch.timed = !d->service;
 	if (d->peer && d->pending)
 		memcpy(d->ram + HYPE_RX, d->peer->tx, d->pending);
 	box->id = id;

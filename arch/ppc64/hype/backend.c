@@ -40,7 +40,12 @@ int native_enter(struct hype_arch *state, unsigned long ram, unsigned long bytes
 	asm volatile("sync; mtspr 464,%0; mtspr 318,%1; mtspr 319,%2; isync"
 		     :: "r"((uintptr_t)partition | 4), "r"(lpcr | 0x500000),
 			"r"(1UL) : "memory");
+	if (state->timed)
+		asm volatile("mtspr 310,%0; mtspr 318,%1; isync"
+			     :: "r"(5120000UL), "r"(lpcr | 0x500001) : "memory");
 	result = power_enter(state);
+	if (state->timed)
+		asm volatile("mtspr 310,%0" :: "r"(0x7fffffffUL));
 	asm volatile("mtspr 319,%0; mtspr 318,%1; mtspr 464,%2; isync"
 		     :: "r"(lpid), "r"(lpcr), "r"(ptcr) : "memory");
 	return result;

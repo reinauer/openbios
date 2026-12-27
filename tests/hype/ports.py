@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Run the same OF Hype lifecycle on all four cooperative machines."""
+"""Run the same OF Hype lifecycle on all four native machines."""
 
 import argparse
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -125,7 +126,30 @@ def check(vm, arch, disabled):
         expect(f'{i} stop-domain', 'Domain stopped')
         expect(f'{i} destroy-domain', 'Domain destroyed')
     check_disk(expect)
+    check_preemption(vm, expect)
     expect('1 2 + .', '3  ok')
+
+
+def check_preemption(vm, expect):
+    for i in (1, 2):
+        expect('d# 32 mb create-domain', f'Created domain {i}')
+        expect(f'{i} start-domain', 'Domain started')
+    expect('1 console', '[guest 1]')
+    expect(': spin begin again ;', ' ok')
+    vm.key('spin\r', 'spin')
+    start = len(vm.log)
+    vm.key('\x1d', 'Detached from domain')
+    vm.wait(PROMPT, 10, start)
+    expect('2 console', '[guest 2]')
+    expect('3 4 + .', '7  ok')
+    expect('detach', 'Detached from domain 2')
+    out = vm.command('1 show-registers', 20)
+    if not re.search(r'preemptions=[1-9]', out):
+        raise ConsoleError(f'no timer exit: {out!r}')
+    expect('1 reset-domain', 'Domain reset')
+    expect('2 stop-domain', 'Domain stopped')
+    for i in (1, 2):
+        expect(f'{i} destroy-domain', 'Domain destroyed')
 
 
 def check_disk(expect):

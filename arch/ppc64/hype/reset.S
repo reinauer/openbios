@@ -4,6 +4,8 @@
 _start:
 	.org 0x10
 	b boot
+	.org 0x980
+	b hdec_isr
 	.org 0xc00
 	b hypercall
 	.org 0xe00

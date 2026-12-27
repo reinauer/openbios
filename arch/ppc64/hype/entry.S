@@ -1,11 +1,20 @@
-/* Book III-S transition at an ELFv2 call boundary. See COPYING. */
+/* Book III-S hypervisor transitions including HDEC interrupts. See COPYING. */
 #include "../../../hypervisor/native.h"
 	.text
-	.globl power_enter, hypercall, hds_isr, his_isr
+	.globl power_enter, hypercall, hds_isr, his_isr, hdec_isr
 	.macro context op, base
 	.set pos,32
 	.irp reg,2,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31
 	\op \reg,pos(\base)
+	.set pos,pos+8
+	.endr
+	.endm
+	/* HDEC can interrupt any instruction. The host stack frame
+	 * uses only context. Keep the volatile guest state separately. */
+	.macro volatile_regs op
+	.set pos,224
+	.irp reg,0,3,4,5,6,7,8,9,10,12
+	\op \reg,pos(11)
 	.set pos,pos+8
 	.endr
 	.endm
@@ -32,9 +41,33 @@ power_enter:
 	ld 0,200(11)
 	mtcr 0
 	ld 1,208(11)
+	ld 0,312(11)
+	mtctr 0
+	ld 0,320(11)
+	mtxer 0
+	volatile_regs ld
+	ld 11,304(11)
 	hrfid
 
+	.macro snapshot
+	mtspr 305,11
+	mfspr 11,304
+	ld 11,208(11)
+	volatile_regs std
+	mfspr 0,305
+	std 0,304(11)
+	mfctr 0
+	std 0,312(11)
+	mfxer 0
+	std 0,320(11)
+	.endm
+hdec_isr:
+	snapshot
+	li 5,0x980
+	li 3,TIMER_EXIT
+	b fault
 hypercall:
+	snapshot
 	mr 6,3
 	li 5,0xc00
 	mfspr 4,26
