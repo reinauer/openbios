@@ -42,7 +42,7 @@ static uint32_t read_reg(struct hype_pages *p, struct hype_device *dev,
 	switch (offset) {
 	case 0x000: return 0x74726976;
 	case 0x004: return 2;
-	case 0x008: return dev == &p->block ? 2 : 1;
+	case 0x008: return dev == &p->block ? 2 : dev == &p->net ? 1 : 3;
 	case 0x00c: return GUEST_MAGIC;
 	case 0x010:
 		if (!dev->device_sel)
@@ -95,6 +95,8 @@ uint32_t hype_virtio_reg(struct hype_pages *p, struct hype_device *dev,
 		}
 		break;
 	case 0x050:
+		if (dev == &p->hvc && value == 0)
+			hype_console_input(p);
 		/* Network RX buffers are consumed on arrival from the peer. */
 		if (value == queues - 1 && dev->q[value].ready && enabled(dev))
 			p->kick = dev;
@@ -178,17 +180,87 @@ void hype_complete(struct hype_pages *p, struct hype_device *dev,
 		dev->interrupt |= 1;
 }
 
+/* Single-port console. Input stays on COM1 until driver negotiation. */
+void hype_console_input(struct hype_pages *p)
+{
+	struct hype_uart *u = &p->uart;
+	struct hype_device *dev = &p->hvc;
+	struct hype_queue *q = &dev->q[0];
+	struct hype_chain chain;
+
+	while (u->head != u->tail && hype_next_chain(p, dev, q, &chain)) {
+		unsigned int i, n = 0;
+
+		for (i = 0; i < chain.count && u->head != u->tail; i++) {
+			unsigned int j;
+
+			if (!chain.segment[i].writable) {
+				broken(dev);
+				return;
+			}
+			for (j = 0; j < chain.segment[i].length && u->head != u->tail; j++) {
+				chain.segment[i].data[j] = u->input[u->head++];
+				n++;
+			}
+		}
+		hype_complete(p, dev, q, &chain, n);
+	}
+}
+
+/* A single chain may span several host console drains. Keep the guest
+ * paused until completion, with an offset into the unchanged chain. */
+static int console_output(struct hype_pages *p, struct hype_chain *chain)
+{
+	unsigned int i, skip = p->tx_offset, total = 0;
+
+	for (i = 0; i < chain->count; i++) {
+		unsigned int len = chain->segment[i].length;
+
+		if (chain->segment[i].writable || len > 65536 - total)
+			return -1;
+		total += len;
+	}
+	for (i = 0; i < chain->count; i++) {
+		unsigned int len = chain->segment[i].length;
+
+		if (skip >= len) {
+			skip -= len;
+			continue;
+		}
+		for (; skip < len; skip++) {
+			if (!hype_putc(&p->uart, chain->segment[i].data[skip]))
+				return 0;
+			p->tx_offset++;
+		}
+		skip = 0;
+	}
+	p->tx_offset = 0;
+	return 0;
+}
+
 void hype_virtio_service(struct hype_pages *p)
 {
 	struct hype_device *dev = p->kick;
-	struct hype_queue *q = &dev->q[dev == &p->net];
+	struct hype_queue *q = &dev->q[dev != &p->block];
 	struct hype_chain chain;
 	unsigned int i;
 
 	p->kick = NULL;
 	p->preempted = 1;
 	for (i = 0; i < q->size && hype_next_chain(p, dev, q, &chain); i++) {
-		int len = dev == &p->block ? hype_block(p, &chain) : hype_transmit(p, &chain);
+		int len;
+
+		if (dev == &p->block)
+			len = hype_block(p, &chain);
+		else if (dev == &p->net)
+			len = hype_transmit(p, &chain);
+		else {
+			len = console_output(p, &chain);
+			if (p->uart.full) {
+				p->kick = dev;
+				break;
+			}
+		}
 
 		if (len < 0) {
 			broken(dev);

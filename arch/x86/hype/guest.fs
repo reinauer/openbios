@@ -35,6 +35,8 @@ device-end
 0 value disk-irq
 0 value net-base
 0 value net-irq
+0 value hvc-base
+0 value hvc-irq
 
 : virtio-node ( base irq -- )
   new-device
@@ -49,6 +51,7 @@ device-end
   " /" find-device
   disk-base if disk-base disk-irq virtio-node then
   net-base if net-base net-irq virtio-node then
+  hvc-base if hvc-base hvc-irq virtio-node then
   new-device
     " serial" device-name
     " serial" device-type

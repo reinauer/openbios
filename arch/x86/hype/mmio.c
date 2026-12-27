@@ -57,6 +57,8 @@ int hype_mmio(struct hype_pages *p, uint64_t gpa, int write)
 		dev = &p->block;
 	else if (p->ethernet && gpa - HYPE_NET_BASE < PAGE_SIZE)
 		dev = &p->net;
+	else if (p->use_hvc && gpa - HYPE_HVC_BASE < PAGE_SIZE)
+		dev = &p->hvc;
 	else
 		return 0;
 	src = instruction(p, p->rip);

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Build a small serial-only Linux test payload in a disposable Debian container.
+# Build a small Linux test payload in a disposable Debian container.
 # See COPYING for license details.
 set -eu
 if [ "$#" -ne 1 ]; then
@@ -58,11 +58,11 @@ scripts/config -e 64BIT -e PRINTK -e TTY -e SERIAL_8250 -e SERIAL_8250_CONSOLE \
     -d X86_X2APIC -d HIGH_RES_TIMERS -d NO_HZ_IDLE -e HZ_PERIODIC \
     -e NET -e PACKET -e UNIX -e INET -e NETDEVICES -e NET_CORE -e VIRTIO_NET \
     -e BLOCK -e BLK_DEV -e VIRTIO_MENU -e VIRTIO_MMIO -e VIRTIO_MMIO_CMDLINE_DEVICES \
-    -e VIRTIO_BLK -e DEVTMPFS -e EXT2_FS \
+    -e VIRTIO_CONSOLE -e VIRTIO_BLK -e DEVTMPFS -e EXT2_FS \
     -e HZ_100 -d HZ_250 -e DEBUG_KERNEL -e BUG -e KALLSYMS
 make olddefconfig
 cp .config /out/kernel.config
-for opt in VIRTIO_NET INET VIRTIO_BLK VIRTIO_MMIO_CMDLINE_DEVICES DEVTMPFS EXT2_FS; do
+for opt in VIRTIO_CONSOLE VIRTIO_NET INET VIRTIO_BLK VIRTIO_MMIO_CMDLINE_DEVICES DEVTMPFS EXT2_FS; do
     grep -qx "CONFIG_${opt}=y" .config || { echo "Missing $opt"; exit 1; }
 done
 make -j8 bzImage

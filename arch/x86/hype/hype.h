@@ -10,6 +10,8 @@
 #define HYPE_DISK_IRQ	5
 #define HYPE_NET_BASE	0x10003000
 #define HYPE_NET_IRQ	3
+#define HYPE_HVC_BASE	0x10004000
+#define HYPE_HVC_IRQ	6
 #define GUEST_IMAGE	0x800000
 #define GUEST_MAGIC	0x48595045
 /* RDX distinguishes cooperative yields tagged with GUEST_MAGIC in RAX. */
@@ -73,10 +75,11 @@ struct hype_pages {
 	uint8_t *ram;
 	uint64_t size;
 	struct hype_disk *disk;
-	struct hype_device block, net, *kick;
+	struct hype_device block, net, hvc, *kick;
 	struct hype_pages *net_peer;
 	uint64_t packets, drops;
-	int online, ethernet;
+	int online, ethernet, use_hvc;
+	unsigned int tx_offset;
 	struct hype_msr guest_msr[HYPE_MSR_COUNT], host_msr[HYPE_MSR_COUNT];
 	uint64_t entry;
 	uint64_t rip, rsp, flags, cr3, reason, info, exits, slices;
@@ -117,6 +120,8 @@ void *hype_ram(struct hype_pages *p, uint64_t addr, uint64_t length);
 int hype_mmio(struct hype_pages *p, uint64_t gpa, int write);
 uint32_t hype_virtio_reg(struct hype_pages *p, struct hype_device *dev,
 			   unsigned int offset, int write, uint32_t value);
+int hype_putc(struct hype_uart *u, uint8_t ch);
+void hype_console_input(struct hype_pages *p);
 void hype_virtio_service(struct hype_pages *p);
 void hype_cpuid(struct hype_pages *p);
 enum hype_io { IO_DONE, IO_WAIT, IO_ERROR };

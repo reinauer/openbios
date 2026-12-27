@@ -33,22 +33,29 @@ static uint8_t uart_read(struct hype_uart *u, int reg)
 	}
 }
 
+int hype_putc(struct hype_uart *u, uint8_t ch)
+{
+	if (u->count == sizeof(u->output)) {
+		u->full = 1;
+		return 0;
+	}
+	if (ch != '\r') {
+		u->output[u->count++] = ch;
+		if (ch == '\n')
+			u->column = 0;
+		else if (u->column < sizeof(u->line))
+			u->line[u->column++] = ch;
+	}
+	return 1;
+}
+
 static enum hype_io uart_write(struct hype_uart *u, int reg, uint8_t ch)
 {
 	switch (reg) {
 	case 0:
-		if (u->count == sizeof(u->output)) {
-			u->full = 1;
+		if (!hype_putc(u, ch))
 			return IO_WAIT;
-		}
 		u->tx_pending = 1;
-		if (ch != '\r') {
-			u->output[u->count++] = ch;
-			if (ch == '\n')
-				u->column = 0;
-			else if (u->column < sizeof(u->line))
-				u->line[u->column++] = ch;
-		}
 		break;
 	case 1:
 		if ((ch & 2) && !(u->ier & 2))
@@ -158,6 +165,8 @@ static int next_irq(struct hype_pages *p, int consume)
 		irq = HYPE_DISK_IRQ;
 	} else if (!(p->pic[0].mask & (1 << HYPE_NET_IRQ)) && p->net.interrupt) {
 		irq = HYPE_NET_IRQ;
+	} else if (!(p->pic[0].mask & (1 << HYPE_HVC_IRQ)) && p->hvc.interrupt) {
+		irq = HYPE_HVC_IRQ;
 	} else {
 		return -1;
 	}

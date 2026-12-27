@@ -72,7 +72,7 @@ def prompt(proc, fd, command=''):
     return out
 
 
-def check(tmp, bochs, fd, port, locked_off, kernel, channels):
+def check(tmp, bochs, fd, port, locked_off, kernel, channels, hvc):
     (tmp / 'bochsrc').write_text(f"""megs: 256
 cpu: model=corei7_skylake_x, count=1, ips=5000000, reset_on_triple_fault=0, ignore_bad_msrs=0
 romimage: file="{bochs}/bios/BIOS-bochs-legacy"
@@ -124,6 +124,8 @@ com1: enabled=1, mode=term, dev={port}
                 # Export only the temporary boot disk built by make_disk().
                 if b'Attached disk' not in prompt(proc, fd, '1 attach-disk ide0'):
                     raise RuntimeError('cannot attach the Bochs test disk')
+                if hvc and b'hvc0' not in prompt(proc, fd, '1 use-hvc'):
+                    raise RuntimeError('cannot enable the virtio console')
                 prompt(proc, fd, '1 start-domain')
                 prompt(proc, fd, '1 console')
                 for ch in b'boot\r':
@@ -144,6 +146,8 @@ com1: enabled=1, mode=term, dev={port}
                             sent = True
                         if b'GNU/Linux' in out or out.endswith(b'\n0 > '):
                             break
+                if hvc and b'[hvc0] enabled' not in out:
+                    raise RuntimeError('virtio console did not take over')
                 if b'16128' not in out or b'GNU/Linux' not in out:
                     raise RuntimeError('Linux did not answer uname')
                 prompt(proc, fd, '\x1d')
@@ -190,7 +194,10 @@ def main():
                         help='model firmware that locks VMX off')
     parser.add_argument('--linux', type=Path, help='boot a test bzImage with built-in initramfs')
     parser.add_argument('--channels', action='store_true', help='test shared pages on VMX')
+    parser.add_argument('--hvc', action='store_true', help='select the Linux virtio console')
     args = parser.parse_args()
+    if args.hvc and not args.linux:
+        parser.error('--hvc requires --linux')
     if args.channels and (args.linux or args.locked_off):
         parser.error('--channels uses two OpenBIOS guests and requires VMX')
     if args.linux and args.locked_off:
@@ -202,7 +209,8 @@ def main():
         master, slave = os.openpty()
         try:
             tty.setraw(slave)
-            check(tmp, args.bochs.resolve(), master, os.ttyname(slave), args.locked_off, kernel, args.channels)
+            check(tmp, args.bochs.resolve(), master, os.ttyname(slave), args.locked_off,
+                  kernel, args.channels, args.hvc)
         finally:
             os.close(master)
             os.close(slave)

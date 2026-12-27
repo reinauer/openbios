@@ -156,7 +156,7 @@ static void prepare(struct domain *d)
 	p->size = d->size;
 	/* A private guest page table covers just the device window.
 	 * Leave MMIO absent in the second stage to intercept accesses. */
-	if (d->disk.sectors || d->peer || p->ethernet)
+	if (d->disk.sectors || d->peer || p->ethernet || p->use_hvc)
 		guest[1024 + (HYPE_DISK_BASE >> 21)] = 0x4003;
 	if (d->peer) {
 		guest[1537] = HYPE_RX | 1;
@@ -165,6 +165,10 @@ static void prepare(struct domain *d)
 		/* NPT needs user permission. EPT uses WB and no execute. */
 		p->pt[1] = (uintptr_t)d->peer->tx | (backend == &hype_vmx ? 0x31 : 5);
 		p->pt[2] = (uintptr_t)d->tx | (backend == &hype_vmx ? 0x33 : 7);
+	}
+	if (p->use_hvc) {
+		guest[1540] = HYPE_HVC_BASE | 0x1b;
+		p->regs.r10 = HYPE_HVC_BASE;
 	}
 	if (p->ethernet) {
 		guest[1539] = HYPE_NET_BASE | 0x1b;
@@ -391,6 +395,14 @@ static const char *run(struct domain *d)
 {
 	const char *error;
 
+	/* Resume a partial console write before letting the guest mutate
+	 * its queue. Deliver input before deciding whether HLT can end. */
+	if (d->cpu.kick) {
+		hype_virtio_service(&d->cpu);
+		return NULL;
+	}
+	if (d->cpu.use_hvc)
+		hype_console_input(&d->cpu);
 	if (d->cpu.waiting || (d->cpu.halted && !hype_pending_irq(&d->cpu)))
 		return NULL;
 	in_run = 1;
@@ -486,6 +498,21 @@ static int disk_property(ihandle_t ih, const char *name, ucell *value)
 		return 0;
 	*value = POP();
 	return 1;
+}
+
+static void use_hvc(void)
+{
+	struct domain *d = lookup(POP());
+
+	if (!d)
+		return push_str("No such domain");
+	if (d->state != STOPPED || d->cpu.initialized)
+		return push_str("Reset the domain first");
+	if (!sys_info.module_size || sys_info.module_size > 8 * MIB ||
+	    d->size < 64 * MIB)
+		return push_str("Need a kernel and at least 64 MiB");
+	d->cpu.use_hvc = 1;
+	push_str("Linux console set to hvc0");
 }
 
 /* Allocate outside guest RAM. The image survives reset but never
@@ -725,6 +752,7 @@ void hype_domains_init(const struct hype_backend *b)
 	bind_func("(link-domains)", link_domains);
 	bind_func("(unlink-domain)", unlink_domain);
 	bind_func("(show-channels)", show_channels);
+	bind_func("(use-hvc)", use_hvc);
 	bind_func("(attach-ramdisk)", attach_ramdisk);
 	bind_func("(attach-disk)", attach_disk);
 	bind_func("(show-domains)", show_domains);

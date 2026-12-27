@@ -70,6 +70,7 @@ destruction.
 | `d# 64 mb create-domain` | Allocate a stopped domain and print its ID. |
 | `show-domains` | List IDs, states, memory sizes and vCPU counts. |
 | `1 d# 16 mb attach-ramdisk` | Allocate a private, initially blank 16 MiB virtio disk. |
+| `1 use-hvc` | Switch the Linux console to virtio on the next boot. |
 | `1 attach-disk virtio0` | Give a new or reset domain read/write access to a host block device. |
 | `1 2 link-network` | Connect two cold domains with a private Ethernet link. |
 | `1 unlink-network` | Disconnect both ports. |
@@ -170,6 +171,16 @@ can fall behind when the host is busy or a domain is stopped. The RTC supplies a
 date. The monitor emulates a subset of MSRs and
 ignores unsupported writes. This is a test platform for the supplied
 kernel configuration. It does not implement a full PC.
+
+## Switch Linux to virtio-console
+
+Use `1 use-hvc` before `1 start-domain` with a Linux image built by
+the current script. OpenBIOS and early kernel output use the serial
+port. The Linux driver then takes over the same host console using two
+virtqueues on IRQ 6. At the shell, `cat /sys/class/tty/console/active`
+should print `hvc0`. Detach and resume as usual. Cold reset restores
+the default serial boot arguments. Leave this option off for older
+kernels without built-in virtio-console support.
 
 ## Try a disposable disk
 
@@ -404,14 +415,16 @@ After building the test payload, run either Linux test from the checkout.
 
 ```sh
 python3 tests/hype/linux.py obj-hype/linux/bzImage
-python3 tests/hype/linux.py --network --disk obj-hype/linux/blank.ext2 obj-hype/linux/bzImage
-python3 tests/hype/bochs.py -b obj-hype --linux obj-hype/linux/bzImage /path/to/Bochs/bochs
+python3 tests/hype/linux.py --hvc --network --disk obj-hype/linux/blank.ext2 obj-hype/linux/bzImage
+python3 tests/hype/bochs.py -b obj-hype --hvc --linux obj-hype/linux/bzImage /path/to/Bochs/bochs
 ```
 
 The QEMU test checks shell input, a timed sleep, switching to a second
 OpenBIOS domain, resuming the shell and reclaiming both allocations.
 With a disk, the test also rejects invalid rings, resets the device
 and checks an ext2 file across two separate boots. With `--network` it
-also checks bidirectional ping and disconnection between two Linux guests. The Bochs test
+also checks bidirectional ping and disconnection between two Linux guests.
+The `--hvc` option checks the active console and a 500-line transfer in
+QEMU. The Bochs test
 exports its temporary IDE boot disk to a 128 MiB guest, checks the
 sector count and runs `uname -a` before returning to the host.

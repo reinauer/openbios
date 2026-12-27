@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from console import Console, PROMPT
 
 
-def check(c, disk=False, verify=False, network=False):
+def check(c, disk=False, verify=False, network=False, hvc=False):
     def expect(cmd, result):
         out = c.command(cmd, 60)
         if result not in out:
@@ -47,6 +47,8 @@ def check(c, disk=False, verify=False, network=False):
         expect('2 1 link-network', 'Network already connected')
     if disk:
         expect('1 attach-disk virtio0', 'Attached disk')
+    if hvc:
+        expect('1 use-hvc', 'Linux console set to hvc0')
     expect('1 start-domain', 'Domain started')
     expect('1 console', 'OF Hype guest')
     if disk:
@@ -68,6 +70,13 @@ def check(c, disk=False, verify=False, network=False):
     start = len(c.log)
     c.send('boot')
     c.wait(re.compile(rb'OF Hype Linux ready.*# ', re.S), 60, start)
+    if hvc:
+        c.key('cat /sys/class/tty/console/active\r', '\nhvc0\r\n')
+        start = len(c.log)
+        c.key('yes abcdefghijklmnop | head -n 500; echo $((543*7))\r',
+              '\n3801\r\n', 45)
+        if c.text(start).splitlines().count('abcdefghijklmnop') != 500:
+            raise RuntimeError('short console output')
     c.key('uname -a\r', 'x86_64 GNU/Linux')
     c.key('sleep 1 && echo $((11*11))\r', '\n121\r\n')
     if disk:
@@ -143,6 +152,8 @@ def main():
     parser.add_argument('-i', '--interactive', action='store_true',
                         help='open a serial console instead of running the test')
     parser.add_argument('--qemu', default='qemu-system-x86_64')
+    parser.add_argument('--hvc', action='store_true',
+                        help='test Linux on the virtio console in domain 1')
     parser.add_argument('--network', action='store_true',
                         help='exercise an isolated pair of Linux guests')
     parser.add_argument('--disk', type=Path,
@@ -164,7 +175,7 @@ def main():
     def run(verify=False):
         with Console(command) as c:
             try:
-                check(c, bool(args.disk), verify, args.network and not verify)
+                check(c, bool(args.disk), verify, args.network and not verify, args.hvc)
             finally:
                 print(c.text())
 
