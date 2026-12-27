@@ -294,7 +294,7 @@ class Network:
 
     def __init__(self, ssid, bssid, channel=6, signal=50, password=None,
                  akms=(2,), pairwise=4, group=4, hidden=False, direct=True,
-                 tokens=False):
+                 tokens=False, strict=False):
         self.ssid = ssid.encode()
         self.bssid = bssid
         self.channel = channel
@@ -313,6 +313,10 @@ class Network:
         self.hidden = hidden
         self.direct = direct             # SAE with hash to element
         self.tokens = tokens             # as a busy access point
+        self.strict = strict             # keeps a protected connection
+        self.held = False                # until it hears a goodbye
+        self.held_until = None
+        self.refused = 0
         self.igtk = os.urandom(16)
         self.igtk_pn = 0
         self.connections = []            # their methods, 0 if open
@@ -500,6 +504,7 @@ class AccessPoint(threading.Thread):
         else:
             body = frame[24:]
         if kind == 0xc0:
+            net.held = False
             net.reset()
         else:
             net.answers.append(body)
@@ -515,6 +520,21 @@ class AccessPoint(threading.Thread):
         while len(body) >= 2:
             items[body[0]] = body[2:2 + body[1]]
             body = body[2 + body[1]:]
+        if net.held:
+            # Ask the station of that connection, and forget it without answer
+            now = time.monotonic()
+            net.held_until = net.held_until or now + 1.024
+            if now < net.held_until:
+                net.refused += 1
+                left = int((net.held_until - now) * 1e6 / 1024)
+                self.manage(net, 0x10, struct.pack('<HHH', 0x431, 30, 0) +
+                            element(1, b'\x82\x84\x8b\x96\x0c\x12\x18\x24') +
+                            element(56, struct.pack('<BI', 3, left)))
+            else:
+                net.held, net.held_until = False, None
+                self.manage(net, 0xc0, b'\x09\0')
+                net.reset()
+            return
         good = items.get(0) == net.ssid
         chosen = items.get(48)
         if net.rsn:
@@ -607,6 +627,7 @@ class AccessPoint(threading.Thread):
         elif info & 8:                                      # message 4
             net.state = 'connected'
             net.connections.append(net.akm)
+            net.held = net.strict and net.akm == 8
         else:
             net.rekeyed = True
 

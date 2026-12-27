@@ -2314,7 +2314,7 @@ def reached(net, state):
 
 
 def wpa3_variants(machine):
-    return ['direct', 'loop', 'tokens', 'loop-tokens', 'mixed']
+    return ['direct', 'loop', 'tokens', 'loop-tokens', 'mixed', 'mixed-loop']
 
 
 @case('wifi-wpa3', 'wifi', params=wpa3_variants)
@@ -2322,7 +2322,7 @@ def test_wifi_wpa3(t, variant):
     """WPA3, with both ways to use the password, an access point that is
     busy, and one that has WPA2 as well."""
     net = wifiap.Network(SSID, b'\2\0\0\0\1\1', password=PASSWORD,
-                         akms=(2, 8) if variant == 'mixed' else (8,),
+                         akms=(2, 8) if 'mixed' in variant else (8,),
                          direct='loop' not in variant,
                          tokens='tokens' in variant)
     with wifiap.AccessPoint([net]) as ap, boot_wifi(t, ap) as c:
@@ -2377,6 +2377,28 @@ def test_wifi_wpa3(t, variant):
                   'loop', 30)
         reached(net, 'connected')
         assert net.sae is not mark, 'not a new connection'
+        equal(ap.errors, [], 'errors of the access point')
+
+
+@case('wifi-again', 'wifi')
+def test_wifi_again(t):
+    """An access point with WPA3 does not let a station in while it believes
+    that it is still there, because it was switched off without a goodbye."""
+    net = wifiap.Network(SSID, b'\2\0\0\0\1\1', password=PASSWORD,
+                         akms=(2, 8), direct=False, strict=True)
+    with wifiap.AccessPoint([net]) as ap, boot_wifi(t, ap) as c:
+        net.held = True
+        out = choose_wifi(c, SSID, PASSWORD)
+        assert 'Connected' in out, out
+        assert net.refused, 'the access point had nobody to ask for'
+        net.refused = 0
+        # We say goodbye, when we close it and when we connect once more
+        assert 'is alive' in c.command(PING), c.text()
+        c.command('0 value w " wifi" open-dev to w hex')
+        c.command(': again (wifi-stored) if " connect" w $call-method . then ;')
+        for _ in range(2):
+            equal(c.command('again').split()[0], '0', 'connected again')
+        equal(net.refused, 0, 'refused after a goodbye')
         equal(ap.errors, [], 'errors of the access point')
 
 

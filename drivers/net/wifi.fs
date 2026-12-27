@@ -625,6 +625,7 @@ create auth-lens 2 cells allot
 : auth-len ( n -- addr ) 1- cells auth-lens + ;
 : auth-msg ( n -- addr len ) dup 1- /auth * auth-body + swap auth-len @ ;
 0 value assoc-status
+0 value assoc-wait                     \ in ms, when it wants us to come back
 false value wl-lost?
 0 value lost-reason
 
@@ -715,6 +716,14 @@ false value wl-lost?
   dup c@ 8 = over 1+ c@ 0= and if 2+ desc-w@ to query-id else drop then
 ;
 
+\ An access point that refuses for now tells how long, in units of 1024 us
+: come-back ( ies len -- ms )
+  h# 38 find-ie 0= if d# 200 exit then
+  5 = if dup c@ 3 = else false then 0= if drop d# 200 exit then
+  1+ desc-l@ dup d# 3000 u> if drop d# 3000 then
+  dup d# 40 / + d# 50 +
+;
+
 : got-frame ( frame len -- )
   dup d# 24 < if 2drop exit then
   over c@ h# fc and case               ( frame len )
@@ -727,6 +736,7 @@ false value wl-lost?
     endof
     h# 10 of
       over from-peer? over d# 30 >= and if
+        2dup d# 30 skip come-back to assoc-wait
         drop dup d# 26 + desc-w@ to assoc-status
         d# 28 + desc-w@ h# 3fff and to ap-aid
         true to assoc-seen?
@@ -754,6 +764,7 @@ false value wl-lost?
 3 constant err-password
 4 constant err-card
 5 constant err-security
+-1 constant err-later                  \ only used here
 
 : heard? ( -- flag ) ap-heard? ;
 : authenticated? ( -- flag ) 2 auth-len @ 0<> ;
@@ -903,12 +914,13 @@ create sae-token h# 100 allot
     wl-akm if my-rsn my-rsn-len f-bytes, then
     f-send if
       ['] associated? d# 300 wait-for if
-        wl-lost? if err-refused unloop exit then
-        \ Status 30: it first asks whether an earlier connection is alive
-        assoc-status d# 30 <> if
-          assoc-status if err-refused else 0 then unloop exit
-        then
-        d# 200 ms
+        wl-lost? if d# 200 to assoc-wait err-later unloop exit then
+        assoc-status case
+          0 of 0 endof
+          d# 30 of err-later endof
+          err-refused swap
+        endcase
+        unloop exit
       then
     then
   loop
@@ -958,10 +970,30 @@ create sae-token h# 100 allot
 overload
 : nic-reset ( -- ) wl-leave nic-reset ;
 
+: never? ( -- flag ) false ;
+
+\ When we were here before and did not say goodbye, the access point refuses
+\ until it has found out that the earlier connection is dead. By then it has
+\ forgotten that we have authenticated, too.
+: join-ap ( -- error )
+  4 0 do
+    false to wl-lost?
+    wl-akm 8 = if auth-sae else auth-open then ?dup 0= if associate then
+    dup err-later <> if unloop exit then
+    drop ['] never? assoc-wait wait-for drop
+  loop
+  err-refused
+;
+
+: radio-ready? ( -- ok? )
+  joined? dup if nic-reset then        \ says goodbye, that needs the keys
+  forget-keys
+  if radio-start else true then
+;
+
 \ Connect to wl-name with what we know
 : wl-connect ( -- error )
-  forget-keys
-  joined? if nic-reset radio-start 0= if err-card exit then then
+  radio-ready? 0= if err-card exit then
   choose-net dup 0= if
     drop 0 to nets# radio-scan 0= if err-card exit then
     choose-net dup 0= if drop err-not-found exit then
@@ -971,8 +1003,7 @@ overload
   make-nonce
   radio-join 0= if err-card exit then
   ['] heard? d# 600 wait-for 0= if err-not-found exit then
-  wl-akm 8 = if auth-sae else auth-open then ?dup if exit then
-  associate ?dup if exit then
+  join-ap ?dup if exit then
   radio-associated 0= if err-card exit then
   wl-akm if
     ['] have-keys? d# 5000 wait-for 0= wl-lost? or if err-password exit then
