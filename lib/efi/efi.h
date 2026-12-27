@@ -184,6 +184,7 @@ typedef struct {
 #define EFI_DP_MEDIA		0x04
 #define EFI_DP_HARDDRIVE	0x01
 #define EFI_DP_CDROM		0x02
+#define EFI_DP_MEDIA_VENDOR	0x03
 #define EFI_DP_FILE		0x04
 #define EFI_DP_END		0x7f
 #define EFI_DP_END_ENTIRE	0xff
@@ -694,6 +695,10 @@ void efi_graphics_init(void);
 /* network.c */
 void efi_network_init(void);
 void efi_network_close(void);
+
+/* initrd.c */
+int efi_set_initrd(uint64_t addr, uint64_t size);	/* 0: ok */
+void efi_clear_initrd(void);
 
 /* bridge.c, the only file that calls Forth */
 void efi_putchar(int c);

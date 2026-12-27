@@ -593,6 +593,15 @@ static void init_program(void)
 	feval("0 load-state >ls.entry ! 0 load-state >ls.param ! 1 state-valid !");
 }
 
+/* ( addr len -- ok? ) The RAM disk for the kernel that go starts next */
+static void set_initrd(void)
+{
+	ucell size = POP();
+	ucell addr = POP();
+
+	PUSH(init_once() && !efi_set_initrd(addr, size) ? -1 : 0);
+}
+
 /* The rest of the boot command is for the program */
 static void set_options(efi_handle_t handle)
 {
@@ -642,11 +651,13 @@ unsigned int efi_go(void)
 			       EFI_PAGES((base & (EFI_PAGE_SIZE - 1)) + size));
 	}
 	if (status != EFI_SUCCESS) {
+		efi_clear_initrd();
 		printk("Cannot load the EFI program, status %lx\n", status);
 		return status;
 	}
 	set_options(handle);
 	status = efi_start_image(handle, NULL, NULL);
+	efi_clear_initrd();
 	if (status != EFI_SUCCESS)
 		printk("\nThe EFI program returned status %lx\n", status);
 	return status;
@@ -715,6 +726,7 @@ void efi_bind_forth(void)
 	PUSH_xt(bind_noname_func(boot_device));
 	feval("to (efi-boot)");
 	bind_func("(efi-init-program)", init_program);
+	bind_func("(efi-initrd)", set_initrd);
 	bind_func("(efi-secure?)", secure);
 	bind_func("(secure-state)", secure_state);
 	bind_func("(secure-restore)", secure_restore);
