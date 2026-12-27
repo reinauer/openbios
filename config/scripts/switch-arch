@@ -33,7 +33,8 @@ longbits()
     if test "$cpu" = "sparc64" \
         -o "$cpu" = "amd64" -o "$cpu" = "x86_64" \
         -o "$cpu" = "powerpc64" -o "$cpu" = "ppc64" \
-        -o "$cpu" = "ppc64le" -o "$cpu" = "alpha" \
+        -o "$cpu" = "ppc64le" -o "$cpu" = "powerpc64le" \
+        -o "$cpu" = "alpha" \
         -o "$cpu" = "aarch64" -o "$cpu" = "arm64" \
         -o "$cpu" = "riscv64" -o "$cpu" = "riscv-server-ref" \
         -o "$cpu" = "visionfive2" ; then
