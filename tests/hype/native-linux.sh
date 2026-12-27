@@ -1,5 +1,5 @@
 #!/bin/sh
-# Build a Linux test kernel. The sun4v entry probe needs no userland.
+# Build a Linux test kernel. The sun4v launcher supplies its own initramfs.
 # See COPYING for license details.
 set -eu
 usage()
