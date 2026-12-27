@@ -2170,7 +2170,8 @@ def test_wifi_picker(t, kind):
                          ': open true ; : close ; : switches 3 ;',
                          ': gravity polls 1+ to polls '
                          'polls 2 and if -4000 0 else 0 4000 then 0 true ;',
-                         ': portrait drop turns 1+ to turns '
+                         # and tell us with a character on the serial port
+                         ': portrait drop turns 1+ to turns 7 3f8 ioc! '
                          'frame-buffer-adr d# 450 d# 600 line-bytes true ;',
                          ': landscape drop ;',
                          'finish-device device-end " /aliases" find-device',
@@ -2194,9 +2195,13 @@ def test_wifi_picker(t, kind):
             'no connection with a wrong password')
         time.sleep(1)
         if kind == 'turning':          # some of it before, some after
-            for char in PASSWORD:
+            for char in PASSWORD[:4]:
                 key(char, lambda: True, '')
                 time.sleep(0.3)
+            here = len(c.log)
+            c.wait(re.compile(rb'(\x07[^\x07]*){4}'), 60, here)
+            key(PASSWORD[4:], lambda: True, '')
+            time.sleep(1)
             key('\r', lambda: net.connections, 'no connection')
         key('' if net.connections else PASSWORD + '\r', lambda: net.connections,
             'no connection with the password')
@@ -3283,17 +3288,41 @@ def test_password_prompt(t, where):
     args += ['-device', 'qemu-xhci', '-drive',
              'if=none,id=stick,format=raw,file=' + stick,
              '-device', 'usb-storage,drive=stick']
-    with t.boot(args) as c:
+    path = os.path.join(t.dir, 'mon')
+    args += ['-monitor', 'unix:%s,server=on,wait=off' % path]
+    with t.boot(args) as c, socket.socket(socket.AF_UNIX) as monitor:
+        monitor.connect(path)
+        monitor.settimeout(60)
+
+        def picture():
+            """What is on the screen"""
+            name = os.path.join(t.dir, 'screen')
+            monitor.sendall(b'screendump %s\ninfo name\n' % name.encode())
+            answer = b''
+            while not re.search(rb'info name.*\(qemu\) $', answer, re.S):
+                answer += monitor.recv(4096)
+            with open(name, 'rb') as f:
+                return f.read()
+
         def run(*steps):
-            """Send keys, and wait for a text after each."""
+            """Send keys, and wait for a text after each, or for another
+            picture that stays."""
             start = len(c.log)
             for keys, wanted in steps:
                 here = len(c.log)
+                before = last = None if wanted else picture()
                 c.proc.stdin.write(keys)
                 if wanted:
                     c.wait(re.compile(wanted), 30, here)
-                else:
-                    time.sleep(2)
+                    continue
+                same = 0
+                end = time.monotonic() + 60
+                while same < 3:
+                    assert time.monotonic() < end, 'the screen after %r' % keys
+                    time.sleep(.3)
+                    now = picture()
+                    same = same + 1 if now == last != before else 0
+                    last = now
             return c.text(start)
 
         c.command('s" secret" s" security-password" $setenv')
