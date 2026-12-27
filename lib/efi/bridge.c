@@ -16,6 +16,7 @@
 #include "libc/vsprintf.h"
 #include "libopenbios/bindings.h"
 #include "libopenbios/efi.h"
+#include "libopenbios/wifi.h"
 #include "efi.h"
 
 void efi_putchar(int c)
@@ -695,8 +696,22 @@ static void boot_device(void)
 		printk("No EFI boot loader found\n");
 }
 
+/* ( addr len hash -- ) See forth/packages/http.fs */
+static void sha256(void)
+{
+	uint8_t *out = cell2pointer(POP());
+	ucell len = POP();
+	const uint8_t *data = cell2pointer(POP());
+	struct hash h;
+
+	hash_init(&h, &hash_sha256);
+	hash_update(&h, data, len);
+	hash_final(&h, out);
+}
+
 void efi_bind_forth(void)
 {
+	bind_func("(sha256)", sha256);
 	PUSH_xt(bind_noname_func(boot_device));
 	feval("to (efi-boot)");
 	bind_func("(efi-init-program)", init_program);

@@ -30,8 +30,9 @@ class Machine:
             args[-1] += ',bus=' + self.pci_bus
         return args
 
-    def nic_args(self, model, tftp, bootfile):
-        user = 'user,id=n,tftp=%s,bootfile=%s' % (tftp, bootfile)
+    def nic_args(self, model, tftp, bootfile, user=None):
+        """USER is a network to use in place of QEMU's own."""
+        user = user or 'user,id=n,tftp=%s,bootfile=%s' % (tftp, bootfile)
         if model == 'sungem':           # on the board
             return ['-nic', user + ',model=sungem']
         bus = ',bus=' + self.pci_bus if self.pci_bus else ''

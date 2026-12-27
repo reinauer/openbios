@@ -1,13 +1,14 @@
 \ tag: network boot support package
 \
-\ Loads a file with TFTP, for network devices that have the "read" and
-\ "write" methods of IEEE 1275. The addresses come from the arguments or
+\ Loads a file with TFTP or HTTP, for network devices that have the "read"
+\ and "write" methods of IEEE 1275. The addresses come from the arguments or
 \ from a DHCP or BOOTP server.
 \
 \ Arguments, all of them optional:
 \   [dhcp,|bootp,][server-ip],[file],[client-ip],[router-ip],
 \   [dhcp-retries],[tftp-retries],[netmask]
-\ An argument without any comma that is not an address is the file. The
+\ An argument without any comma that is not an address is the file. See
+\ http.fs for files that are the address of a web page. The
 \ TFTP Booting Extension puts the address of a BOOTP relay in place of the
 \ router, which only a relay itself has a use for.
 \
@@ -43,7 +44,8 @@ d# 42 constant >payload
 0 instance value server-ip
 0 instance value router-ip
 0 instance value netmask
-d# 128 instance buffer: file-buf
+0 instance value dns-ip
+d# 256 instance buffer: file-buf
 0 instance value file-len
 6 instance value dhcp-retries
 8 instance value tftp-retries
@@ -161,17 +163,17 @@ false instance value arp-done?
 0 instance value ip-id
 0 instance value ihl
 0 instance value ip-len
-0 instance value udp
+0 instance value udp                   \ the header after that of IP
 0 instance value udp-len
 
-\ Is the received frame a UDP packet for local-port?
-: udp-in? ( -- addr len true | false )
+\ Is the received frame a whole IPv4 packet for us?
+: ip-in? ( protocol -- flag )
+  rx d# 23 + c@ <> if false exit then
   rx-len >payload < if false exit then
   rx >l3 + c@ dup h# f and 4 * to ihl
   4 rshift 4 <> ihl d# 20 < or if false exit then
   rx d# 16 + net-w@ to ip-len
   ip-len ihl 8 + < ip-len >l3 + rx-len > or if false exit then
-  rx d# 23 + c@ d# 17 <> if false exit then
   rx d# 20 + net-w@ h# 3fff and if false exit then      \ a fragment
   0 rx >l3 + ihl sum16 fold h# ffff <> if false exit then
   my-ip if
@@ -179,6 +181,12 @@ false instance value arp-done?
     if false exit then
   then
   rx >l3 + ihl + to udp
+  true
+;
+
+\ Is the received frame a UDP packet for local-port?
+: udp-in? ( -- addr len true | false )
+  d# 17 ip-in? 0= if false exit then
   udp 2+ net-w@ local-port <> if false exit then
   udp 4 + net-w@ to udp-len
   udp-len 8 < udp-len ip-len ihl - > or if false exit then
@@ -274,6 +282,7 @@ h# 63825363 constant dhcp-cookie
 0 instance value opt-server
 0 instance value opt-mask
 0 instance value opt-router
+0 instance value opt-dns
 0 instance value opt-overload
 0 instance value opt-tftp
 0 instance value opt-file
@@ -290,7 +299,7 @@ h# 63825363 constant dhcp-cookie
   h# 8000 r@ d# 10 + net-w!            \ we can not answer ARP requests yet
   server-ip r@ d# 20 + net-l!
   my-mac r@ d# 28 + 6 move
-  file-buf r@ d# 108 + file-len move
+  file-len d# 128 < if file-buf r@ d# 108 + file-len move then
   dhcp-cookie r@ d# 236 + net-l!
   r@ d# 240 + to opt
   d# 53 opt-b, 1 opt-b, dup opt-b,
@@ -298,7 +307,7 @@ h# 63825363 constant dhcp-cookie
     d# 50 opt-b, 4 opt-b, offered-ip opt-l,
     d# 54 opt-b, 4 opt-b, opt-server opt-l,
   then
-  d# 55 opt-b, 4 opt-b, 1 opt-b, 3 opt-b, d# 66 opt-b, d# 67 opt-b,
+  d# 55 opt-b, 5 opt-b, 1 opt-b, 3 opt-b, 6 opt-b, d# 66 opt-b, d# 67 opt-b,
   h# ff opt-b,
   mac-broadcast peer-mac 6 move
   false to arp-done?
@@ -315,12 +324,13 @@ h# 63825363 constant dhcp-cookie
   nip swap net-l@ swap                 ( value code )
   dup 1 = if over to opt-mask then
   dup 3 = if over to opt-router then
+  dup 6 = if over to opt-dns then
   dup d# 54 = if over to opt-server then
   2drop
 ;
 
 : parse-options ( addr len -- )
-  0 to opt-type 0 to opt-mask 0 to opt-router 0 to opt-overload
+  0 to opt-type 0 to opt-mask 0 to opt-router 0 to opt-dns 0 to opt-overload
   0 to opt-tftp 0 to opt-file 0 to opt-file-len
   begin dup 0> while
     over c@ dup 0= if
@@ -366,7 +376,7 @@ h# 63825363 constant dhcp-cookie
 ;
 
 : set-file ( str len -- )
-  d# 127 min to file-len
+  d# 255 min to file-len
   file-buf file-len move
   \ Paths on servers have slashes
   file-buf file-len bounds ?do
@@ -393,6 +403,7 @@ h# 63825363 constant dhcp-cookie
 : accept-reply ( -- )
   reply d# 16 + net-l@ to my-ip
   opt-mask to netmask
+  opt-dns to dns-ip
   router-ip 0= if opt-router to router-ip then
   server-ip 0= if
     reply d# 20 + net-l@
@@ -626,6 +637,8 @@ false instance value bad-arg?
   bad-arg? 0=
 ;
 
+include http.fs
+
 : get-mac ( -- )
   " mac-address" my-parent ihandle>phandle find-method if
     my-parent call-package             ( addr len )
@@ -676,10 +689,11 @@ external
   server-ip file-len or 0= if
     " netboot-file" $find if execute parse-boot-args else 2drop then
   then
-  my-ip 0= server-ip 0= or file-len 0= or if
+  my-ip 0= http? 0= server-ip 0= and or file-len 0= or if
     dhcp 0= throw
   then
   file-len 0= if ." No boot file name. Set it with: setenv netboot-file server,file" cr true throw then
+  http? if http-load 0= throw exit then
   ." Loading " file-buf file-len type ."  from " server-ip .ip cr
   tftp-load 0= throw
 ;

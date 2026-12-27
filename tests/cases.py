@@ -21,6 +21,7 @@ import time
 import image
 import signing
 import machines
+import webserver
 import wifiap
 from console import ConsoleError, PROMPT
 
@@ -986,6 +987,83 @@ def test_net(t, model):
         assert 'Bad arguments' in out and out.split()[-2:] == ['0', 'ok'], out
         equal(c.command('depth .').split()[0], '0',
               'stack depth')
+
+
+def answer(data, *header, status='200 OK', length=True):
+    lines = ['HTTP/1.1 ' + status] + list(header)
+    if length:
+        lines.append('content-length: %d' % len(data))
+    return '\r\n'.join(lines + ['', '']).encode() + data
+
+
+@case('web', params=lambda m: ('good', 'bad') if m.nics else ())
+def test_web(t, network):
+    """Load files with HTTP, also when packets get lost, arrive twice, or in
+    the wrong order."""
+    bad = network == 'bad'
+    data = image.pattern(60000 if bad else 200000, 9)
+    good = hashlib.sha256(data).hexdigest()
+    program = b'\\ boot program\n." BOOTED " 6 7 * .d\n'
+    files = {'/dir/data.bin': answer(data),
+             '/closed': answer(data, length=False),
+             '/moved': answer(b'', 'Location: http://10.0.0.1/dir/data.bin',
+                              status='302 Found'),
+             '/tls': answer(b'', 'Location: https://www.example.org/',
+                            status='301 Moved'),
+             '/circle': answer(b'', 'Location: http://10.0.0.1/circle',
+                               status='301 Moved'),
+             '/pieces': answer(b'', 'Transfer-Encoding: chunked'),
+             '/noise': b'SSH-2.0-' + b'x' * 40000,
+             '/hi.fth': answer(program)}
+    if bad:
+        # Lose every 7th packet, and every 11th arrives twice
+        server = webserver.WebServer(
+            files, lambda n: 0 if n % 7 == 3 else 1 + (n % 11 == 5), swap=5)
+    else:
+        server = webserver.WebServer(files)
+    model = t.machine.nics[0]
+    nic = t.machine.nic_args(model, None, None, server.netdev('n'))
+    with server, t.boot(nic) as c:
+        c.command(': sum 0 -rot bounds ?do i c@ + loop ffffffff and ;')
+        c.command('hex 0 value ih load-base value buf')
+
+        def load(url):
+            """What the load method returns: an error, or the size."""
+            url = url.replace('/', '\\')
+            assert number(c, '" net:%s" open-dev to ih ih' % url), 'open'
+            c.command('buf 40000 erase', 60)
+            out = c.command('buf " load" ih \' $call-method catch '
+                            'if 2drop 2drop -1 then u. ih close-dev', 60)
+            return out, out.split()[-2]
+
+        site = 'http://www.example.org'
+        can_hash = number(c, '" (sha256)" $find if drop 1 else 2drop 0 then')
+        urls = ['/moved', '/dir/data.bin' +
+                ('#sha256=' + good if can_hash else '')]
+        if not bad:
+            urls += ['/dir/data.bin', '/closed']
+        for url in urls:
+            out, size = load(site + url)
+            equal(size, '%X' % len(data), url)
+            equal(number(c, 'buf %x sum' % len(data)), sum(data),
+                  'sum of ' + url)
+        if not bad:
+            for url, message in (
+                    ('/dir/data.bin#sha256=' + good[::-1],
+                     'wrong SHA-256' if can_hash else 'can not check'),
+                    ('/dir/data.bin#sha256=12', 'Bad address'),
+                    ('/missing', '404 Not Found'), ('/tls', 'https:'),
+                    ('/circle', 'circles'), ('/pieces', 'chunked'),
+                    ('/noise', 'not a web server'),
+                    (':81/', 'refuses the connection')):
+                out, size = load(site + url)
+                assert message in out and size.strip('F') == '', out
+            out, size = load('http://nowhere.example.org/')
+            assert 'No address for' in out, out
+        out = c.command('boot net:http:\\\\10.0.0.1\\hi.fth', 60)
+        assert 'BOOTED 42' in out, out
+        equal(c.command('depth .').split()[0], '0', 'stack depth')
+    equal(server.errors, [], 'complaints of the server')
 
 
 @case('uefi', 'efi', params=first_disk)

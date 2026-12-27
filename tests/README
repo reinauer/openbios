@@ -36,6 +36,7 @@ forth/ieee1275.fs   Forth tests for words the Hayes suite in
 fcode/control.fth   an FCode program
 fcode/wifi-radio.fth  a wireless card, for the driver code in drivers/net/wifi.fs
 wifiap.py           the access point for it
+webserver.py        a web server on a network that loses packets
 varlog.c            runs the code for UEFI variables in flash on the host, and
                     switches the power off after each flash operation
 

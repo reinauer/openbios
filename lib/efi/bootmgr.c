@@ -97,6 +97,36 @@ static efi_handle_t find_volume(const struct dp_partition *wanted,
 	return NULL;
 }
 
+/* The path of a program from a web server ends with its address. In the
+ * arguments of a device that has backslashes, see forth/packages/obp-tftp.fs. */
+static efi_device_path_t *net_path(const efi_device_path_t *device,
+				   const char *args)
+{
+	efi_device_path_t *path;
+	efi_uintn_t i, len;
+	char *uri;
+
+	if (*args == ',')
+		args++;
+	if (strncmp(args, "http:", 5)) {
+		len = efi_device_path_size(device) + sizeof(*path);
+		path = efi_alloc(len);
+		if (path)
+			memcpy(path, device, len);
+		return path;
+	}
+	for (len = 0; args[len] && args[len] != '#'; len++)
+		;
+	uri = efi_alloc(len);
+	if (!uri)
+		return NULL;
+	for (i = 0; i < len; i++)
+		uri[i] = args[i] == '\\' ? '/' : args[i];
+	path = efi_append_node(device, EFI_DP_MESSAGING, EFI_DP_URI, uri, len);
+	efi_free(uri);
+	return path;
+}
+
 /* Returns the path of the program that the load command has put in memory, or
  * NULL if it is not from a volume that UEFI programs can read. Loaders like
  * shim look for their other files next to their own. */
@@ -128,6 +158,9 @@ efi_device_path_t *efi_loaded_path(const void *program, efi_uintn_t size)
 	device[args - bootpath] = 0;
 	ph = find_dev(device);
 	efi_free(device);
+
+	if (ph && efi_net_path(ph))
+		return net_path(efi_net_path(ph), args + 1);
 
 	/* The arguments are a partition, a comma and the file */
 	for (number = 0, args++; *args >= '0' && *args <= '9'; args++)
