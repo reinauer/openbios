@@ -2402,6 +2402,22 @@ def test_wifi_again(t):
         equal(ap.errors, [], 'errors of the access point')
 
 
+@case('wifi-bands', 'wifi')
+def test_wifi_bands(t):
+    """The strongest access point turns us away, for us to use another one."""
+    nets = [wifiap.Network(SSID, b'\2\0\0\0\1' + bytes([i]), channel=channel,
+                           signal=signal, password=PASSWORD, akms=(2, 8),
+                           direct=False, declines=i < 2)
+            for i, channel, signal in ((0, 1, 45), (1, 6, 40), (2, 40, 60))]
+    with wifiap.AccessPoint(nets) as ap, boot_wifi(t, ap) as c:
+        out = choose_wifi(c, SSID, PASSWORD)
+        assert 'Connected' in out, out
+        assert nets[0].refused and nets[1].refused, 'not the strongest first'
+        assert 'is alive' in c.command(PING), c.text()
+        equal(nets[2].connections[:1], [8], 'methods')
+        equal(ap.errors, [], 'errors of the access point')
+
+
 @case('wifi-picker', 'wifi', params=lambda m: ('still', 'turning', 'large'))
 def test_wifi_picker(t, kind):
     """Choose a network in the graphical boot menu, also while somebody turns

@@ -772,13 +772,15 @@ false value wl-lost?
 : associated? ( -- flag ) assoc-seen? wl-lost? or ;
 : have-keys? ( -- flag ) key-work key-done? wl-lost? or ;
 
-\ The best access point for the name
+\ The best access point for the name that we have not tried yet
+create tried #nets allot
 0 value best
 : choose-net ( -- net | 0 )
   0 to best
   nets# 0 ?do
     i >net dup net-name                ( net name len )
-    wl-name-len = if wl-name wl-name-len same? else drop false then if
+    wl-name-len = if wl-name wl-name-len same? else drop false then
+    i tried + c@ 0= and if
       i >net best if best net-signal@ over net-signal@ > else true then
       if to best else drop then
     then
@@ -991,13 +993,9 @@ overload
   if radio-start else true then
 ;
 
-\ Connect to wl-name with what we know
-: wl-connect ( -- error )
-  radio-ready? 0= if err-card exit then
-  choose-net dup 0= if
-    drop 0 to nets# radio-scan 0= if err-card exit then
-    choose-net dup 0= if drop err-not-found exit then
-  then                                 ( net )
+: join-one ( net -- error )
+  dup nets - /net / tried + 1 swap c!
+  radio-ready? 0= if drop err-card exit then
   dup net-sec@ choose-akm 0= if drop err-security exit then
   dup ap-bssid 6 move net-channel@ to ap-channel
   make-nonce
@@ -1009,6 +1007,23 @@ overload
     ['] have-keys? d# 5000 wait-for 0= wl-lost? or if err-password exit then
   then
   true to wl-up? 0
+;
+
+\ Connect to wl-name with what we know. Networks with several access points
+\ or bands turn us away from one when they want us to use another.
+: wl-connect ( -- error )
+  radio-ready? 0= if err-card exit then
+  tried #nets 0 fill
+  choose-net 0= if
+    0 to nets# radio-scan 0= if err-card exit then
+  then
+  err-not-found                        ( error )
+  begin choose-net ?dup while          ( error net )
+    nip join-one
+    dup err-refused = over err-not-found = or over err-security = or 0= if
+      exit
+    then
+  repeat
 ;
 
 \ =========================================================================

@@ -294,7 +294,7 @@ class Network:
 
     def __init__(self, ssid, bssid, channel=6, signal=50, password=None,
                  akms=(2,), pairwise=4, group=4, hidden=False, direct=True,
-                 tokens=False, strict=False):
+                 tokens=False, strict=False, declines=False):
         self.ssid = ssid.encode()
         self.bssid = bssid
         self.channel = channel
@@ -317,6 +317,7 @@ class Network:
         self.held = False                # until it hears a goodbye
         self.held_until = None
         self.refused = 0
+        self.declines = declines         # wants us to use another band
         self.igtk = os.urandom(16)
         self.igtk_pn = 0
         self.connections = []            # their methods, 0 if open
@@ -433,6 +434,10 @@ class AccessPoint(threading.Thread):
 
     def authenticate(self, net, body):
         algorithm, step, status = struct.unpack('<HHH', body[:6])
+        if net.declines:
+            net.refused += 1
+            self.manage(net, 0xb0, struct.pack('<HHH', algorithm, step, 37))
+            return
         if algorithm == 0 and step == 1:
             net.state = 'authenticated'
             self.manage(net, 0xb0, struct.pack('<HHH', 0, 2, 0))
