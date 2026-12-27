@@ -149,7 +149,7 @@ static void prepare(struct domain *d)
 	p->size = d->size;
 	/* A private guest page table covers just the device window.
 	 * Leave MMIO absent in the second stage to intercept accesses. */
-	if (d->disk.handle || d->peer)
+	if (d->disk.handle || d->peer || p->ethernet)
 		guest[1024 + (HYPE_DISK_BASE >> 21)] = 0x4003;
 	if (d->peer) {
 		guest[1537] = HYPE_RX | 1;
@@ -158,6 +158,10 @@ static void prepare(struct domain *d)
 		/* NPT needs user permission. EPT uses WB and no execute. */
 		p->pt[1] = (uintptr_t)d->peer->tx | (backend == &hype_vmx ? 0x31 : 5);
 		p->pt[2] = (uintptr_t)d->tx | (backend == &hype_vmx ? 0x33 : 7);
+	}
+	if (p->ethernet) {
+		guest[1539] = HYPE_NET_BASE | 0x1b;
+		p->regs.r9 = HYPE_NET_BASE;
 	}
 	if (d->disk.handle) {
 		guest[1536] = HYPE_DISK_BASE | 0x1b;
@@ -335,6 +339,45 @@ static void channel_call(struct domain *d)
 	}
 }
 
+/* A cable has exactly two endpoints and no host or external port. */
+static void link_network(void)
+{
+	struct domain *b = lookup(POP());
+	struct domain *a = lookup(POP());
+
+	if (!a || !b || a == b)
+		return push_str("Need two distinct domains");
+	if (a->cpu.net_peer || b->cpu.net_peer)
+		return push_str("Network already connected");
+	if (a->state != STOPPED || b->state != STOPPED ||
+	    a->cpu.initialized || b->cpu.initialized)
+		return push_str("Link before first start or after reset");
+	a->cpu.ethernet = b->cpu.ethernet = 1;
+	a->cpu.net_peer = &b->cpu;
+	b->cpu.net_peer = &a->cpu;
+	push_str("Network connected");
+}
+
+static void unplug(struct domain *d)
+{
+	struct hype_pages *peer = d->cpu.net_peer;
+
+	if (peer) {
+		peer->net_peer = NULL;
+		d->cpu.net_peer = NULL;
+	}
+}
+
+static void unlink_network(void)
+{
+	struct domain *d = lookup(POP());
+
+	if (!d || !d->cpu.net_peer)
+		return push_str("No network");
+	unplug(d);
+	push_str("Network disconnected");
+}
+
 static int in_run;
 
 static const char *run(struct domain *d)
@@ -348,12 +391,14 @@ static const char *run(struct domain *d)
 	if (!error)
 		error = hype_run(backend, &d->cpu);
 	/* Run firmware drivers only after restoring the host CPU state. */
-	if (!error && d->cpu.queue.kick)
-		hype_blk_service(&d->cpu);
+	if (!error && d->cpu.kick)
+		hype_virtio_service(&d->cpu);
 	if (!error && d->cpu.channel_call)
 		channel_call(d);
 	if (error) {
 		disconnect(d);
+		unplug(d);
+		d->cpu.online = 0;
 		d->state = FAULTED;
 		d->fault = error;
 	}
@@ -500,6 +545,7 @@ static void start_domain(void)
 	if (!d->cpu.initialized)
 		prepare(d);
 	d->state = RUNNING;
+	d->cpu.online = 1;
 	error = d->cpu.initialized ? NULL : run(d);
 	push_str(error ? error : "Domain started");
 }
@@ -511,6 +557,7 @@ static void stop_domain(void)
 	if (!d || d->state != RUNNING)
 		return push_str(d ? "Domain is not running" : "No such domain");
 	d->state = STOPPED;
+	d->cpu.online = 0;
 	push_str("Domain stopped");
 }
 
@@ -521,6 +568,7 @@ static void reset_domain(void)
 	if (!d)
 		return push_str("No such domain");
 	disconnect(d);
+	unplug(d);
 	d->sent = 0;
 	clear_ram(d);
 	memset(&d->cpu, 0, sizeof(d->cpu));
@@ -543,6 +591,7 @@ static void show_registers(void)
 	snprintf(message, sizeof(message),
 		 "%s exit=%lx info=%lx exits=%lu preemptions=%lu\n"
 		 "background=%lu dropped=%lu %s\n"
+		 "packets=%lu drops=%lu\n"
 		 "rip=%016lx rsp=%016lx flags=%lx cr3=%lx\n"
 		 "rax=%016lx rbx=%016lx rcx=%016lx rdx=%016lx\n"
 		 "rsi=%016lx rdi=%016lx rbp=%016lx\n"
@@ -550,6 +599,7 @@ static void show_registers(void)
 		 "r12=%016lx r13=%016lx r14=%016lx r15=%016lx\n",
 		 backend->name, p->reason, p->info, p->exits, p->slices,
 		 d->turns, d->dropped, d->fault ?: "",
+		 p->packets, p->drops,
 		 p->rip, p->rsp, p->flags, p->cr3,
 		 r->rax, r->rbx, r->rcx, r->rdx, r->rsi, r->rdi, r->rbp,
 		 r->r8, r->r9, r->r10, r->r11, r->r12, r->r13, r->r14, r->r15);
@@ -563,6 +613,7 @@ static void destroy_domain(void)
 	if (!d || d->state == RUNNING)
 		return push_str(d ? "Stop the domain first" : "No such domain");
 	disconnect(d);
+	unplug(d);
 	if (d->disk.handle)
 		close_dev(d->disk.handle);
 	clear_ram(d);
@@ -635,6 +686,8 @@ void hype_domains_init(const struct hype_backend *b)
 	}
 	bind_func("(hype-idle)", idle);
 	bind_func("(create-domain)", create_domain);
+	bind_func("(link-network)", link_network);
+	bind_func("(unlink-network)", unlink_network);
 	bind_func("(link-domains)", link_domains);
 	bind_func("(unlink-domain)", unlink_domain);
 	bind_func("(show-channels)", show_channels);

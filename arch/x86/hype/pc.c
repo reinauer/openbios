@@ -154,8 +154,10 @@ static int next_irq(struct hype_pages *p, int consume)
 		}
 	} else if (!(p->pic[0].mask & 16) && iir(&p->uart) != 1) {
 		irq = 4;
-	} else if (!(p->pic[0].mask & (1 << HYPE_DISK_IRQ)) && p->queue.interrupt) {
+	} else if (!(p->pic[0].mask & (1 << HYPE_DISK_IRQ)) && p->block.interrupt) {
 		irq = HYPE_DISK_IRQ;
+	} else if (!(p->pic[0].mask & (1 << HYPE_NET_IRQ)) && p->net.interrupt) {
+		irq = HYPE_NET_IRQ;
 	} else {
 		return -1;
 	}

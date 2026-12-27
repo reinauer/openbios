@@ -1,0 +1,26 @@
+/* Bounded split virtqueues shared by OF Hype devices. See COPYING. */
+#ifndef HYPE_VIRTIO_H
+#define HYPE_VIRTIO_H
+#include "hype.h"
+
+#define QUEUE_MAX 64
+#define SEG_MAX 16
+#define VIRTQ_WRITE 2
+
+/* Host snapshot. The guest is stopped until completion. */
+struct hype_chain {
+	struct {
+		uint8_t *data;
+		uint32_t length;
+		int writable;
+	} segment[QUEUE_MAX];
+	unsigned int count, head;
+};
+
+int hype_next_chain(struct hype_pages *p, struct hype_device *dev,
+		    struct hype_queue *q, struct hype_chain *chain);
+void hype_complete(struct hype_pages *p, struct hype_device *dev,
+		   struct hype_queue *q, struct hype_chain *chain, unsigned int bytes);
+int hype_block(struct hype_pages *p, struct hype_chain *chain);
+int hype_transmit(struct hype_pages *p, struct hype_chain *chain);
+#endif

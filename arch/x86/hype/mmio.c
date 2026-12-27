@@ -49,7 +49,15 @@ int hype_mmio(struct hype_pages *p, uint64_t gpa, int write)
 	unsigned int count, rex = 0, pos = 0, mod, reg, base;
 	uint32_t value;
 
-	if (!p->disk || gpa - HYPE_DISK_BASE >= PAGE_SIZE || (gpa & 3))
+	struct hype_device *dev;
+
+	if (gpa & 3)
+		return 0;
+	if (p->disk && gpa - HYPE_DISK_BASE < PAGE_SIZE)
+		dev = &p->block;
+	else if (p->ethernet && gpa - HYPE_NET_BASE < PAGE_SIZE)
+		dev = &p->net;
+	else
 		return 0;
 	src = instruction(p, p->rip);
 	if (!src)
@@ -82,7 +90,7 @@ int hype_mmio(struct hype_pages *p, uint64_t gpa, int write)
 		pos += 4;
 	if (pos > count)
 		return 0;
-	value = hype_blk_reg(p, gpa - HYPE_DISK_BASE, write, *regs[reg]);
+	value = hype_virtio_reg(p, dev, gpa & (PAGE_SIZE - 1), write, *regs[reg]);
 	if (!write)
 		*regs[reg] = value;
 	return pos;

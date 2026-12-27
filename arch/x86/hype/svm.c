@@ -90,7 +90,7 @@ static const char *execute(struct hype_pages *p)
 			if ((info & 16) || !(len = hype_mmio(p, p->info, info & 2)))
 				return "Unhandled SVM memory access";
 			v[RIP / 8] += len;
-			if (p->queue.kick)
+			if (p->kick)
 				return NULL;
 			break;
 		}

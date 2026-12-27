@@ -367,7 +367,7 @@ static const char *execute(struct hype_pages *p)
 		}
 		if (!len || len > 15 || vmwrite(GUEST_RIP, rip + len))
 			return "Invalid VMX instruction length";
-		if (p->queue.kick)
+		if (p->kick)
 			return NULL;
 	}
 	p->preempted = 1;

@@ -33,17 +33,22 @@ device-end
 
 0 value disk-base
 0 value disk-irq
+0 value net-base
+0 value net-irq
+
+: virtio-node ( base irq -- )
+  new-device
+    " virtio" device-name
+    " virtio,mmio" encode-string " compatible" property
+    " interrupts" int-property
+    encode-int h# 1000 encode-int encode+ " reg" property
+  finish-device
+;
 
 : x86-probe-devices ( -- )
   " /" find-device
-  disk-base if
-    new-device
-      " virtio" device-name
-      " virtio,mmio" encode-string " compatible" property
-      disk-base encode-int h# 1000 encode-int encode+ " reg" property
-      disk-irq " interrupts" int-property
-    finish-device
-  then
+  disk-base if disk-base disk-irq virtio-node then
+  net-base if net-base net-irq virtio-node then
   new-device
     " serial" device-name
     " serial" device-type

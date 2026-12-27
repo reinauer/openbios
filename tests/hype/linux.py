@@ -14,19 +14,32 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from console import Console, PROMPT
 
 
-def check(c, disk=False, verify=False):
+def check(c, disk=False, verify=False, network=False):
     def expect(cmd, result):
         out = c.command(cmd, 60)
         if result not in out:
             raise RuntimeError(f'{cmd!r} returned {out!r}')
 
-    def detach():
+    def detach(domain=1):
         start = len(c.log)
-        c.key('\x1d', 'Detached from domain 1')
+        c.key('\x1d', f'Detached from domain {domain}')
         c.wait(PROMPT, 10, start)
+
+    def configure(domain):
+        c.key(f'ip link set eth0 up && ip addr add 192.0.2.{domain}/24 dev eth0'
+              ' && echo $((12*12))\r', '\n144\r\n', 30)
+
+    def ping(peer):
+        c.key(f'ping -c 2 -W 5 192.0.2.{peer}\r',
+              '2 packets transmitted, 2 packets received, 0% packet loss', 45)
 
     c.boot()
     expect('d# 256 mb create-domain', 'Created domain 1')
+    if network:
+        expect('d# 128 mb create-domain', 'Created domain 2')
+        expect('1 1 link-network', 'Need two distinct domains')
+        expect('1 2 link-network', 'Network connected')
+        expect('2 1 link-network', 'Network already connected')
     if disk:
         expect('1 attach-disk virtio0', 'Attached disk')
     expect('1 start-domain', 'Domain started')
@@ -63,6 +76,8 @@ def check(c, disk=False, verify=False):
             c.key('echo 123456789 > /mnt/hype-test && sync && echo $((8*8))\r',
                   '\n64\r\n', 60)
         c.key('umount /mnt && echo $((7*7))\r', '\n49\r\n', 60)
+    if network:
+        configure(1)
     if not verify:
         c.key('sleep 1 && echo $((44*44))\r', '44*44))')
     detach()
@@ -76,17 +91,37 @@ def check(c, disk=False, verify=False):
     detach()
     expect('1 show-registers', 'amd-svm exit=')
     expect('1 stop-domain', 'Domain stopped')
-    expect('d# 64 mb create-domain', 'Created domain 2')
+    if not network:
+        expect('d# 64 mb create-domain', 'Created domain 2')
     if disk:
         expect('2 attach-disk virtio0', 'Disk already assigned')
     expect('2 start-domain', 'Domain started')
     expect('2 console', 'OF Hype guest')
-    expect('6 7 * .', '2A  ok')
-    expect('detach', 'Detached from domain 2')
+    if network:
+        start = len(c.log)
+        c.send('boot')
+        c.wait(re.compile(rb'OF Hype Linux ready.*# ', re.S), 90, start)
+        configure(2)
+        detach(2)
+    else:
+        expect('6 7 * .', '2A  ok')
+        expect('detach', 'Detached from domain 2')
     expect('1 start-domain', 'Domain started')
+    if network:
+        c.key('2 console\r', 'Ctrl-]')
+        ping(1)
+        detach(2)
     c.key('1 console\r', 'Ctrl-]')
+    if network:
+        ping(2)
     c.key('echo $((33*33))\r', '\n1089\r\n')
     detach()
+    if network:
+        expect('1 unlink-network', 'Network disconnected')
+        expect('2 unlink-network', 'No network')
+        c.key('2 console\r', 'Ctrl-]')
+        c.key('ping -c 1 -W 2 192.0.2.1\r', '100% packet loss', 30)
+        detach(2)
     for i in (1, 2):
         expect(f'{i} stop-domain', 'Domain stopped')
         expect(f'{i} destroy-domain', 'Domain destroyed')
@@ -99,6 +134,8 @@ def main():
     parser.add_argument('-i', '--interactive', action='store_true',
                         help='open a serial console instead of running the test')
     parser.add_argument('--qemu', default='qemu-system-x86_64')
+    parser.add_argument('--network', action='store_true',
+                        help='exercise an isolated pair of Linux guests')
     parser.add_argument('--disk', type=Path,
                         help='writable raw ext2 image (tests modify only a temporary copy)')
     parser.add_argument('kernel', type=Path)
@@ -118,7 +155,7 @@ def main():
     def run(verify=False):
         with Console(command) as c:
             try:
-                check(c, bool(args.disk), verify)
+                check(c, bool(args.disk), verify, args.network and not verify)
             finally:
                 print(c.text())
 
