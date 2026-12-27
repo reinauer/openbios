@@ -36,6 +36,7 @@ h# 08 constant pci-reg-revision-id
 h# 09 constant pci-reg-class-prog
 h# 0a constant pci-reg-class-device
 h# 0c constant pci-reg-cache-line
+h# 0d constant pci-reg-latency
 h# 0e constant pci-reg-header-type
 h# 10 constant pci-reg-bar0
 h# 18 constant pci-reg-primary-bus
@@ -2531,6 +2532,7 @@ defer scan-pci-bus-vec
     dup pci-reg-subsys-vid + cfg-w@ ?dup if encode-int " subsystem-vendor-id" property then
     dup pci-reg-subsys-id  + cfg-w@ ?dup if encode-int " subsystem-id" property then
   then
+  dup pci-reg-latency + cfg-b@ encode-int " latency-timer" property
   pci-reg-cache-line + cfg-b@ ?dup if encode-int " cache-line-size" property then
 ;
 

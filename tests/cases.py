@@ -4414,6 +4414,7 @@ def pci_errors(path, props, config, machine):
     for name, offset in (('min-grant', 0x3e), ('max-latency', 0x3f)):
         want[name] = reg(offset, 1) if header == 0 else None
     want['cache-line-size'] = reg(12, 1) or None
+    want['latency-timer'] = reg(13, 1)
     if 'mac' not in machine.traits:     # they have interrupt numbers there
         want['interrupts'] = reg(0x3d, 1) or None
     subvendor = subsystem = 0
