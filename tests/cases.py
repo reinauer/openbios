@@ -1634,15 +1634,18 @@ def test_mac_held_keys(t):
         held_keys(c, qmp, (usb or nodes)[0])
 
 
-@case('mouse-wheel', 'usb')
-def test_mouse_wheel(t):
-    """The wheel of a USB mouse."""
+@case('mouse-wheel', 'usb', params=lambda m: ['usb'] + (
+    ['ps2'] if m.target in ('x86', 'amd64') else []))
+def test_mouse_wheel(t, kind):
+    """The wheel of a mouse."""
     path = os.path.join(t.dir, 'mon')
-    with t.boot(['-device', 'qemu-xhci,id=x', '-device', 'usb-mouse,bus=x.0',
-                 '-monitor', 'unix:%s,server=on,wait=off' % path]) as c, \
+    args = ['-device', 'qemu-xhci,id=x', '-device', 'usb-mouse,bus=x.0']
+    with t.boot((args if kind == 'usb' else []) + [
+            '-monitor', 'unix:%s,server=on,wait=off' % path]) as c, \
             socket.socket(socket.AF_UNIX) as monitor:
         monitor.connect(path)
-        nodes = re.findall(r'(/\S*usb\S*/mouse\S*)', c.command('show-devs', 60))
+        where = 'usb' if kind == 'usb' else '8042'
+        nodes = re.findall(r'(/\S*%s\S*/mouse\S*)' % where, c.command('show-devs', 60))
         assert nodes, 'no mouse'
         c.command('" %s" open-dev value m' % nodes[0])
         c.command(': events ( ms -- ) get-msecs + begin '

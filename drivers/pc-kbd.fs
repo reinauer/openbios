@@ -621,6 +621,8 @@ pc-kbd-init
 
 h# a8 constant ctrl-aux-enable
 h# d4 constant ctrl-aux-write          \ the next byte goes to the mouse
+h# f2 constant aux-cmd-id
+h# f3 constant aux-cmd-rate            \ reports per second
 h# f4 constant aux-cmd-enable          \ start to send movements
 h# f5 constant aux-cmd-disable
 h# ff constant aux-cmd-reset
@@ -658,14 +660,31 @@ h# aa constant aux-test-ok
 ;
 
 \ The first byte of a packet has the buttons, the signs, and a bit that is
-\ always set. The mouse counts dy upwards.
+\ always set. The mouse counts dy upwards. Mice with a wheel have a fourth
+\ byte for it.
 create aux-packet  4 allot
+3 value /aux-packet
 0 value aux-count
+0 value wheel                          \ steps, not asked for yet
+
+\ A mouse with a wheel says so after these three rates in a row, and sends
+\ longer packets from then on. The last one is a good rate for use.
+: aux-find-wheel ( -- )
+  3 to /aux-packet
+  aux-cmd-rate aux-cmd drop d# 200 aux-cmd drop
+  aux-cmd-rate aux-cmd drop d# 100 aux-cmd drop
+  aux-cmd-rate aux-cmd drop d# 80  aux-cmd drop
+  aux-cmd-id aux-cmd 0= if exit then
+  d# 50 aux-byte if 3 = if 4 to /aux-packet then then
+;
 
 : packet> ( -- dx dy buttons )
   aux-packet 1+ c@ aux-packet c@ h# 10 and if h# 100 - then
   aux-packet 2+ c@ aux-packet c@ h# 20 and if h# 100 - then negate
   aux-packet c@ 7 and
+  /aux-packet 4 = if
+    aux-packet 3 + c@ dup h# 80 and if h# 100 - then wheel + to wheel
+  then
 ;
 
 : aux-poll ( -- dx dy buttons true | false )
@@ -679,7 +698,7 @@ create aux-packet  4 allot
     else
       aux-packet aux-count + c!
       aux-count 1+ dup to aux-count
-      3 = if 0 to aux-count packet> true exit then
+      /aux-packet = if 0 to aux-count packet> true exit then
     then
   repeat
   false
@@ -690,6 +709,7 @@ external
 : open ( -- flag )
   aux-ring ring-reset
   0 to aux-count
+  0 to wheel
   kbd-stat@ h# ff = if false exit then
   kbd-wait-ibf
   ctrl-aux-enable kbd-stat!
@@ -699,6 +719,7 @@ external
   d# 1000 aux-byte 0= if false exit then
   aux-test-ok <> if false exit then
   d# 50 aux-byte if drop then
+  aux-find-wheel
   aux-cmd-enable aux-cmd
 ;
 
@@ -721,6 +742,9 @@ external
   repeat
   drop false
 ;
+
+\ Three lines for a step
+: get-scroll ( -- n ) wheel d# 48 * 0 to wheel ;
 
 headerless
 
