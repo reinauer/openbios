@@ -6,6 +6,7 @@
 # the copyright and warranty status of this work.
 
 import hashlib
+import ipaddress
 import math
 import json
 import os
@@ -985,7 +986,10 @@ def test_net(t, model):
         for args, answer in (('10.0.2.2', 'is alive'),
                              ('10.0.2.2,10.0.2.15,,200', 'is alive'),
                              ('10.0.2.77,10.0.2.15,,200', 'No answer'),
-                             ('10.0.2.2,10.0.2.999', 'Bad arguments')):
+                             ('10.0.2.2,10.0.2.999', 'Bad arguments'),
+                             # QEMU can wait a second before it answers
+                             ('fec0::2,,,3000', 'is alive'),
+                             ('fec0::2::1', 'Bad arguments')):
             out = c.command('ping net:' + args)
             assert answer in out, out
         out = c.command('" net:10.0.2.2,file,1.2.3" open-dev .')
@@ -1022,21 +1026,53 @@ def answer(data, *header, status='200 OK', length=True):
     return '\r\n'.join(lines + ['', '']).encode() + data
 
 
-@case('web', params=lambda m: ('good', 'bad') if m.nics else ())
+@case('ipv6-text')
+def test_ipv6_text(t):
+    """IPv6 addresses as text"""
+    with t.boot() as c:
+        if not number(c, '" obp-tftp" find-package if drop 1 else 0 then'):
+            raise Skip('this build has no network')
+        c.command('dev /packages/obp-tftp 10 alloc-mem value ip')
+        for text, address in (
+                ('::', '::'), ('::1', '::1'), ('fe80::', 'fe80::'),
+                ('2001:DB8::a:0:0:1', '2001:db8::a:0:0:1'),
+                ('2001:0db8:0:0:1:0:0:0', '2001:db8:0:0:1::'),
+                ('1:2:3:4:5:6:7:8', '1:2:3:4:5:6:7:8'),
+                ('1:2:3:4:5:6:0:8', '1:2:3:4:5:6:0:8'),
+                ('1:2:3:4:5:6:7', ''), ('1:2:3:4:5:6:7:8:9', ''),
+                ('1::2::3', ''), (':1', ''), ('12345::', ''), ('1::g', ''),
+                ('10.0.0.1', ''), ('host', ''), ('', '')):
+            out = c.command('" %s" ip parse-ip6 if ip .ip6 else ." no" then'
+                            % text)
+            got = out.split()[0]
+            equal(got, address or 'no', text)
+            if address:
+                want = ipaddress.ip_address(address).packed
+                for i in range(0, 16, 4):
+                    equal(number(c, 'ip %x + l@-be' % i),
+                          struct.unpack('>I', want[i:i + 4])[0], text)
+        equal(c.command('depth .').split()[0], '0', 'depth')
+
+
+@case('web', params=lambda m: ('good', 'bad', 'ipv6', 'ipv6-bad', 'both')
+      if m.nics else ())
 def test_web(t, network):
     """Load files with HTTP, also when packets get lost, arrive twice, or in
-    the wrong order."""
-    bad = network == 'bad'
+    the wrong order. IPv6 is for networks without IPv4, and for names that
+    have no IPv4 address."""
+    bad = 'bad' in network
+    ip6 = {'both': 'both', 'ipv6': 'only', 'ipv6-bad': 'only'}.get(network)
+    host = webserver.URL6 if ip6 else '10.0.0.1'
     data = image.pattern(60000 if bad else 200000, 9)
     good = hashlib.sha256(data).hexdigest()
     program = b'\\ boot program\n." BOOTED " 6 7 * .d\n'
     files = {'/dir/data.bin': answer(data),
              '/closed': answer(data, length=False),
-             '/moved': answer(b'', 'Location: http://10.0.0.1/dir/data.bin',
+             '/moved': answer(b'', 'Location: http://%s/dir/data.bin' % host,
                               status='302 Found'),
              '/tls': answer(b'', 'Location: https://www.example.org/',
                             status='301 Moved'),
-             '/circle': answer(b'', 'Location: http://10.0.0.1/circle',
+             '/circle': answer(b'', 'Location: http://%s/circle' % host,
                                status='301 Moved'),
              '/pieces': answer(b'', 'Transfer-Encoding: chunked'),
              '/noise': b'SSH-2.0-' + b'x' * 40000,
@@ -1047,9 +1083,9 @@ def test_web(t, network):
         rng = random.Random(7)
         server = webserver.WebServer(
             files, lambda n: rng.choice((0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2)),
-            swap=5)
+            swap=5, ip6=ip6)
     else:
-        server = webserver.WebServer(files)
+        server = webserver.WebServer(files, ip6=ip6)
     model = t.machine.nics[0]
     nic = t.machine.nic_args(model, None, None, server.netdev('n'))
     with server, t.boot(nic) as c:
@@ -1059,6 +1095,9 @@ def test_web(t, network):
         def load(url):
             """What the load method returns: an error, or the size."""
             url = url.replace('/', '\\')
+            if ip6 == 'only':
+                # There is no DHCP server, one try is enough
+                url = ',%s,,,1' % url
             assert number(c, '" net:%s" open-dev to ih ih' % url), 'open'
             c.command('buf 40000 erase', 60)
             out = c.command('buf " load" ih \' $call-method catch '
@@ -1089,10 +1128,12 @@ def test_web(t, network):
                 assert message in out and size.strip('F') == '', out
             out, size = load('http://nowhere.example.org/')
             assert 'No address for' in out, out
-        out = c.command('boot net:http:\\\\10.0.0.1\\hi.fth', 60)
+        out = c.command('boot net:http:\\\\%s\\hi.fth' % host, 60)
         assert 'BOOTED 42' in out, out
         equal(c.command('depth .').split()[0], '0', 'stack depth')
     equal(server.errors, [], 'complaints of the server')
+    if not bad:
+        assert bool(ip6) == server.neighbour, 'neighbours'
 
 
 @case('uefi', 'efi', params=first_disk)

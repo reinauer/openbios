@@ -5,6 +5,9 @@
 \
 \   boot net:http:\\server\directory\file
 \   boot net:http:\\server:8080\file#sha256=<64 digits>
+\   boot net:http:\\[2001:db8::1]\file
+\
+\ IPv6 is for servers and networks that do not have IPv4.
 \
 \ HTTP does not protect the file on its way. With the second form, only a file
 \ with that SHA-256 hash is accepted. There is no HTTPS.
@@ -25,6 +28,12 @@
 \ DNS
 \ -------------------------------------------------------------------------
 
+1 constant dns-a                       \ kinds of addresses
+d# 28 constant dns-aaaa
+
+0 instance value dns-type              \ the kind that we want
+0 instance value host-ip               \ the answer
+/ip6 instance buffer: host-ip6
 0 instance value dns-id
 0 instance value dns-p                 \ what comes next in an answer
 0 instance value dns-end
@@ -42,8 +51,8 @@
 : send-query ( str len -- )
   tx >payload + to opt
   dns-id opt-w,  h# 100 opt-w,  1 opt-w,  0 opt-w,  0 opt-l,
-  dns-name,  1 opt-w,  1 opt-w,        \ an address on the internet
-  opt tx >payload + - dns-ip d# 53 send-udp
+  dns-name,  dns-type opt-w,  1 opt-w,
+  opt tx >payload + - peer-ip d# 53 send-udp
 ;
 
 : dns-skip ( n -- ) dns-p + to dns-p ;
@@ -57,8 +66,8 @@
   repeat
 ;
 
-\ The first address in an answer, 0 if the name has none
-: dns-answer ( addr len -- ip true | false )
+\ Take the first address in an answer. False if the packet is no answer.
+: dns-answer ( addr len -- found? true | false )
   dup d# 12 < if 2drop false exit then
   over net-w@ dns-id <>  2 pick 2+ net-w@ h# 8000 and 0=  or if
     2drop false exit
@@ -69,19 +78,35 @@
   6 + net-w@ 0 ?do
     dns-skip-name
     dns-p d# 14 + dns-end u> if leave then
-    dns-p net-w@ 1 =  dns-p 8 + net-w@ 4 =  and if
-      dns-p d# 10 + net-l@ true unloop exit
+    dns-p net-w@ dns-type = if
+      dns-p 8 + net-w@
+      dup 4 = dns-type dns-a = and if
+        drop dns-p d# 10 + net-l@ to host-ip true true unloop exit
+      then
+      /ip6 =  dns-type dns-aaaa = and  dns-p d# 26 + dns-end u<= and if
+        dns-p d# 10 + host-ip6 ip6! true true unloop exit
+      then
     then
     dns-p 8 + net-w@ d# 10 + dns-skip
   loop
-  0 true
+  false true
 ;
 
-: find-host ( str len -- ip | 0 )
-  2dup parse-ip if nip nip exit then
-  dns-ip 0= if router-ip to dns-ip then
-  dns-ip 0= if 2drop 0 exit then
-  dns-ip resolve 0= if 2drop 0 exit then
+\ Make the name server the peer
+: dns-server ( -- ok? )
+  my-ip if
+    dns-ip 0= if router-ip to dns-ip then
+    dns-ip to peer-ip  false to ip6?
+    dns-ip if resolve-peer exit then
+  then
+  get-ip6 have-dns6? and 0= if false exit then
+  dns-ip6 peer-ip6 ip6!  true to ip6?
+  resolve-peer
+;
+
+: lookup ( str len type -- found? )
+  to dns-type
+  dns-server 0= if 2drop false exit then
   random-port to local-port
   my-mac 2+ net-l@ get-msecs xor h# ffff and to dns-id
   5 0 do
@@ -89,7 +114,7 @@
     d# 1000 set-timer
     begin
       poll-udp if
-        src-ip dns-ip = src-port d# 53 = and if
+        from-peer? src-port d# 53 = and if
           dns-answer if nip nip unloop exit then
         else
           2drop
@@ -98,7 +123,32 @@
       expired?
     until
   loop
-  2drop 0
+  2drop false
+;
+
+\ Take the brackets off, which an IPv6 address has in the address of a page
+: bare-host ( str len -- str' len' )
+  dup 2 > if
+    over c@ ascii [ = if 2dup 1- + c@ ascii ] = if 2- swap 1+ swap then then
+  then
+;
+
+: use-ip6 ( -- ok? )
+  host-ip6 link-local? 0= if get-ip6 0= if false exit then then
+  host-ip6 peer-ip6 ip6!  true to ip6?  true
+;
+
+\ Make the host the peer
+: find-host ( str len -- ok? )
+  2dup parse-ip if to peer-ip false to ip6? 2drop true exit then
+  2dup bare-host host-ip6 parse-ip6 if 2drop use-ip6 exit then
+  my-ip if
+    2dup dns-a lookup if
+      host-ip to peer-ip false to ip6? 2drop true exit
+    then
+  then
+  get-ip6 0= if 2drop false exit then
+  dns-aaaa lookup if use-ip6 else false then
 ;
 
 \ -------------------------------------------------------------------------
@@ -120,7 +170,6 @@ d# 16 constant tcp-ack
 3 constant tcp-broken
 
 0 instance value tcp-state
-0 instance value peer-ip
 0 instance value peer-port
 0 instance value snd-seq               \ of the next packet
 0 instance value rcv-seq               \ what we expect
@@ -147,15 +196,17 @@ false instance value asked?            \ has the server got it?
   dup h# 5000 or >tcp d# 12 + net-w!
   tcp-window >tcp d# 14 + net-w!  0 >tcp d# 16 + net-l!
   tcp-syn and if
-    \ One option: the largest segment that we take is 1460 bytes
-    h# 6002 >tcp d# 12 + net-w!  h# 020405b4 >tcp /tcp + net-l!
+    \ One option: the largest segment that we take
+    h# 6002 >tcp d# 12 + net-w!
+    ip6? if ip6-mtu d# 60 - else d# 1460 then
+    h# 02040000 or >tcp /tcp + net-l!
     4 +
   then
   /tcp +                               ( tcp-len )
-  my-ip tx d# 26 + net-l!  peer-ip tx d# 30 + net-l!
-  0 tx d# 26 + 8 sum16 6 + over + >tcp 2 pick sum16
+  peer-ip set-addresses
+  tx addr-sum 6 + over + >tcp 2 pick sum16
   fold h# ffff xor >tcp d# 16 + net-w!
-  peer-ip 6 send-ip
+  6 send-ip
 ;
 
 : send-tcp-ack ( -- ) 0 tcp-ack send-tcp ;
@@ -165,9 +216,9 @@ false instance value asked?            \ has the server got it?
   6 ip-in? 0= if false exit then
   ip-len ihl - to udp-len
   udp-len /tcp < if false exit then
-  src-ip peer-ip <>  src-port peer-port <> or
+  from-peer? 0=  src-port peer-port <> or
   udp 2+ net-w@ local-port <> or if false exit then
-  0 rx d# 26 + 8 sum16 6 + udp-len + udp udp-len sum16
+  rx addr-sum 6 + udp-len + udp udp-len sum16
   fold h# ffff <> if false exit then
   udp d# 12 + c@ 4 rshift 4 *          ( header-len )
   dup /tcp < over udp-len > or if drop false exit then
@@ -240,6 +291,21 @@ d# 256 instance buffer: url-buf        \ url-host and the others point here
 
 : http? ( -- flag ) file-buf file-len " http://" starts? ;
 
+\ Is it on a server whose IPv6 address we know?
+: ip6-url? ( -- flag ) http? if file-buf 7 + c@ ascii [ = else false then ;
+
+\ The colons in the brackets are not for the port
+: split-port ( str len -- port port-len host host-len )
+  dup if over c@ ascii [ = else false then 0= if
+    ascii : left-parse-string exit
+  then
+  2dup ascii ] left-parse-string nip   ( str len rest rest-len n )
+  1+ 3 pick min >r                     ( str len rest rest-len )
+  2swap drop r> 2swap                  ( host host-len rest rest-len )
+  dup if over c@ ascii : = if 1 /string then then
+  2swap
+;
+
 \ Take the file apart
 : parse-url ( -- ok? )
   file-buf url-buf file-len move
@@ -249,7 +315,7 @@ d# 256 instance buffer: url-buf        \ url-host and the others point here
   drop r>                              ( rest name-len )
   2dup ascii / left-parse-string       ( rest name-len path path-len host host-len )
   2swap 2drop
-  dup >r ascii : left-parse-string     ( rest name-len port port-len host host-len )
+  dup >r split-port                    ( rest name-len port port-len host host-len )
   to url-host-len to url-host
   d# 80 -rot number-arg to peer-port   ( rest name-len )
   r> /string to url-path-len to url-path
@@ -337,9 +403,8 @@ d# 16384 constant max-header
 \ Get the answer of the server, with its header, to t-dest
 : exchange ( -- ok? )
   0 to t-total 0 to header-len -1 to body-len
-  url-host url-host-len find-host to peer-ip
-  peer-ip 0= if ." No address for " url-host url-host-len type cr false exit then
-  peer-ip resolve 0= if ." No answer from " peer-ip .ip cr false exit then
+  url-host url-host-len find-host 0= if ." No address for " url-host url-host-len type cr false exit then
+  resolve-peer 0= if ." No answer from " .peer cr false exit then
   random-port to local-port
   my-mac 2+ net-l@ get-msecs d# 8 lshift xor h# ffffffff and to snd-seq
   0 to rcv-seq  0 to get-len  false to asked?  tcp-opening to tcp-state

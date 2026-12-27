@@ -26,10 +26,12 @@ new-device
 d# 2048 constant /frame
 h# ffffffff constant ip-broadcast
 
-\ Offsets in an Ethernet frame with an ARP or IPv4 packet we send
+false instance value ip6?              \ what do we use to talk to the peer?
+
+\ Offsets in an Ethernet frame that we send
 d# 14 constant >l3
-d# 34 constant >udp
-d# 42 constant >payload
+: >udp ( -- offset ) ip6? if d# 54 else d# 34 then ;
+: >payload ( -- offset ) >udp 8 + ;
 
 6 buffer: mac-broadcast  mac-broadcast 6 h# ff fill
 6 buffer: mac-zero       mac-zero 6 erase
@@ -146,7 +148,7 @@ false instance value arp-done?
 : handle-arp ( -- )
   rx-len d# 42 < my-ip 0= or if exit then
   rx d# 38 + net-l@ my-ip <> if exit then
-  rx d# 28 + net-l@ arp-ip = if
+  rx d# 28 + net-l@ arp-ip = ip6? 0= and if
     rx d# 22 + peer-mac 6 move
     true to arp-done?
   then
@@ -154,6 +156,8 @@ false instance value arp-done?
     rx d# 22 + rx d# 28 + net-l@ 2 rx d# 22 + send-arp
   then
 ;
+
+include ipv6.fs
 
 \ -------------------------------------------------------------------------
 \ IPv4 and UDP
@@ -166,8 +170,12 @@ false instance value arp-done?
 0 instance value udp                   \ the header after that of IP
 0 instance value udp-len
 
-\ Is the received frame a whole IPv4 packet for us?
+\ Is the received frame a whole packet for us?
 : ip-in? ( protocol -- flag )
+  ip6? if
+    d# 40 to ihl  rx d# 18 + net-w@ d# 40 + to ip-len  rx d# 54 + to udp
+    ip6-in? ip-len d# 48 >= and exit
+  then
   rx d# 23 + c@ <> if false exit then
   rx-len >payload < if false exit then
   rx >l3 + c@ dup h# f and 4 * to ihl
@@ -184,6 +192,11 @@ false instance value arp-done?
   true
 ;
 
+\ The checksums of UDP and TCP cover the addresses
+: addr-sum ( frame -- sum )
+  0 swap ip6? if d# 22 + d# 32 else d# 26 + 8 then sum16
+;
+
 \ Is the received frame a UDP packet for local-port?
 : udp-in? ( -- addr len true | false )
   d# 17 ip-in? 0= if false exit then
@@ -191,7 +204,7 @@ false instance value arp-done?
   udp 4 + net-w@ to udp-len
   udp-len 8 < udp-len ip-len ihl - > or if false exit then
   udp 6 + net-w@ if
-    0 rx d# 26 + 8 sum16 d# 17 + udp-len + udp udp-len sum16
+    rx addr-sum d# 17 + udp-len + udp udp-len sum16
     fold h# ffff <> if false exit then
   then
   udp 8 + udp-len 8 - true
@@ -199,14 +212,6 @@ false instance value arp-done?
 
 : src-ip ( -- ip ) rx d# 26 + net-l@ ;
 : src-port ( -- port ) udp net-w@ ;
-
-: poll-frame ( -- ipv4? )
-  rx /frame " read" $call-parent to rx-len
-  rx-len >l3 < if false exit then
-  rx d# 12 + net-w@
-  dup h# 806 = if drop handle-arp false exit then
-  h# 800 =
-;
 
 : poll-udp ( -- addr len true | false )
   poll-frame if udp-in? else false then
@@ -222,7 +227,7 @@ false instance value arp-done?
 : resolve ( ip -- ok? )
   next-hop
   dup arp-ip = arp-done? and if drop true exit then
-  to arp-ip  false to arp-done?
+  to arp-ip  false to arp-done?  false to nd-done?
   5 0 do
     mac-zero arp-ip 1 mac-broadcast send-arp
     d# 1000 set-timer
@@ -235,12 +240,17 @@ false instance value arp-done?
   arp-done?
 ;
 
+\ Put the addresses into tx. With IPv6, the destination is peer-ip6.
+: set-addresses ( dst-ip -- )
+  ip6? if drop peer-ip6 ip6-addresses exit then
+  tx d# 30 + net-l!  my-ip tx d# 26 + net-l!
+;
+
 \ Send the len bytes at tx >udp + to peer-mac
-: send-ip ( len dst-ip protocol -- )
+: send-ip ( len protocol -- )
+  ip6? if peer-mac send-ip6 exit then
   h# 4000 or tx d# 22 + net-w!
-  tx d# 30 + net-l!
   peer-mac h# 800 ethernet-header
-  my-ip tx d# 26 + net-l!
   h# 4500 tx >l3 + net-w!
   dup d# 20 + tx d# 16 + net-w!
   ip-id 1+ h# ffff and dup to ip-id tx d# 18 + net-w!
@@ -254,16 +264,27 @@ false instance value arp-done?
 : send-udp ( len dst-ip dst-port -- )
   tx >udp + 2+ net-w!
   local-port tx >udp + net-w!
-  dup tx d# 30 + net-l!                \ the checksum covers the addresses
-  my-ip tx d# 26 + net-l!
-  swap 8 +                             ( dst-ip udp-len )
+  set-addresses
+  8 +                                  ( udp-len )
   dup tx >udp + 4 + net-w!
   0 tx >udp + 6 + net-w!
-  0 tx d# 26 + 8 sum16 d# 17 + over + tx >udp + 2 pick sum16
+  tx addr-sum d# 17 + over + tx >udp + 2 pick sum16
   fold h# ffff xor ?dup 0= if h# ffff then
   tx >udp + 6 + net-w!
-  swap d# 17 send-ip
+  d# 17 send-ip
 ;
+
+\ Who we talk to, with IPv4. With IPv6 it is peer-ip6.
+0 instance value peer-ip
+
+: resolve-peer ( -- ok? ) ip6? if resolve6 else peer-ip resolve then ;
+
+\ Is the received packet from there?
+: from-peer? ( -- flag )
+  ip6? if rx d# 22 + peer-ip6 ip6= else src-ip peer-ip = then
+;
+
+: .peer ( -- ) ip6? if peer-ip6 .ip6 else peer-ip .ip then ;
 
 \ -------------------------------------------------------------------------
 \ DHCP and BOOTP
@@ -424,7 +445,7 @@ h# 63825363 constant dhcp-cookie
 ;
 
 : get-lease ( -- ok? )
-  0 to my-ip
+  0 to my-ip  false to ip6?
   d# 68 to local-port
   my-mac 2+ net-l@ get-msecs xor h# ffffffff and to xid
   dhcp-retries 0 ?do
@@ -570,10 +591,21 @@ h# 63825363 constant dhcp-cookie
 d# 1000 instance value ping-timeout
 
 : ping-reply? ( -- flag )
-  rx-len >payload < if false exit then
-  rx d# 23 + c@ 1 <> if false exit then
-  rx >l3 + dup c@ h# f and 4 * +       ( icmp )
-  dup c@ 0= swap 4 + net-l@ ping-id = and
+  ip6? if d# 58 else 1 then ip-in? 0= if false exit then
+  udp c@ ip6? if d# 129 else 0 then =  udp 4 + net-l@ ping-id = and
+  from-peer? and
+;
+
+: send-ping ( -- )
+  tx >udp + dup d# 40 h# 55 fill
+  0 over net-l!  ping-id over 4 + net-l!
+  peer-ip set-addresses
+  ip6? if
+    d# 128 swap c!  d# 40 peer-mac send-icmp6
+  else
+    8 over c!  0 over d# 40 sum16 fold h# ffff xor swap 2+ net-w!
+    d# 40 1 send-ip
+  then
 ;
 
 \ -------------------------------------------------------------------------
@@ -614,18 +646,22 @@ false instance value bad-arg?
   ip-arg to netmask
 ;
 
+\ The peer from an address
+: peer-arg ( str len -- ok? )
+  2dup parse-ip if to peer-ip 2drop false to ip6? true exit then
+  peer-ip6 parse-ip6 dup to ip6?
+;
+
 \ [device-args,]server-ip,[client-ip],[router-ip][,timeout]
 : parse-ping-args ( str len -- )
-  begin
-    dup if first-arg parse-ip if drop false else true then else false then
-  while
+  begin dup if first-arg peer-arg 0= else false then while
     next-arg 2drop
   repeat
-  next-arg ip-arg to server-ip
+  dup 0= if true to bad-arg? then
+  next-arg 2drop
   next-arg ip-arg to my-ip
   next-arg ip-arg to router-ip
   ping-timeout -rot number-arg to ping-timeout
-  server-ip 0= if true to bad-arg? then
 ;
 
 : parse-args ( str len -- ok? )
@@ -656,7 +692,7 @@ external
   /frame alloc-mem to rx
   /frame alloc-mem to reply
   tx 0= rx 0= or reply 0= or if false exit then
-  get-mac
+  get-mac init-ip6
   my-args parse-args
   dup 0= if ." Bad arguments for the network: " my-args type cr then
 ;
@@ -689,8 +725,12 @@ external
   server-ip file-len or 0= if
     " netboot-file" $find if execute parse-boot-args else 2drop then
   then
-  my-ip 0= http? 0= server-ip 0= and or file-len 0= or if
-    dhcp 0= throw
+  my-ip 0= http? 0= server-ip 0= and or file-len 0= or
+  ip6-url? 0= and if
+    dhcp 0= if
+      \ There are networks that only have IPv6
+      http? if get-ip6 else false then 0= throw
+    then
   then
   file-len 0= if ." No boot file name. Set it with: setenv netboot-file server,file" cr true throw then
   http? if http-load 0= throw exit then
@@ -699,18 +739,22 @@ external
 ;
 
 : ping ( -- ok? )
-  my-ip 0= if dhcp 0= if false exit then then
-  server-ip resolve 0= if false exit then
+  ip6? if
+    peer-ip6 link-local? 0= if get-ip6 0= if false exit then then
+  else
+    my-ip 0= if dhcp 0= if false exit then then
+  then
+  resolve-peer 0= if false exit then
   get-msecs h# ffffffff and to ping-id
-  tx >udp + dup d# 40 h# 55 fill
-  h# 800 over net-w!  0 over 2+ net-w!  ping-id over 4 + net-l!
-  0 over d# 40 sum16 fold h# ffff xor swap 2+ net-w!
-  d# 40 server-ip 1 send-ip
-  ping-timeout set-timer
-  begin
-    poll-frame if ping-reply? if true exit then then
-    expired?
-  until
+  \ The first one can get lost while the other side looks for our address
+  3 0 do
+    send-ping
+    ping-timeout set-timer
+    begin
+      poll-frame if ping-reply? if true unloop exit then then
+      expired?
+    until
+  loop
   false
 ;
 

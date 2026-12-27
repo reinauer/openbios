@@ -2,7 +2,8 @@
 
 It has an Ethernet of its own, and answers DHCP, ARP, DNS and TCP itself. So it
 can lose packets, send them twice or in the wrong order, which QEMU's own
-network never does.
+network never does. With IPv6, it is a router as well, and the web server is
+behind it.
 
 Copyright (C) 2026 Stefan Reinauer
 
@@ -19,6 +20,10 @@ SERVER_MAC = b'\x02\0\0\0\0\1'
 SERVER = bytes([10, 0, 0, 1])
 CLIENT = bytes([10, 0, 0, 2])
 NAME = 'www.example.org'
+ROUTER6 = bytes.fromhex('fe80000000000000000000000000ab01')
+SERVER6 = bytes.fromhex('20010db8000100000000000000000001')
+PREFIX6 = bytes.fromhex('20010db8000200000000000000000000')
+URL6 = '[2001:db8:1::1]'
 
 FIN, SYN, RST, PSH, ACK = 1, 2, 4, 8, 16
 SEGMENT = 1460
@@ -50,13 +55,18 @@ class Connection:
 class WebServer(threading.Thread):
     """Serves FILES, a dictionary of paths and complete answers. LOSS is a
     function that gets the number of a packet and returns how often it
-    arrives; SWAP is every how many packets two change places."""
+    arrives; SWAP is every how many packets two change places. IP6 is 'only'
+    for a network without IPv4, and 'both' for one where the name has nothing
+    but an IPv6 address."""
 
-    def __init__(self, files, loss=lambda n: 1, swap=0):
+    def __init__(self, files, loss=lambda n: 1, swap=0, ip6=None):
         super().__init__(daemon=True)
         self.files = files
         self.loss = loss
         self.swap = swap
+        self.ip6 = ip6
+        self.client6 = None     # the address
+        self.neighbour = False  # has it told us its Ethernet address?
         self.held = None
         self.count = 0
         self.requests = []
@@ -91,6 +101,10 @@ class WebServer(threading.Thread):
                 frame = None
             if frame and self.arrives():
                 self.receive(frame)
+            if not frame and self.held:
+                # Nothing else comes that could overtake it
+                self.sock.sendto(self.held.ljust(60, b'\0'), self.peer)
+                self.held = None
             for c in self.connections.values():
                 self.push(c)
 
@@ -109,7 +123,63 @@ class WebServer(threading.Thread):
         for f in frames:
             self.sock.sendto(f.ljust(60, b'\0'), self.peer)
 
+    def send_ip6(self, protocol, source, to, data):
+        if protocol == 58:
+            total = checksum(source + to + struct.pack('>II', len(data), 58) +
+                             data)
+            data = data[:2] + struct.pack('>H', total) + data[4:]
+        self.transmit(self.client + SERVER_MAC + b'\x86\xdd' +
+                      struct.pack('>IHBB', 0x60000000, len(data), protocol,
+                                  255) + source + to + data)
+
+    def receive6(self, data):
+        size, protocol, hops = struct.unpack('>HBB', data[4:8])
+        source, to, body = data[8:24], data[24:40], data[40:40 + size]
+        if checksum(data[8:40] + struct.pack('>II', size, protocol) + body):
+            self.errors.append('wrong checksum of protocol %d' % protocol)
+        if protocol == 58:
+            if hops != 255:
+                self.errors.append('wrong hop limit')
+            if body[0] == 133:          # who is a router?
+                out = struct.pack('>BBHBBHII', 134, 0, 0, 64, 0, 1800, 0, 0)
+                out += b'\1\1' + SERVER_MAC
+                out += b'\3\4\x40\xc0' + b'\0\0\x0e\x10' * 2 + bytes(4)
+                out += PREFIX6
+                out += b'\x19\3\0\0\0\0\x0e\x10' + SERVER6
+                self.send_ip6(58, ROUTER6, source, out)
+            elif body[0] == 135 and body[8:24] == ROUTER6:
+                self.send_ip6(58, ROUTER6, source, struct.pack(
+                    '>BBHI', 136, 0, 0, 0xe0000000) + ROUTER6 + b'\2\1' +
+                    SERVER_MAC)
+            elif body[0] == 135:
+                self.errors.append('no neighbour: ' + body[8:24].hex())
+            elif body[0] == 136:
+                if body[8:24] == self.client6 and body[26:32] == self.client:
+                    self.neighbour = True
+            return
+        if to != SERVER6 or source[:8] != PREFIX6[:8]:
+            self.errors.append('wrong address')
+            return
+        self.client6 = source
+        if protocol == 17 and body[2:4] == b'\0\x35':
+            self.dns(struct.unpack('>H', body[:2])[0], body[8:])
+        elif protocol == 6:
+            self.tcp(body)
+
+    def who_is_client(self):
+        group = bytes.fromhex('ff0200000000000000000001ff') + self.client6[13:]
+        self.send_ip6(58, ROUTER6, group, struct.pack(
+            '>BBHI', 135, 0, 0, 0) + self.client6 + b'\1\1' + SERVER_MAC)
+
+    def pseudo(self, protocol, size):
+        if self.ip6:
+            return SERVER6 + self.client6 + struct.pack('>II', size, protocol)
+        return SERVER + CLIENT + struct.pack('>HH', protocol, size)
+
     def send_ip(self, protocol, data, to=CLIENT):
+        if protocol == 6 and self.ip6 or self.ip6 == 'only':
+            self.send_ip6(protocol, SERVER6, self.client6, data)
+            return
         header = struct.pack('>BBHHHBBH', 0x45, 0, 20 + len(data), self.count
                              & 0xffff, 0x4000, 64, protocol, 0) + SERVER + to
         header = (header[:10] + struct.pack('>H', checksum(header)) +
@@ -117,12 +187,20 @@ class WebServer(threading.Thread):
         self.transmit(self.client + SERVER_MAC + b'\x08\0' + header + data)
 
     def send_udp(self, source, port, data, to=CLIENT):
-        self.send_ip(17, struct.pack('>HHHH', source, port, 8 + len(data), 0) +
-                     data, to)
+        header = struct.pack('>HHH', source, port, 8 + len(data))
+        total = 0
+        if self.ip6 == 'only':
+            total = checksum(self.pseudo(17, 8 + len(data)) + header + b'\0\0' +
+                             data) or 0xffff
+        self.send_ip(17, header + struct.pack('>H', total) + data, to)
 
     def receive(self, frame):
         kind, data = frame[12:14], frame[14:]
         self.client = frame[6:12]
+        if kind == b'\x86\xdd' and self.ip6:
+            self.receive6(data)
+        if self.ip6 == 'only':
+            return
         if kind == b'\x08\x06' and data[24:28] == SERVER and data[7] == 1:
             self.transmit(self.client + SERVER_MAC + kind + data[:7] + b'\2' +
                           SERVER_MAC + SERVER + data[8:18])
@@ -155,21 +233,29 @@ class WebServer(threading.Thread):
     def dns(self, port, data):
         question = data[12:]
         labels = b''.join(bytes([len(x)]) + x
-                          for x in NAME.encode().split(b'.')) + b'\0\0\1\0\1'
-        if question != labels:          # no such name
+                          for x in NAME.encode().split(b'.')) + b'\0'
+        kind = question[-4:]
+        if question[:-4] == labels and kind != (
+                b'\0\x1c\0\1' if self.ip6 else b'\0\1\0\1'):
+            # There is the name, but not this kind of address
+            self.send_udp(53, port, data[:2] + b'\x81\x80\0\1\0\0\0\0\0\0' +
+                          question)
+            return
+        if question[:-4] != labels:     # no such name
             self.send_udp(53, port, data[:2] + b'\x81\x83\0\1\0\0\0\0\0\0' +
                           question)
             return
         # Another name, and the address of that
         cname = b'\xc0\x0c\0\5\0\1\0\0\0\x3c\0\6\3web\xc0\x10'
-        address = b'\xc0\x2d\0\1\0\1\0\0\0\x3c\0\4' + SERVER
+        address = (b'\xc0\x2d' + kind + b'\0\0\0\x3c' +
+                   (b'\0\x10' + SERVER6 if self.ip6 else b'\0\4' + SERVER))
         self.send_udp(53, port, data[:2] + b'\x81\x80\0\1\0\2\0\0\0\0' +
                       question + cname + address)
 
     def send_tcp(self, c, seq, flags, data=b''):
         header = struct.pack('>HHIIBBHHH', 80, c.port, seq & 0xffffffff,
                              c.expect, 0x50, flags, 8192, 0, 0)
-        pseudo = SERVER + CLIENT + struct.pack('>HH', 6, 20 + len(data))
+        pseudo = self.pseudo(6, 20 + len(data))
         total = checksum(pseudo + header + data)
         self.send_ip(6, header[:16] + struct.pack('>H', total) + b'\0\0' + data)
 
@@ -185,6 +271,8 @@ class WebServer(threading.Thread):
             if not c or c.data is not None or c.closed:
                 c = self.connections[port] = Connection(port, seq)
             self.send_tcp(c, START, SYN | ACK)
+            if self.ip6:
+                self.who_is_client()
             return
         if not c:
             return
@@ -217,11 +305,10 @@ class WebServer(threading.Thread):
         if flags & (FIN | RST):
             c.closed = True
 
-    @staticmethod
-    def refuse(port, to, seq):
+    def refuse(self, port, to, seq):
         header = struct.pack('>HHIIBBHHH', to, port, 0, (seq + 1) & 0xffffffff,
                              0x50, RST | ACK, 0, 0, 0)
-        pseudo = SERVER + CLIENT + struct.pack('>HH', 6, 20)
+        pseudo = self.pseudo(6, 20)
         return (header[:16] + struct.pack('>H', checksum(pseudo + header)) +
                 b'\0\0')
 
@@ -231,8 +318,9 @@ class WebServer(threading.Thread):
             return
         if c.sent > c.acked and time.monotonic() > c.time + 0.1:
             c.sent = c.acked
-        while c.sent <= len(c.data) and c.sent - c.acked < c.window - SEGMENT:
-            part = c.data[c.sent:c.sent + SEGMENT]
+        size = SEGMENT - 20 if self.ip6 else SEGMENT
+        while c.sent <= len(c.data) and c.sent - c.acked < c.window - size:
+            part = c.data[c.sent:c.sent + size]
             last = c.sent + len(part) == len(c.data)
             self.send_tcp(c, START + 1 + c.sent, ACK | (FIN if last else 0),
                           part)
