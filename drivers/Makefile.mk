@@ -42,7 +42,7 @@ drv-fcode-$(CONFIG_DRIVER_NVME)       += storage/nvme.fs:pciclass,010802
 drv-fcode-$(CONFIG_DRIVER_SDMMC)      += storage/sdmmc.fs:pciclass,0805
 drv-fcode-$(or $(CONFIG_DRIVER_NVME),$(CONFIG_DRIVER_SDMMC)) += storage/block-disk.fs:block-disk
 drv-fcode-$(CONFIG_DRIVER_ICH_SPI)    += ich-spi.fs:pciclass,0601:$(subst $(space),:,$(addprefix pci8086$(comma),$(ICH_SPI_IDS)))
-drv-fcode-$(CONFIG_DRIVER_I2C_HID)    += i2c-designware.fs:$(subst $(space),:,$(addprefix pci8086$(comma),$(LPSS_I2C_IDS)))
+drv-fcode-$(CONFIG_DRIVER_I2C_HID)    += i2c/i2c-designware.fs:$(subst $(space),:,$(addprefix pci8086$(comma),$(LPSS_I2C_IDS)))
 drv-fcode-$(CONFIG_DRIVER_I2C_HID)    += i2c-hid.fs:i2c-hid
 drv-fcode-$(CONFIG_DRIVER_TPM)        += tpm-tis.fs:tpm-tis
 drv-fcode-$(CONFIG_DRIVER_TPM)        += tpm-gsc.fs:tpm-gsc
@@ -98,3 +98,5 @@ $(filter $(ODIR)/fcode/hda%.fc,$(FCODE_FILES)): \
 $(filter $(ODIR)/fcode/iwm.fc,$(FCODE_FILES)): \
 	$(SRCDIR)/drivers/wifi.fs $(SRCDIR)/drivers/wifi-methods.fs
 $(filter $(ODIR)/fcode/tpm-%.fc,$(FCODE_FILES)): $(SRCDIR)/drivers/tpm-fifo.fs
+$(filter $(ODIR)/fcode/i2c-designware.fc,$(FCODE_FILES)): \
+	$(SRCDIR)/drivers/i2c/i2c-dw-transfer.fs
