@@ -59,17 +59,23 @@ def host_resources(cmd, arch, temp, disk=None, kernel=None):
         mem = stack.enter_context(mmap.mmap(backing.fileno(), MIB, offset=OFFSET))
         struct.pack_into('>8sI', mem, 0, b'OFHYPE01', sectors)
         if kernel:
-            magic = {'riscv64': b'RSC\x05', 'ppc64': b'\x48\x00\x00\x08', 'arm64': b'ARMd'}.get(arch)
-            if not magic:
-                raise ValueError(f'Linux boot is unavailable on {arch}')
-            with kernel.open('rb') as stream:
-                payload = stream.read(16 * MIB + 1)
-            if not 64 <= len(payload) <= 16 * MIB:
-                raise ValueError('expected a native uncompressed Image up to 16 MiB')
-            if (payload[:4] if arch == 'ppc64' else payload[56:60]) != magic:
-                raise ValueError(f'wrong kernel header for {arch}')
-            dts = Path(__file__).with_name(arch + '.dts')
-            dtb = subprocess.check_output(['dtc', '-I', 'dts', '-O', 'dtb', str(dts)])
+            if arch == 'sparc64':
+                from sun4v_image import boot_image
+                payload = boot_image(temp, kernel)
+                dtb = b''
+            else:
+                magic = {'riscv64': b'RSC\x05', 'ppc64': b'\x48\x00\x00\x08',
+                         'arm64': b'ARMd'}.get(arch)
+                if not magic:
+                    raise ValueError(f'Linux boot is unavailable on {arch}')
+                with kernel.open('rb') as stream:
+                    payload = stream.read(16 * MIB + 1)
+                if not 64 <= len(payload) <= 16 * MIB:
+                    raise ValueError('expected a native uncompressed Image up to 16 MiB')
+                if (payload[:4] if arch == 'ppc64' else payload[56:60]) != magic:
+                    raise ValueError(f'wrong kernel header for {arch}')
+                dts = Path(__file__).with_name(arch + '.dts')
+                dtb = subprocess.check_output(['dtc', '-I', 'dts', '-O', 'dtb', str(dts)])
             struct.pack_into('>I', mem, 12, len(payload))
             mem[28:32] = struct.pack('>I', len(dtb))
             mem[MIB // 2:MIB // 2 + len(dtb)] = dtb

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Build a Linux test kernel. The sun4v launcher supplies its own initramfs.
+# Build a Linux test kernel with a matching static BusyBox initramfs.
 # See COPYING for license details.
 set -eu
 usage()
@@ -14,6 +14,7 @@ case $1 in
 esac
 mkdir -p "$2"
 docker run --rm -i -v "$(cd "$2" && pwd):/out" \
+    -v "$(cd "$(dirname "$0")/../../hypervisor" && pwd):/hype:ro" \
     -v "$(cd "$(dirname "$0")" && pwd):/src:ro" debian:13 sh -es -- "$1" <<'BUILD'
 export DEBIAN_FRONTEND=noninteractive
 arch=$1
@@ -36,26 +37,24 @@ tar xf /usr/src/linux-source-6.12.tar.xz
 dir=/tmp/build-$arch
 mkdir -p "$dir"
 if [ "$arch" = sparc64 ]; then
-    cd /tmp/linux-source-6.12
-    export ARCH=sparc64 CROSS_COMPILE=sparc64-linux-gnu-
-    # The Debian 6.12.122 backport assigns FMODE_NONOTIFY the same
-    # bit as SPARC __O_TMPFILE. Move the internal flag to a free bit
-    # in this disposable tree. Keep the kernel's uniqueness check.
-    if grep -q '^SUBLEVEL = 122$' Makefile; then
-        sed -i '/^#define FMODE_NONOTIFY[[:space:]]/s/1 << 25/1U << 30/' include/linux/fs.h
-    fi
-    make O="$dir" tinyconfig
-    scripts/config --file "$dir/.config" -e 64BIT -e PRINTK -e TTY \
-        -e SERIAL_SUNHV -e HVC_CONSOLE -e BLK_DEV_INITRD -e BINFMT_ELF \
-        -e PROC_FS -e SYSFS -e DEVTMPFS -e POSIX_TIMERS -e FUTEX -e KALLSYMS
-    make O="$dir" olddefconfig
-    make O="$dir" -j6 vmlinux
-    cp "$dir/.config" /out/sparc64.config
-    sparc64-linux-gnu-objcopy -O binary "$dir/vmlinux" /out/sparc64.Image
-    exit
+    # Debian 13 does not publish a sparc64 busybox-static package.
+    sed -i 's/^Types: deb$/Types: deb deb-src/' /etc/apt/sources.list.d/debian.sources
+    apt-get update -qq
+    apt-get install -y -qq --no-install-recommends libc6-dev-sparc64-cross dpkg-dev bzip2
+    apt-get source busybox
+    (
+        cd busybox-*/
+        make defconfig
+        # The old tc applet uses CBQ definitions absent from Linux 6.12.
+        sed -i 's/^# CONFIG_STATIC is not set/CONFIG_STATIC=y/;s/^CONFIG_TC=y/# CONFIG_TC is not set/' .config
+        make -j6 CROSS_COMPILE=sparc64-linux-gnu- </dev/null
+        mkdir -p "$dir/busy/usr/bin"
+        cp busybox "$dir/busy/usr/bin/"
+    )
+else
+    apt-get download busybox-static:$arch
+    dpkg-deb -x busybox-static*_${arch}.deb "$dir/busy"
 fi
-apt-get download busybox-static:$arch
-dpkg-deb -x busybox-static*_${arch}.deb "$dir/busy"
 cat >"$dir/guest-init" <<'INIT'
 #!/bin/sh
 /bin/busybox --install -s /bin
@@ -81,6 +80,30 @@ file /init $dir/guest-init 755 0 0
 FILES
 cd /tmp/linux-source-6.12
 case $arch in
+sparc64)
+    export ARCH=sparc64 CROSS_COMPILE=sparc64-linux-gnu-
+    # The 6.12.122 backport assigns FMODE_NONOTIFY the same bit as
+    # SPARC __O_TMPFILE. Keep the kernel's uniqueness check intact.
+    if grep -q '^SUBLEVEL = 122$' Makefile; then
+        sed -i '/^#define FMODE_NONOTIFY[[:space:]]/s/1 << 25/1U << 30/' include/linux/fs.h
+    fi
+    # QEMU bypasses guest translation for real-address accesses.
+    # Use the pinned context-zero identity map when Linux updates its
+    # translation buffers or walks page tables in a trap handler.
+    sed -i -e 's/ASI_PHYS_USE_EC/ASI_N/g' \
+           -e 's/ASI_QUAD_LDD_PHYS_4V/ASI_NUCLEUS_QUAD_LDD/g' \
+        arch/sparc/include/asm/tsb.h arch/sparc/kernel/tsb.S \
+        arch/sparc/kernel/sun4v_tlb_miss.S
+    cp /src/sun4v-io.c /hype/guest.h drivers/tty/hvc/
+    echo 'obj-y += sun4v-io.o' >>drivers/tty/hvc/Makefile
+    cat >>arch/sparc/Kconfig <<'KCONFIG'
+
+config OF_HYPE
+    def_bool y
+    select HVC_DRIVER
+    select VIRTIO
+KCONFIG
+    opts="-d SMP -d VT -d VIRTIO_MMIO" ;;
 ppc64el)
     cp /src/ppc64-virtio.c arch/powerpc/platforms/pseries/
     echo 'obj-y += ppc64-virtio.o' >>arch/powerpc/platforms/pseries/Makefile
@@ -114,9 +137,9 @@ scripts/config --file "$dir/.config" -e 64BIT -e MMU -e PRINTK -e TTY -e BLOCK -
     -e DEBUG_KERNEL -e BUG -e KALLSYMS $opts
 make O="$dir" olddefconfig
 cp "$dir/.config" /out/$1.config
-if [ "$arch" = ppc64el ]; then
+if [ "$arch" = ppc64el ] || [ "$arch" = sparc64 ]; then
     make O="$dir" -j6 vmlinux
-    powerpc64le-linux-gnu-objcopy -O binary "$dir/vmlinux" /out/ppc64.Image
+    "${CROSS_COMPILE}objcopy" -O binary "$dir/vmlinux" "/out/$1.Image"
     exit
 fi
 make O="$dir" -j6 Image

@@ -27,7 +27,8 @@ def check(vm, arch):
         vm.wait(PROMPT, 10, start)
 
     vm.boot()
-    host('d# 128 mb create-domain', 'Created domain 1')
+    mb = 64 if arch == 'sparc64' else 128
+    host(f'd# {mb} mb create-domain', 'Created domain 1')
     host('1 attach-disk /hostdisk', 'Attached disk')
     host('1 linux-domain', 'Linux domain started')
     start = len(vm.log)
@@ -42,7 +43,7 @@ def check(vm, arch):
     detach()
     host('1 stop-domain', 'Domain stopped')
     host('d# 32 mb create-domain', 'Created domain 2')
-    host('2 linux-domain', 'Need a fresh 128 MiB')
+    host('2 linux-domain', f'Need a fresh {mb} MiB')
     host('2 start-domain', 'Domain started')
     host('2 console', 'OF Hype guest')
     host('3 4 + .', '7  ok')
@@ -54,8 +55,15 @@ def check(vm, arch):
     vm.send('')
     vm.wait(re.compile(rb'~ # $'), 30, start)
     shell('cat /tmp/pid', '\n1\n')
+    shell('dd if=/dev/vda bs=512 skip=2 count=1 2>/dev/null | '
+          'head -c 6; echo', '\nOFHYPE\n')
     detach()
-    if not re.search(r'preemptions=[1-9]', vm.command('1 show-registers', 20)):
+    registers = vm.command('1 show-registers', 20)
+    if arch == 'sparc64':
+        # The hvc transport yields to the host on each poll.
+        if not re.search(r'exits=[1-9]', registers):
+            raise ConsoleError('no sun4v mailbox exits')
+    elif not re.search(r'preemptions=[1-9]', registers):
         raise ConsoleError('no Linux timer exits')
     for i in (1, 2):
         host(f'{i} stop-domain', 'Domain stopped')
@@ -65,7 +73,7 @@ def check(vm, arch):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('-b', '--build', type=Path, default=Path('obj-ports'))
-    parser.add_argument('arch', choices=['arm64', 'riscv64', 'ppc64'])
+    parser.add_argument('arch', choices=['arm64', 'riscv64', 'ppc64', 'sparc64'])
     parser.add_argument('kernel', type=Path)
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as directory:

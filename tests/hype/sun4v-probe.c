@@ -69,7 +69,7 @@ static const struct prop {
 	PROP(1, "idprom", idprom),
 	PROP(2, "mmu", mmu),
 	PROP(2, "stdout", stdout),
-	PROP(2, "bootargs", "keep_bootcon panic=1"),
+	PROP(2, "bootargs", "console=hvc0 panic=1"),
 	PROP(3, "compatible", "SUNW,UltraSPARC-T1"),
 	PROP(4, "version", "OF Hype"),
 	PROP(5, "translations", translations),

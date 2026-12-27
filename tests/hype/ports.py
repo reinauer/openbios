@@ -197,8 +197,6 @@ def main():
     parser.add_argument('--disk', type=Path, help='writable raw image for /hostdisk')
     parser.add_argument('arch', choices=PORTS)
     args = parser.parse_args()
-    if args.kernel and args.arch == 'sparc64':
-        parser.error('sun4v Linux boot is unavailable')
     with tempfile.TemporaryDirectory() as directory:
         for disabled in ([False, True] if args.arch in ('arm64', 'riscv64') else [False]):
             cmd = machine(args.arch, args.build, Path(directory), disabled)
