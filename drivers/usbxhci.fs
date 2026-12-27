@@ -531,7 +531,8 @@ create slots max-slots 1+ cells allot
 : q>blks   ( q -- addr )  8 cells + ;  \ pages with the buffers
 d# 32 constant max-buffers             \ keyboards and mice ask for 20
 : q>lens   ( q -- addr )  8 max-buffers + cells + ;  \ how much is in the buffers
-8 max-buffers 2* + cells constant /queue
+: q>users  ( q -- addr )  8 max-buffers 2* + cells + ;  \ besides the first
+9 max-buffers 2* + cells constant /queue
 
 \ An event has the number of bytes that are missing in the buffer
 : queue-event ( q -- )
@@ -912,7 +913,21 @@ false value bk-final?
   iq
 ;
 
+\ An endpoint has only one queue. Those who open a device while somebody else
+\ has it open share that.
+: open-queue ( ep id -- queue | 0 )
+  id>slot dup 0= if nip exit then      ( ep slot )
+  swap true ep>dci swap slot-ep dup if ep>queue @ then
+;
+
 : xhci-create-intrq ( id ep speed mps reqsize reqcount reqtiming -- queue | 0 )
+  5 pick 7 pick open-queue ?dup if     ( id ep speed mps size count timing queue )
+    dup q>size @ 4 pick = over q>count @ 4 pick = and if
+      1 over q>users +!
+      >r 3drop 2drop 2drop r> exit
+    then
+    drop
+  then
   ep-intr-in create-queue
 ;
 
@@ -954,6 +969,7 @@ false value bk-final?
 : xhci-destroy-intrq ( queue -- )
   ?dup 0= if exit then
   to iq
+  iq q>users @ if -1 iq q>users +! exit then
   iq q>ep @ ?dup if
     0 swap ep>queue !
     x-running? if iq q>dci @ iq q>id @ drop-ep then
