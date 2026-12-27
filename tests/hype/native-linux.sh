@@ -1,15 +1,15 @@
 #!/bin/sh
-# Build a native OF Hype guest with a built-in BusyBox initramfs.
+# Build a Linux test kernel. The sun4v entry probe needs no userland.
 # See COPYING for license details.
 set -eu
 usage()
 {
-    echo "Usage: $0 arm64|riscv64|ppc64 output-directory" >&2
+    echo "Usage: $0 arm64|riscv64|ppc64|sparc64 output-directory" >&2
     exit 2
 }
 [ "$#" = 2 ] || usage
 case $1 in
-    arm64|riscv64|ppc64) ;;
+    arm64|riscv64|ppc64|sparc64) ;;
     *) usage ;;
 esac
 mkdir -p "$2"
@@ -18,23 +18,43 @@ docker run --rm -i -v "$(cd "$2" && pwd):/out" \
 export DEBIAN_FRONTEND=noninteractive
 arch=$1
 case $arch in
+    sparc64) triple=sparc64 ;;
     arm64) triple=aarch64 ;;
     riscv64) triple=riscv64 ;;
     ppc64) triple=powerpc64le; arch=ppc64el ;;
 esac
 cross=
 if [ "$(dpkg --print-architecture)" != "$arch" ]; then
-    dpkg --add-architecture "$arch"
+    [ "$arch" = sparc64 ] || dpkg --add-architecture "$arch"
     cross=gcc-$triple-linux-gnu
 fi
 apt-get update -qq
 apt-get install -y -qq --no-install-recommends linux-source-6.12 $cross \
     make gcc libc6-dev flex bison bc libssl-dev libelf-dev xz-utils perl cpio
 cd /tmp
-apt-get download busybox-static:$arch
 tar xf /usr/src/linux-source-6.12.tar.xz
 dir=/tmp/build-$arch
 mkdir -p "$dir"
+if [ "$arch" = sparc64 ]; then
+    cd /tmp/linux-source-6.12
+    export ARCH=sparc64 CROSS_COMPILE=sparc64-linux-gnu-
+    # The Debian 6.12.122 backport assigns FMODE_NONOTIFY the same
+    # bit as SPARC __O_TMPFILE. Move the internal flag to a free bit
+    # in this disposable tree. Keep the kernel's uniqueness check.
+    if grep -q '^SUBLEVEL = 122$' Makefile; then
+        sed -i '/^#define FMODE_NONOTIFY[[:space:]]/s/1 << 25/1U << 30/' include/linux/fs.h
+    fi
+    make O="$dir" tinyconfig
+    scripts/config --file "$dir/.config" -e 64BIT -e PRINTK -e TTY \
+        -e SERIAL_SUNHV -e HVC_CONSOLE -e BLK_DEV_INITRD -e BINFMT_ELF \
+        -e PROC_FS -e SYSFS -e DEVTMPFS -e POSIX_TIMERS -e FUTEX -e KALLSYMS
+    make O="$dir" olddefconfig
+    make O="$dir" -j6 vmlinux
+    cp "$dir/.config" /out/sparc64.config
+    sparc64-linux-gnu-objcopy -O binary "$dir/vmlinux" /out/sparc64.Image
+    exit
+fi
+apt-get download busybox-static:$arch
 dpkg-deb -x busybox-static*_${arch}.deb "$dir/busy"
 cat >"$dir/guest-init" <<'INIT'
 #!/bin/sh
