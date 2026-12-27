@@ -232,13 +232,28 @@ static uint32_t display_int(phandle_t ph, const char *name)
 	return ok ? val : 0;
 }
 
+/* An address above 4 GiB has two cells */
+static uint64_t display_address(phandle_t ph, const char *name)
+{
+	const uint8_t *prop;
+	uint64_t addr = 0;
+	int i, len;
+
+	prop = (const uint8_t *)get_property(ph, name, &len);
+	if (!prop || (len != 4 && len != 8))
+		return 0;
+	for (i = 0; i < len; i++)
+		addr = addr << 8 | prop[i];
+	return addr;
+}
+
 static void read_display(struct efi_display_info *info)
 {
 	phandle_t ph = info->device;
 
-	info->framebuffer = display_int(ph, "phys-address");
+	info->framebuffer = display_address(ph, "phys-address");
 	if (!info->framebuffer)
-		info->framebuffer = display_int(ph, "address");
+		info->framebuffer = display_address(ph, "address");
 	info->width = display_int(ph, "width");
 	info->height = display_int(ph, "height");
 	info->depth = display_int(ph, "depth");
