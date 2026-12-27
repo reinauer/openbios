@@ -39,6 +39,18 @@
 	.set slot,slot+8
 	.endr
 	.endm
+	.macro simd op
+	.set ofs, 496
+	.irp n,0,2,4,6,8,10,12,14,16,18,20,22,24,26,28,30
+	\op q\n, [x9, #ofs]
+	.set ofs, ofs+32
+	.endr
+	.set ofs, 512
+	.irp n,1,3,5,7,9,11,13,15,17,19,21,23,25,27,29,31
+	\op q\n, [x9, #ofs]
+	.set ofs, ofs+32
+	.endr
+	.endm
 el2_enter:
 	mov	x9, x0
 	mrs	x10, daif
@@ -59,6 +71,8 @@ el2_enter:
 	dsb	ish
 	isb
 	ldr	x2, =0x80000039
+	ldr	x3, [x9, #456]
+	orr	x2, x2, x3
 	msr	hcr_el2, x2
 	ldr	x2, [x9]
 	msr	elr_el2, x2
@@ -71,6 +85,15 @@ el2_enter:
 	stp	x15, x16, [sp, #176]
 	mrs	x2, vbar_el1
 	str	x2, [sp, #192]
+	mrs	x2, cntkctl_el1
+	str	x2, [sp, #200]
+	ldr	x2, [x9, #464]
+	msr	cntkctl_el1, x2
+	ldr	x2, [x9, #472]
+	msr	fpsr, x2
+	ldr	x2, [x9, #480]
+	msr	fpcr, x2
+	simd ldr
 	system restore
 	guest ldp
 	ldr	x30, [x9, #272]
@@ -95,6 +118,15 @@ exit_el2:
 	ldp	x2, x3, [sp]
 	stp	x2, x3, [x9, #96]
 	system save
+	simd str
+	mrs	x2, cntkctl_el1
+	str	x2, [x9, #464]
+	ldr	x2, [sp, #200]
+	msr	cntkctl_el1, x2
+	mrs	x2, fpsr
+	str	x2, [x9, #472]
+	mrs	x2, fpcr
+	str	x2, [x9, #480]
 	msr	cntv_ctl_el0, xzr
 	ldr	x10, [sp, #136]
 	ldp	x11, x12, [sp, #144]

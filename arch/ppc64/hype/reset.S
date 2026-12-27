@@ -12,6 +12,8 @@ _start:
 	b hds_isr
 	.org 0xe20
 	b his_isr
+	.org 0xe40
+	b his_isr
 	.org 0x3000
 boot:
 	mfmsr 3

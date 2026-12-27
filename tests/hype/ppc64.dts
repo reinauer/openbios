@@ -1,0 +1,84 @@
+/dts-v1/;
+/memreserve/ 0x07000000 0x1000;
+/ {
+	#address-cells = <2>;
+	#size-cells = <2>;
+	compatible = "IBM,pSeries";
+	device_type = "chrp";
+	model = "IBM pSeries (OF Hype)";
+	chosen {
+		ibm,architecture-vec-5 = [1a 00 00 00 00 00 00 00
+			00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 40 00 40];
+		bootargs = "console=hvc0 loglevel=7 mitigations=off";
+		linux,stdout-path = "/vdevice/vty@30000000";
+		stdout-path = "/vdevice/vty@30000000";
+		linux,boot-cpu = <0>;
+	};
+	memory@0 {
+		device_type = "memory";
+		reg = <0 0 0 0x8000000>;
+	};
+	cpus {
+		#address-cells = <1>;
+		#size-cells = <0>;
+		PowerPC,POWER9@0 {
+			device_type = "cpu";
+			reg = <0>;
+			status = "okay";
+			cpu-version = <0x004e1200>;
+			timebase-frequency = <512000000>;
+			clock-frequency = <1000000000>;
+			d-cache-size = <32768>;
+			i-cache-size = <32768>;
+			d-cache-line-size = <128>;
+			i-cache-line-size = <128>;
+			d-cache-block-size = <128>;
+			i-cache-block-size = <128>;
+			ibm,ppc-interrupt-server#s = <0>;
+			ibm,ppc-interrupt-gserver#s = <0 0>;
+			ibm,vmx = <2>;
+			ibm,slb-size = <32>;
+			ibm,pa-features = [2a 00 f6 1f c7 c0 00 f0 80 00
+				00 00 00 00 00 00 00 00 80 00 80 00
+				80 00 00 00 00 00 80 00 00 00 00 00
+				80 00 00 00 00 00 00 00 80 00];
+			ibm,processor-radix-AP-encodings = <0x0000000c 0xa0000010 0x20000015 0x4000001e>;
+			64-bit;
+		};
+	};
+	virtio@a000000 {
+		compatible = "virtio,mmio";
+		reg = <0 0xa000000 0 0x1000>;
+		interrupt-parent = <&intc>;
+		interrupts = <16 0>;
+	};
+	rtas {
+		linux,rtas-base = <0x07000000>;
+		linux,rtas-entry = <0x07000000>;
+		rtas-size = <0x1000>;
+		ibm,get-xive = <0x101>;
+		ibm,set-xive = <0x102>;
+		ibm,int-on = <0x103>;
+		ibm,int-off = <0x104>;
+		ibm,hypertas-functions = "hcall-term", "hcall-interrupt", "hcall-set-mode";
+	};
+	intc: interrupt-controller {
+		compatible = "IBM,ppc-xicp", "IBM,ppc-xics";
+		device_type = "PowerPC-External-Interrupt-Presentation";
+		#interrupt-cells = <2>;
+		#address-cells = <0>;
+		interrupt-controller;
+		ibm,interrupt-server-ranges = <0 1>;
+	};
+	vdevice {
+		compatible = "IBM,vdevice";
+		device_type = "vdevice";
+		#address-cells = <1>;
+		#size-cells = <0>;
+		vty@30000000 {
+			device_type = "serial";
+			compatible = "hvterm1";
+			reg = <0x30000000>;
+		};
+	};
+};

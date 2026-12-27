@@ -63,6 +63,17 @@ static const char *step(struct hype_pages *p)
 	unsigned int i;
 	int exit;
 
+#ifndef CONFIG_SPARC64
+	if (p->boot) {
+		p->initialized = p->preempted = 1;
+		exit = enter(p);
+		if (exit == TIMER_EXIT) {
+			p->slices++;
+			return NULL;
+		}
+		return native_linux_exit(p, exit);
+	}
+#endif
 	p->preempted = 0;
 	if (p->reply) {
 		box->arg = p->arg;
@@ -182,6 +193,14 @@ void hype_prepare(struct domain *d, unsigned int id)
 	hype_clear_range(d->ram, d->size);
 	d->cpu.ram = d->ram;
 	d->cpu.size = d->size;
+#ifndef CONFIG_SPARC64
+	if (d->cpu.boot) {
+		if (d->disk.sectors)
+			d->cpu.disk = &d->disk;
+		hype_linux_load(&d->cpu);
+		return;
+	}
+#endif
 	load_image(d->ram + TEST_PC, guest_image, guest_image_len);
 	d->cpu.arch.pc = TEST_PC;
 	d->cpu.arch.timed = !d->service;

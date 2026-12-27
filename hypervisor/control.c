@@ -29,10 +29,14 @@ ucell hype_manage(struct domain *caller)
 	case CTL_STATE:
 		return d->state;
 	case CTL_BOOT:
+#ifndef CONFIG_AMD64
+		return 0;
+#else
 		if (d->service || d->cpu.initialized || d->size < 64 * MIB ||
 		    !sys_info.module_size || sys_info.module_size > 8 * MIB)
 			return 0;
 		__attribute__((fallthrough));
+#endif
 	case CTL_START:
 		if (d->state != STOPPED)
 			return 0;

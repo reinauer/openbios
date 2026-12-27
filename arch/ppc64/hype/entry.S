@@ -30,10 +30,13 @@ power_enter:
 	mtspr 304,1
 	context std,1
 	mr 11,3
+	ld 4,360(11)
+	mtspr 26,4
+	ld 4,368(11)
+	mtspr 27,4
 	ld 4,0(11)
 	mtspr 314,4
-	li 4,1
-	sldi 4,4,63
+	ld 4,328(11)
 	mtspr 315,4
 	context ld,11
 	ld 0,192(11)
@@ -60,14 +63,23 @@ power_enter:
 	std 0,312(11)
 	mfxer 0
 	std 0,320(11)
+	/* The next domain's sc 1 overwrites the guest return pair. */
+	mfspr 0,26
+	std 0,360(11)
+	mfspr 0,27
+	std 0,368(11)
 	.endm
 hdec_isr:
 	snapshot
+	mfspr 0,315
+	std 0,328(11)
 	li 5,0x980
 	li 3,TIMER_EXIT
 	b fault
 hypercall:
 	snapshot
+	mfspr 0,27
+	std 0,328(11)
 	mr 6,3
 	li 5,0xc00
 	mfspr 4,26
@@ -75,6 +87,11 @@ hypercall:
 	li 3,TEST_CALL
 	b done
 hds_isr:
+	snapshot
+	mfspr 0,315
+	std 0,328(11)
+	mfspr 0,816
+	std 0,352(11)
 	mfspr 7,307
 	li 5,0xe00
 	li 3,TEST_FAULT

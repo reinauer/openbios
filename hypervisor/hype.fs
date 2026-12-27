@@ -34,6 +34,11 @@ device-end
 [IFDEF] CONFIG_AMD64
 : use-hvc ( id -- ) " (use-hvc)" (hype-command) ;
 : pin-service ( server -- ) " (pin-service)" (hype-command) ;
+[ELSE]
+[IFDEF] CONFIG_SPARC64
+[ELSE]
+: linux-domain ( id -- ) " (linux-domain)" (hype-command) ;
+[THEN]
 [THEN]
 : serve-disk ( server client -- ) " (serve-disk)" (hype-command) ;
 : attach-ramdisk ( id bytes -- ) " (attach-ramdisk)" (hype-command) ;

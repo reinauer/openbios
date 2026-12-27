@@ -193,17 +193,23 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('-b', '--build', type=Path, default=Path('obj-ports'))
     parser.add_argument('-i', '--interactive', action='store_true')
+    parser.add_argument('--kernel', type=Path, help='native Linux Image')
     parser.add_argument('--disk', type=Path, help='writable raw image for /hostdisk')
     parser.add_argument('arch', choices=PORTS)
     args = parser.parse_args()
+    if args.kernel and args.arch == 'sparc64':
+        parser.error('sun4v Linux boot is unavailable')
     with tempfile.TemporaryDirectory() as directory:
         for disabled in ([False, True] if args.arch in ('arm64', 'riscv64') else [False]):
             cmd = machine(args.arch, args.build, Path(directory), disabled)
             if args.interactive:
-                with host_resources(cmd, args.arch, Path(directory), args.disk) as command:
-                    return subprocess.call(command)
-            if args.disk:
-                parser.error('--disk requires --interactive')
+                with host_resources(cmd, args.arch, Path(directory), args.disk, args.kernel) as command:
+                    try:
+                        return subprocess.call(command)
+                    except KeyboardInterrupt:
+                        return 130
+            if args.disk or args.kernel:
+                parser.error('--disk or --kernel requires --interactive')
             with Console(cmd) as vm:
                 try:
                     check(vm, args.arch, disabled)

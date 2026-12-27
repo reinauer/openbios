@@ -8,13 +8,23 @@
 #define TEST_FAULT 2
 #define TIMER_EXIT 3
 #ifndef __ASSEMBLER__
+struct hype_pages;
 /* The first four words form the common exit record. Entry assembly
  * defines the register layout after it. */
 struct hype_arch {
 	unsigned long pc, value, cause, address;
 	unsigned long saved[128];
 	unsigned long timed, deadline;
+	struct hype_pages *linux_guest;
+#ifdef CONFIG_RISCV64
+	uint32_t priority, threshold, enable, claimed;
+#elif defined(CONFIG_ARM64)
+	uint32_t enabled[2], active, dist, cpu, uart[16];
+#endif
 };
+void native_linux_init(struct hype_pages *p, unsigned long dtb);
+const char *native_linux_exit(struct hype_pages *p, int exit);
+void hype_linux_load(struct hype_pages *p);
 extern const unsigned char native_guest[], native_call[], native_fault[], native_end[];
 extern const char native_name[];
 const char *native_probe(void);

@@ -1,0 +1,86 @@
+#!/usr/bin/env python3
+"""Boot a native Linux domain with a disposable writable disk."""
+import argparse
+from pathlib import Path
+import re
+import tempfile
+
+from ports import Console, ConsoleError, PROMPT, host_resources, machine
+
+
+def check(vm, arch):
+    def host(cmd, token):
+        result = vm.command(cmd, 45)
+        if token not in result:
+            raise ConsoleError(f'{cmd}: {result}')
+
+    def shell(command, result):
+        start = len(vm.log)
+        vm.send(command)
+        vm.wait(re.compile(rb'~ # $'), 60, start)
+        if result not in vm.text(start).replace('\r', ''):
+            raise ConsoleError(f'expected {result!r}')
+
+    def detach():
+        start = len(vm.log)
+        vm.key('\x1d', 'Detached from domain')
+        vm.wait(PROMPT, 10, start)
+
+    vm.boot()
+    host('d# 128 mb create-domain', 'Created domain 1')
+    host('1 attach-disk /hostdisk', 'Attached disk')
+    host('1 linux-domain', 'Linux domain started')
+    start = len(vm.log)
+    vm.send('1 console')
+    vm.wait(re.compile(rb'OF Hype Linux ready'), 90, start)
+    vm.wait(re.compile(rb'~ # $'), 30, start)
+    shell('uname -m', '\n' + arch + '\n')
+    shell('sleep 1; cat /sys/block/vda/size', '\n8192\n')
+    shell('printf OFHYPE | dd of=/dev/vda bs=512 seek=2; sync', 'records out')
+    shell('echo $$ > /tmp/pid; cat /tmp/pid', '\n1\n')
+    detach()
+    host('1 stop-domain', 'Domain stopped')
+    host('d# 32 mb create-domain', 'Created domain 2')
+    host('2 linux-domain', 'Need a fresh 128 MiB')
+    host('2 start-domain', 'Domain started')
+    host('2 console', 'OF Hype guest')
+    host('3 4 + .', '7  ok')
+    detach()
+    host('1 start-domain', 'Domain started')
+    start = len(vm.log)
+    vm.send('1 console')
+    vm.wait(re.compile(rb'Type detach'), 20, start)
+    vm.send('')
+    vm.wait(re.compile(rb'~ # $'), 30, start)
+    shell('cat /tmp/pid', '\n1\n')
+    detach()
+    if not re.search(r'preemptions=[1-9]', vm.command('1 show-registers', 20)):
+        raise ConsoleError('no Linux timer exits')
+    for i in (1, 2):
+        host(f'{i} stop-domain', 'Domain stopped')
+        host(f'{i} destroy-domain', 'Domain destroyed')
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('-b', '--build', type=Path, default=Path('obj-ports'))
+    parser.add_argument('arch', choices=['arm64', 'riscv64', 'ppc64'])
+    parser.add_argument('kernel', type=Path)
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory() as directory:
+        temp = Path(directory)
+        disk = temp / 'disk.img'
+        disk.write_bytes(bytes(4 << 20))
+        cmd = machine(args.arch, args.build, temp)
+        with host_resources(cmd, args.arch, temp, disk, args.kernel) as command, Console(command) as vm:
+            try:
+                check(vm, {'arm64': 'aarch64', 'ppc64': 'ppc64le'}.get(args.arch, args.arch))
+            finally:
+                print(vm.text())
+        if disk.read_bytes()[1024:1030] != b'OFHYPE':
+            raise ConsoleError('guest write missing from backing image')
+        print('PASS', args.arch, 'Linux')
+
+
+if __name__ == '__main__':
+    main()

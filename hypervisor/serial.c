@@ -12,10 +12,12 @@
 #define UART 0x60300d00103f8UL
 unsigned long isa_io_base = UART - 0x3f8;
 #define RAM 0UL
+#define RAM_SIZE (512UL << 20)
 #else
 #define UART 0x1f10000000UL
 unsigned long isa_io_base = UART;
 #define RAM 0x80000000UL
+#define RAM_SIZE (256UL << 20)
 #endif
 
 static volatile unsigned char *const serial = (void *)UART;
@@ -45,7 +47,7 @@ void board_init(struct sys_info *info)
 
 void board_memmap_init(struct sys_info *info)
 {
-	memmap_add(info, RAM, 256UL << 20, MEMRANGE_RAM);
+	memmap_add(info, RAM, RAM_SIZE, MEMRANGE_RAM);
 }
 
 static unsigned long long msecs(void)
