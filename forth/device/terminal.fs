@@ -13,7 +13,9 @@
 
 \ Convert ANSI/ISO 6429 color index (0..7: K,R,G,Y,B,M,C,W) to
 \ IEEE 1275 16-Color Text Extension index (0..7: K,B,G,C,R,M,Y,W).
+\ Without that extension color 0 is white. Black is always the default for text.
 : (ansi>iso) ( ansi-c -- iso-c )
+  dup 0= if drop default-fg-color exit then
   dup 1 and 2 lshift
   over 2 and or
   swap 4 and 2 rshift or
