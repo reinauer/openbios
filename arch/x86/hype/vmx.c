@@ -1,9 +1,10 @@
 /*
- * Intel VMX with four-level EPT for the OF Hype self-test.
+ * Intel VMX with four-level EPT for OF Hype.
  * See COPYING for license details.
  */
 #include "hype.h"
 #include "../segment.h"
+#include "kernel/kernel.h"
 
 #define BIT(n) (1UL << (n))
 #define CR4_VMXE BIT(13)
@@ -56,7 +57,7 @@ struct dt_ptr {
 } __attribute__((packed));
 
 extern uint64_t hype_tss_desc[2];
-extern int hype_vmx_enter(int resume, uint64_t *rax);
+extern int hype_vmx_enter(int resume, struct hype_regs *regs);
 static uint8_t tss[104] __attribute__((aligned(16)));
 
 static uint64_t cr4(void)
@@ -191,24 +192,66 @@ static int setup_vmcs(uint64_t ept, uint64_t host_cr0, uint64_t host_cr4,
 	       vmwrite(GUEST_RIP, GUEST_CODE);
 }
 
-static const char *execute(void)
+static const char *selftest(struct hype_pages *p)
 {
-	uint64_t rax, rip;
+	uint64_t rip;
 
-	if (hype_vmx_enter(0, &rax))
+	if (hype_vmx_enter(0, &p->regs))
 		return "VMLAUNCH failed";
-	if (vmread(EXIT_REASON) != EXIT_VMCALL || rax != GUEST_MAGIC)
+	if (vmread(EXIT_REASON) != EXIT_VMCALL || p->regs.rax != GUEST_MAGIC)
 		return "VMX guest did not return HYPE";
 	rip = vmread(GUEST_RIP);
 	if (rip != GUEST_CODE + (hype_intel_call - hype_intel) ||
 	    vmread(INSN_LENGTH) != 3 || vmwrite(GUEST_RIP, rip + 3))
 		return "Unexpected VMCALL location";
-	if (hype_vmx_enter(1, &rax))
+	if (hype_vmx_enter(1, &p->regs))
 		return "VMRESUME failed";
 	if (vmread(EXIT_REASON) != EXIT_EPT_VIOLATION ||
 	    vmread(GUEST_PHYS) != GUEST_HOLE || (vmread(EXIT_QUAL) & 7) != 1)
 		return "EPT did not trap the unmapped read";
 	return NULL;
+}
+
+static const char *execute(struct hype_pages *p)
+{
+	unsigned int i;
+	uint64_t reason, rip, len, info;
+
+	/* VMCLEAR preserves the guest state and resets the launch state. */
+	for (i = 0; i < 65536; i++) {
+		if (hype_vmx_enter(i != 0, &p->regs))
+			return "VM entry failed";
+		reason = vmread(EXIT_REASON);
+		rip = vmread(GUEST_RIP);
+		len = vmread(INSN_LENGTH);
+		info = vmread(EXIT_QUAL);
+		switch (reason) {
+		case 10: /* CPUID */
+			hype_cpuid(&p->regs);
+			break;
+		case 12: /* HLT */
+			if (p->regs.rax != GUEST_MAGIC)
+				return "Guest halted";
+			if (len != 1 || vmwrite(GUEST_RIP, rip + 1))
+				return "Invalid guest HLT";
+			return NULL;
+		case 30: /* I/O instruction */
+			if (info & 0x37) /* size, string or REP */
+				return "Unsupported VMX port operation";
+			switch (hype_io(p, info >> 16, info & 8)) {
+			case IO_WAIT: return NULL;
+			case IO_ERROR: return "Unsupported port";
+			case IO_DONE: break;
+			}
+			break;
+		default:
+			printk("VMX exit %lx rip %lx info %lx\n", reason, rip, info);
+			return "Unexpected VMX exit";
+		}
+		if (!len || len > 15 || vmwrite(GUEST_RIP, rip + len))
+			return "Invalid VMX instruction length";
+	}
+	return "VMX exit limit";
 }
 
 static int invalidate(uint64_t ept)
@@ -246,7 +289,9 @@ static const char *run(struct hype_pages *p)
 	hype_tss_desc[0] = (sizeof(tss) - 1) | ((base & 0xffffff) << 16) |
 		(0x8bUL << 40) | ((base & 0xff000000) << 32);
 	hype_tss_desc[1] = base >> 32;
-	p->host[0] = p->control[0] = read_msr(VMX_BASIC) & 0x7fffffff;
+	p->host[0] = read_msr(VMX_BASIC) & 0x7fffffff;
+	if (!p->initialized)
+		p->control[0] = p->host[0];
 
 	asm volatile("mov %0,%%cr0; mov %1,%%cr4"
 		     :: "r"(new0), "r"(new4) : "memory");
@@ -262,12 +307,16 @@ static const char *run(struct hype_pages *p)
 	error = "VMPTRLD failed";
 	if (failed)
 		goto off;
-	if (setup_vmcs(ept, new0, new4, &gdtr, &idtr))
+	if (!p->initialized &&
+	    (setup_vmcs(ept, new0, new4, &gdtr, &idtr) ||
+	     (p->entry && vmwrite(GUEST_RIP, p->entry))))
 		error = "VMCS setup failed";
 	else if (invalidate(ept))
 		error = "INVEPT failed";
-	else
-		error = execute();
+	else {
+		p->initialized = 1;
+		error = p->entry ? execute(p) : selftest(p);
+	}
 	if (invalidate(ept))
 		error = "INVEPT failed";
 	asm volatile("vmclear %1; setna %0" : "=qm"(failed) : "m"(vmcs) : "memory", "cc");

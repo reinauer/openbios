@@ -1,4 +1,4 @@
-/* OF Hype x86-64 guest self-test. See COPYING for license details. */
+/* OF Hype x86-64 guest support. See COPYING for license details. */
 #ifndef X86_HYPE_H
 #define X86_HYPE_H
 
@@ -16,12 +16,30 @@
 #define MSR_EFER	0xc0000080
 #define CR4_PAE		(1UL << 5)
 
+/* Stack pointer, instruction pointer and flags live in the VMCB/VMCS.
+ * Keep the remaining register order in sync with entry.S. */
+struct hype_regs {
+	uint64_t rax, rbx, rcx, rdx, rsi, rdi, rbp;
+	uint64_t r8, r9, r10, r11, r12, r13, r14, r15;
+};
+
 struct hype_pages {
 	uint64_t root[512], pdpt[512], pd[512], pt[512];
 	uint64_t guest_root[512], guest_pdpt[512], guest_pd[512];
 	uint8_t code[PAGE_SIZE];
 	uint64_t data[512];
 	uint64_t control[512], host[512];
+	struct hype_regs regs;
+	uint64_t entry;
+	int initialized;
+	uint8_t fx[512] __attribute__((aligned(16)));
+	struct hype_uart {
+		uint8_t lcr;
+		int input;
+		unsigned int count, column, full;
+		char line[128];
+		char output[4096];
+	} uart;
 };
 
 struct hype_backend {
@@ -32,8 +50,21 @@ struct hype_backend {
 };
 
 extern const struct hype_backend hype_svm, hype_vmx;
+void hype_domains_init(const struct hype_backend *backend);
+void hype_cpuid(struct hype_regs *regs);
+enum hype_io { IO_DONE, IO_WAIT, IO_ERROR };
+enum hype_io hype_io(struct hype_pages *p, uint16_t port, int read);
+const char *hype_run(const struct hype_backend *backend, struct hype_pages *p);
 extern const uint8_t hype_amd[], hype_amd_call[], hype_amd_end[];
 extern const uint8_t hype_intel[], hype_intel_call[], hype_intel_end[];
+
+static inline uint64_t hype_ticks(void)
+{
+	uint32_t lo, hi;
+
+	asm volatile("rdtsc" : "=a"(lo), "=d"(hi));
+	return ((uint64_t)hi << 32) | lo;
+}
 
 static inline uint64_t read_msr(uint32_t msr)
 {

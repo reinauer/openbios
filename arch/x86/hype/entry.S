@@ -18,26 +18,90 @@
 	guest hype_intel, vmcall
 
 	.text
-	.globl hype_vmx_enter
-/* int hype_vmx_enter(int resume, uint64_t *guest_rax) */
-hype_vmx_enter:
+/* Save the host ABI registers and a pointer to struct hype_regs.
+ * The processor saves and restores RSP on both backends. */
+	.macro save_host
+	pushq	%rbx
+	pushq	%rbp
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	pushq	%r15
 	pushq	%rsi
+	.endm
+
+	.macro load_guest
+	movq	8(%rsi), %rbx
+	movq	16(%rsi), %rcx
+	movq	24(%rsi), %rdx
+	movq	40(%rsi), %rdi
+	movq	48(%rsi), %rbp
+	movq	56(%rsi), %r8
+	movq	64(%rsi), %r9
+	movq	72(%rsi), %r10
+	movq	80(%rsi), %r11
+	movq	88(%rsi), %r12
+	movq	96(%rsi), %r13
+	movq	104(%rsi), %r14
+	movq	112(%rsi), %r15
+	movq	32(%rsi), %rsi
+	.endm
+
+	.globl hype_svm_enter
+hype_svm_enter:
+	save_host
+	movq	%rdi, %rax	/* SVM saves guest RAX in the VMCB */
+	load_guest
+	vmrun	%rax
+	stgi
+	jmp	save_guest
+
+	.globl hype_vmx_enter
+hype_vmx_enter:
+	save_host
 	movl	$0x6c14, %ecx	/* HOST_RSP */
 	vmwrite	%rsp, %rcx
-	jna	2f
+	jna	entry_failed
 	movl	$0x6c16, %ecx	/* HOST_RIP */
-	leaq	3f(%rip), %rdx
+	leaq	save_guest(%rip), %rdx
 	vmwrite	%rdx, %rcx
-	jna	2f
+	jna	entry_failed
 	testl	%edi, %edi
+	movq	(%rsi), %rax
+	load_guest		/* leaves ZF unchanged */
 	jnz	1f
 	vmlaunch
-	jmp	2f
+	jmp	entry_failed
 1:	vmresume
-2:	popq	%rsi
+entry_failed:
 	movl	$1, %eax
-	ret
-3:	popq	%rsi
+	jmp	restore_host
+
+save_guest:
+	pushq	%rsi
+	movq	8(%rsp), %rsi
 	movq	%rax, (%rsi)
+	movq	%rbx, 8(%rsi)
+	movq	%rcx, 16(%rsi)
+	movq	%rdx, 24(%rsi)
+	popq	32(%rsi)
+	movq	%rdi, 40(%rsi)
+	movq	%rbp, 48(%rsi)
+	movq	%r8, 56(%rsi)
+	movq	%r9, 64(%rsi)
+	movq	%r10, 72(%rsi)
+	movq	%r11, 80(%rsi)
+	movq	%r12, 88(%rsi)
+	movq	%r13, 96(%rsi)
+	movq	%r14, 104(%rsi)
+	movq	%r15, 112(%rsi)
 	xorl	%eax, %eax
+restore_host:
+	addq	$8, %rsp
+	popq	%r15
+	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbp
+	popq	%rbx
 	ret

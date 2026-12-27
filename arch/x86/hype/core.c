@@ -1,5 +1,5 @@
 /*
- * OF Hype. Run one fixed guest on the boot CPU, on demand only.
+ * OF Hype. Backend selection and second-stage mapping test.
  * See COPYING for license details.
  */
 
@@ -44,6 +44,26 @@ static void prepare_guest(int intel)
 	memcpy(pages.code, backend->code, backend->end - backend->code);
 }
 
+/* The firmware is built with -mgeneral-regs-only. Preserve the x87 and
+ * SSE state around the complete run, including the exit handlers. */
+const char *hype_run(const struct hype_backend *b, struct hype_pages *p)
+{
+	uint8_t host[512] __attribute__((aligned(16)));
+	const char *error;
+
+	if (!p->initialized) {
+		/* Architectural reset values for the x87 control word and MXCSR. */
+		p->fx[0] = 0x7f;
+		p->fx[1] = 3;
+		p->fx[24] = 0x80;
+		p->fx[25] = 0x1f;
+	}
+	asm volatile("fxsave64 %0; fxrstor64 %1" : "=m"(host) : "m"(p->fx) : "memory");
+	error = b->run(p);
+	asm volatile("fxsave64 %0; fxrstor64 %1" : "=m"(p->fx) : "m"(host) : "memory");
+	return error;
+}
+
 /* ( -- error? message$ backend$ ) */
 static void selftest(void)
 {
@@ -51,7 +71,7 @@ static void selftest(void)
 
 	if (!error) {
 		prepare_guest(backend == &hype_vmx);
-		error = backend->run(&pages);
+		error = hype_run(backend, &pages);
 		memset(&pages, 0, sizeof(pages));
 	}
 	PUSH(error ? -1 : 0);
@@ -86,4 +106,5 @@ void hype_init(void)
 			set_property(ph, "reason", error, strlen(error) + 1);
 	}
 	bind_func("(hype-test)", selftest);
+	hype_domains_init(error ? NULL : backend);
 }

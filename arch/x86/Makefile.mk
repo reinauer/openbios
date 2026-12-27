@@ -40,6 +40,33 @@ endif
 
 X86_OBJS := $(addprefix $(ODIR)/target/arch/x86/,$(x86-y))
 
+ifeq ($(CONFIG_OF_HYPE),y)
+# Link a separate OpenBIOS payload. It shares the interpreter and drivers
+# but has its own board setup, dictionary and no host virtualization code.
+$(eval $(call add-dict,hype-guest,openbios,arch/x86/cpu.fs arch/x86/hype/guest.fs))
+HYPE_DIR := $(ODIR)/target/arch/x86/hype
+HYPE_GUEST := $(HYPE_DIR)/boot.o $(HYPE_DIR)/guest.o \
+	$(filter-out $(HYPE_DIR)/% %/sys_info.o,$(X86_OBJS))
+
+$(ODIR)/target/include/hype-dict.h: $(ODIR)/hype-guest.dict $(GEN_FORTH_BUNDLE)
+	$(call quiet-command,$(GEN_FORTH_BUNDLE) --bin-to-c guest_dict --compress -o $@ $<,"  GEN   $@")
+
+$(HYPE_DIR)/guest.o: $(ODIR)/target/include/hype-dict.h
+
+HYPE_GUEST += $(ODIR)/libbootstrap.a $(ODIR)/libopenbios.a
+$(ODIR)/hype-guest.elf: $(HYPE_GUEST) $(ODIR)/librt.a $(SRCDIR)/arch/x86/ldscript.amd64
+	$(call quiet-command,$(LD) $(X86_LDFLAGS) -e guest_entry -o $@ --whole-archive $(HYPE_GUEST) --no-whole-archive $(ODIR)/librt.a,"  LINK  $@")
+
+$(ODIR)/hype-guest.bin: $(ODIR)/hype-guest.elf
+	$(call quiet-command,$(TARGET)objcopy -O binary $< $@,"  BIN   $@")
+
+$(ODIR)/target/include/hype-image.h: $(ODIR)/hype-guest.bin $(GEN_FORTH_BUNDLE)
+	$(call quiet-command,$(GEN_FORTH_BUNDLE) --bin-to-c guest_image -o $@ $<,"  GEN   $@")
+
+$(HYPE_DIR)/domain.o: $(ODIR)/target/include/hype-image.h
+X86_OBJS += $(HYPE_DIR)/domain.o
+endif
+
 $(eval $(call add-target-lib,x86,$(X86_OBJS)))
 
 X86_LIBS := \

@@ -63,5 +63,11 @@ SECTIONS
 
     _end = .;
 
+    /* OF Hype reserves the last 2 MiB of domain RAM for the payload. */
+    ASSERT(!DEFINED(guest_entry) || (_end - _image_base <= 0x200000),
+           "OF Hype guest exceeds its reserved RAM")
+    ASSERT(DEFINED(guest_entry) ? guest_entry == _image_base : 1,
+           "OF Hype guest header moved")
+
     /DISCARD/ : { *(.comment) *(.note) *(.note.*) *(.eh_frame) *(.interp) }
 }

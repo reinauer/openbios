@@ -55,6 +55,25 @@ device-end
 
 [IFDEF] CONFIG_OF_HYPE
 : hype-test ( -- ) " /hypervisor" $test ;
+: mb ( n -- bytes ) dup d# 128 u> if drop 0 exit then d# 20 lshift ;
+: (hype-command) ( ... name len -- ) $find if execute type else 2drop then ;
+: create-domain ( bytes -- ) " (create-domain)" (hype-command) ;
+: show-domains ( -- ) cr " (show-domains)" (hype-command) ;
+: start-domain ( id -- ) " (start-domain)" (hype-command) ;
+: stop-domain ( id -- ) " (stop-domain)" (hype-command) ;
+: destroy-domain ( id -- ) " (destroy-domain)" (hype-command) ;
+: console ( id -- )
+  " (domain-console)" $find 0= if 2drop drop exit then >r
+  cr ." Press Ctrl-] to detach" cr
+  -1 begin
+    over swap r@ execute type dup
+  while
+    2 = if -2 else
+      key dup h# 1d = if 2drop r> drop cr exit then
+    then
+  repeat
+  2drop r> drop
+;
 [THEN]
 
 false value screen-console?            \ no serial port, but a framebuffer
