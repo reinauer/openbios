@@ -235,7 +235,8 @@ ss10:
         add     %g6, %g5, %g5                 ! entry
         lda     [%g5] ASI_M_BYPASS, %g2
         sta     %g0, [%g5] ASI_M_BYPASS
-        set     1, %g1
+        lda     [%g0] ASI_M_MMUREGS, %g1        ! keep the other settings
+        or      %g1, 1, %g1
         jmp     %g2                             ! jump to kernel
          sta    %g1, [%g0] ASI_M_MMUREGS        ! enable mmu
 
@@ -373,7 +374,8 @@ first_cpu:
         set     AC_M_CXR, %g2
         sta     %g0, [%g2] ASI_M_MMUREGS	! context 0
         set     highmem, %g2
-        set	1, %g1
+        lda     [%g0] ASI_M_MMUREGS, %g1	! keep the other settings
+        or      %g1, 1, %g1
         jmp     %g2
          sta    %g1, [%g0] ASI_M_MMUREGS	! enable mmu
 highmem:

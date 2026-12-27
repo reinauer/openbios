@@ -52,12 +52,23 @@
   " icache-size" int-prop
 ;
 
+: tlb ( entries -- )
+  dup " #itlb-entries" int-prop
+  " #dtlb-entries" int-prop
+;
+
 : ultrasparc ( ecache-size -- )
   >r 1 h# 40 r> ecache
   1 h# 20 h# 4000 dcache
   2 h# 20 h# 4000 icache
-  h# 40 " #itlb-entries" int-prop
-  h# 40 " #dtlb-entries" int-prop
+  h# 40 tlb
+;
+
+: ultrasparc-iii ( associativity ecache-size -- )
+  h# 40 swap ecache
+  4 h# 20 h# 10000 dcache
+  4 h# 20 h# 8000 icache
+  h# 10 tlb                            \ those that take any page size
 ;
 
 : sparc64-cpu-props ( id -- )
@@ -65,12 +76,18 @@
     h# 170010 of h# 100000 ultrasparc endof
     h# 170011 of h# 100000 ultrasparc endof
     h# 170012 of h# 40000 ultrasparc endof
+    h# 170013 of
+      h# 40000 ultrasparc
+      4 " ecache-associativity" int-prop
+    endof
+    h# 3e0014 of 1 h# 800000 ultrasparc-iii endof
+    h# 3e0015 of 2 h# 800000 ultrasparc-iii endof
+    h# 3e0016 of 4 h# 100000 ultrasparc-iii endof
     \ The caches of the others are not known here
     0 0 0 ecache
     0 0 0 dcache
     0 0 0 icache
-    0 " #itlb-entries" int-prop
-    0 " #dtlb-entries" int-prop
+    0 tlb
   endcase
 ;
 

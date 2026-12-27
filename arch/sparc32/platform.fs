@@ -48,8 +48,7 @@
 ;
 
 : microsparc ( -- )
-  h# 20 h# 200 1 icache
-  h# 20 h# 4000 1 ecache
+  h# 20 h# 200 1 icache                \ there is no external cache
   h# 100 " mmu-nctx" int-prop
   h# 20 h# 200 cache-lines
   h# 23 " mask_rev" int-prop
@@ -60,7 +59,6 @@
 ;
 
 : supersparc ( -- )
-  h# 20 h# 8000 1 ecache
   h# 10000 " mmu-nctx" int-prop
   " ecache-parity?" flag-prop
   " bfill?" flag-prop
@@ -125,6 +123,7 @@
       4 0 0 4 cpu-version
       h# 20 h# 80 4 dcache
       h# 40 h# 40 5 icache
+      h# 20 h# 8000 1 ecache
       supersparc
     endof
     h# 41 of 1 tms390s10 endof

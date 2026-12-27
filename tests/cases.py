@@ -4275,6 +4275,21 @@ def test_big_memory(t, device):
             assert re.search(r'/(disk|sd)@\d', c.command('show-devs')), 'no disk'
 
 
+@case('sparc64-cpu', params=lambda m: ('Sun-UltraSparc-III',
+      'Sun-UltraSparc-III-Cu', 'Sun-UltraSparc-IIIi', 'TI-UltraSparc-IIe')
+      if m.name == 'sparc64-sun4u' else ())
+def test_sparc64_cpu(t, cpu):
+    """Systems want to know the caches of all of these."""
+    with t.boot(['-cpu', cpu]) as c:
+        for name in ('ecache-size', 'dcache-size', 'icache-line-size',
+                     '#dtlb-entries'):
+            assert number(c, '" /" find-device active-package child begin dup '
+                          'while dup " device_type" rot get-package-property '
+                          '0= if 1- " cpu" $= else false then 0= while peer '
+                          'repeat then " %s" rot get-package-property drop '
+                          'decode-int nip nip device-end' % name), name
+
+
 @case('pci-binding', 'pci')
 def test_pci_binding(t):
     """The nodes of PCI devices describe what is in their registers."""
