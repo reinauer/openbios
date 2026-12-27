@@ -280,3 +280,20 @@ testing configuration variables
 testing symbols and strings of commands
 { 12345 value>sym -> 12345 false }
 { " nosuchsymbol" sym>value nip nip -> false }
+
+testing control flow outside of definitions
+{ here 1 if 5 else 6 then here rot - -> 5 0 }
+create t-data 1 if 11 c, then 0 if 22 else 33 then c, 3 0 do i c, loop
+{ t-data c@ t-data 1+ c@ t-data 4 + c@ -> 11 33 2 }
+\ The boot script of Mac OS 9 gives the memory back that it has used
+here 1 if " some text" 2drop then 55 c, here - allot
+{ 1 if 2 then begin 3 1 until -> 2 3 }
+{ 2 0 do i if " abc" nip else 7 then loop -> 7 3 }
+{ 1 if 0 >r 2 begin dup while r> over + >r 1- repeat drop r> then -> 3 }
+{ " 1234 >r"(0d) 5 r>" evaluate -> 5 1234 }
+: t-throw 1234 throw ;
+{ " 1 if t-throw then" ' evaluate catch nip nip -> 1234 }
+{ " 1 if 2 0 do 1 if i then loop then" evaluate -> 0 1 }
+\ The string is still there when the memory is used for something else
+1 if " left behind" then 2000 alloc-mem dup 2000 58 fill 2000 free-mem
+{ " left behind" $= -> true }

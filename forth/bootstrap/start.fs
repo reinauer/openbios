@@ -8,6 +8,7 @@
 
 include bootstrap.fs
 include memory.fs
+include control.fs
 
 : init-pockets ( -- )
   pocketsize numpockets * alloc-mem pockets !
