@@ -3938,6 +3938,33 @@ PCI_DUMP = r'''
 '''
 
 
+def with_bridge(machine):
+    return ['bridge'] if machine.name in (
+        'x86-pc', 'amd64-pc', 'ppc-g3beige', 'arm64-virt',
+        'riscv64-virt') else []
+
+
+@case('path-behind', 'pci', params=with_bridge)
+def test_path_behind_bridge(t, _):
+    """A path leads to the same device whatever device is active."""
+    dev = ['-device', 'pci-bridge,id=br,chassis_nr=1',
+           '-device', 'virtio-rng-pci,bus=br,addr=3']
+    with t.boot(dev) as c:
+        path = re.search(r'(/pci\S*/pci\S*/\S+@3)\s', c.command('show-devs'))
+        assert path, 'no device behind the bridge'
+        path = path.group(1)
+        host = path[:path.index('/', 1)]
+        expected = number(c, '" %s" find-package drop' % path)
+        assert expected
+        c.command(': look ( -- ph ) " %s" find-package 0= if 0 then ;' % path)
+        equal(number(c, 'look'), expected, 'with no active device')
+        c.command('0 value found')
+        for active in host, '/':
+            c.command('" %s" open-dev to my-self look to found '
+                      'my-self 0 to my-self close-dev' % active)
+            equal(number(c, 'found'), expected, 'with %s active' % active)
+
+
 @case('pci-binding', 'pci')
 def test_pci_binding(t):
     """The nodes of PCI devices describe what is in their registers."""

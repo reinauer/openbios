@@ -187,13 +187,21 @@ constant sinfo.size
   0= if ['] def-decode-unit then
 ;
 
+\ decode-unit is a static method. It may ask for properties of its own node,
+\ like the bus number of a PCI bridge, and must not find those of the device
+\ that happens to be active while somebody looks up a path.
+: (decode-static) ( str len xt -- unitaddr ... )
+  my-self dup if ihandle>phandle active-package = then if execute exit then
+  my-self >r 0 to my-self execute r> to my-self
+;
+
 : find-child ( sinfo -- phandle )
   >r
   \ decode unit address string
   r@ >si.unit_addr 2@ dup if
     ( str len )
     active-package get-decode-unit-xt
-    depth 3 - >r execute depth r@ - r> swap
+    depth 3 - >r (decode-static) depth r@ - r> swap
     ( ... a_lo ... a_hi olddepth n )
     4 min 0 max
     dup r@ >si.unit_phys_len !
