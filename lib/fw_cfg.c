@@ -1,6 +1,6 @@
 /*
  * Minimal early-boot QEMU fw_cfg C helper for pre-Forth platform init.
- * Runtime Forth and device-tree access is provided by drivers/fw_cfg.fs.
+ * Runtime Forth and device-tree access is provided by drivers/platform/fw_cfg.fs.
  */
 
 #include "config.h"

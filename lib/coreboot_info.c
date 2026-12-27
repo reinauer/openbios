@@ -438,7 +438,7 @@ void coreboot_dt_init(const struct sys_info *info)
 			     strlen(cb->version) + 1);
 
 	/* Expose coreboot firmware hierarchy under /firmware/coreboot;
-	 * drivers/coreboot.fs builds child nodes (framebuffer, cbmem-console,
+	 * drivers/platform/coreboot.fs builds child nodes (framebuffer, cbmem-console,
 	 * timestamps, acpi) and registers display + diagnostic commands. */
 	if (find_dev("/firmware")) {
 		push_str("/firmware");
