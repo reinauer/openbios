@@ -13,7 +13,7 @@ fcode-version3
 
 headerless
 
-fload pci-nic.fs
+fload net/pci-nic.fs
 fload hda-stream.fs
 
 \ -------------------------------------------------------------------------

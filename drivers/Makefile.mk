@@ -29,10 +29,10 @@ drv-fcode-$(CONFIG_DRIVER_VIRTIO)     += virtio-scsi.fs:pci1af4,1004:pci1af4,104
 drv-fcode-$(CONFIG_DRIVER_VIRTIO)     += virtio-gpu.fs:pci1af4,1050
 drv-fcode-$(CONFIG_DRIVER_VIRTIO)     += virtio-input.fs:pci1af4,1052
 drv-fcode-$(CONFIG_DRIVER_VIRTIO)     += virtio-rng.fs:pci1af4,1005:pci1af4,1044
-drv-fcode-$(CONFIG_DRIVER_E1000)      += e1000.fs:pci8086,100c:pci8086,100e:pci8086,100f:pci8086,1076:pci8086,107c:pci8086,10d3
-drv-fcode-$(CONFIG_DRIVER_RTL8139)    += rtl8139.fs:pci10ec,8139
-drv-fcode-$(CONFIG_DRIVER_RTL8168)    += rtl8168.fs:pci10ec,8161:pci10ec,8168
-drv-fcode-$(CONFIG_DRIVER_IWM)        += iwm.fs:pci8086,95a:pci8086,95b
+drv-fcode-$(CONFIG_DRIVER_E1000)      += net/e1000.fs:pci8086,100c:pci8086,100e:pci8086,100f:pci8086,1076:pci8086,107c:pci8086,10d3
+drv-fcode-$(CONFIG_DRIVER_RTL8139)    += net/rtl8139.fs:pci10ec,8139
+drv-fcode-$(CONFIG_DRIVER_RTL8168)    += net/rtl8168.fs:pci10ec,8161:pci10ec,8168
+drv-fcode-$(CONFIG_DRIVER_IWM)        += net/iwm.fs:pci8086,95a:pci8086,95b
 drv-fcode-$(CONFIG_DRIVER_HDA)        += hda.fs:pciclass,0403
 drv-fcode-$(CONFIG_DRIVER_HDA_DSP)    += hda-dsp.fs:pci8086,9d71:pci8086,9d70
 drv-fcode-$(CONFIG_DRIVER_HDA_DSP)    += max98927.fs:max98927
@@ -68,7 +68,7 @@ drv-fcode-$(CONFIG_DRIVER_ADB)        += adb.fs:adb
 drv-fcode-$(CONFIG_DRIVER_MACIO)      += cuda.fs:cuda
 drv-fcode-$(CONFIG_DRIVER_MACIO)      += pmu.fs:pmu
 drv-fcode-$(CONFIG_DRIVER_MACIO)      += macio.fs:pci106b,10:pci106b,17:pci106b,22
-drv-fcode-$(CONFIG_DRIVER_MACIO)      += sungem.fs:pci106b,21
+drv-fcode-$(CONFIG_DRIVER_MACIO)      += net/sungem.fs:pci106b,21
 drv-fcode-$(CONFIG_DRIVER_EBUS)       += bus/ebus.fs:pci108e,1000
 drv-fcode-$(CONFIG_PPC)               += bus/i82378.fs:pci8086,484
 drv-fcode-$(CONFIG_DRIVER_PCI)        += usb/usbhid.fs:usbhid
@@ -92,12 +92,12 @@ $(filter $(addprefix $(ODIR)/fcode/,nvme.fc sdmmc.fc),$(FCODE_FILES)): \
 $(filter $(addprefix $(ODIR)/fcode/,ich-spi.fc cfi-flash.fc smm-flash.fc),$(FCODE_FILES)): \
 	$(SRCDIR)/drivers/nor-flash.fs $(SRCDIR)/drivers/option-store.fs
 $(filter $(addprefix $(ODIR)/fcode/,sungem.fc e1000.fc rtl8139.fc rtl8168.fc iwm.fc usbecm.fc),$(FCODE_FILES)): \
-	$(SRCDIR)/drivers/pci-nic.fs $(SRCDIR)/drivers/pci-nic-methods.fs
+	$(SRCDIR)/drivers/net/pci-nic.fs $(SRCDIR)/drivers/net/pci-nic-methods.fs
 $(filter $(ODIR)/fcode/hda%.fc,$(FCODE_FILES)): \
-	$(SRCDIR)/drivers/pci-nic.fs $(SRCDIR)/drivers/hda-stream.fs \
+	$(SRCDIR)/drivers/net/pci-nic.fs $(SRCDIR)/drivers/hda-stream.fs \
 	$(SRCDIR)/drivers/hda-methods.fs
 $(filter $(ODIR)/fcode/iwm.fc,$(FCODE_FILES)): \
-	$(SRCDIR)/drivers/wifi.fs $(SRCDIR)/drivers/wifi-methods.fs
+	$(SRCDIR)/drivers/net/wifi.fs $(SRCDIR)/drivers/net/wifi-methods.fs
 $(filter $(ODIR)/fcode/tpm-%.fc,$(FCODE_FILES)): $(SRCDIR)/drivers/tpm-fifo.fs
 $(filter $(addprefix $(ODIR)/fcode/,i2c-designware.fc jh7110-display.fc),$(FCODE_FILES)): \
 	$(SRCDIR)/drivers/i2c/i2c-dw-transfer.fs

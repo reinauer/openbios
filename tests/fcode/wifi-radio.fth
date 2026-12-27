@@ -8,7 +8,7 @@
 
 fcode-version2
 
-fload ../../drivers/pci-nic.fs
+fload ../../drivers/net/pci-nic.fs
 
 0 value ether                          \ the Ethernet card
 0 value fw-dead?
@@ -92,9 +92,9 @@ h# 600 constant /air
 : nic-bus-master ( -- ) ;
 1 to nic-regs
 
-fload ../../drivers/wifi.fs
-fload ../../drivers/pci-nic-methods.fs
-fload ../../drivers/wifi-methods.fs
+fload ../../drivers/net/wifi.fs
+fload ../../drivers/net/pci-nic-methods.fs
+fload ../../drivers/net/wifi-methods.fs
 
 wifi-setup
 

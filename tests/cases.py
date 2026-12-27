@@ -671,7 +671,7 @@ def test_vpd(t):
 def test_wifi_power(t):
     """The driver of the wireless card gives it the limits for its transmitter
     that are in the vital product data, and nothing if they are not usable."""
-    with open(os.path.join(ROOT, 'drivers/iwm.fs')) as f:
+    with open(os.path.join(ROOT, 'drivers/net/iwm.fs')) as f:
         driver = f.read()
     def part(start, end):
         return driver[driver.index(start):driver.index(end)]

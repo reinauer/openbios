@@ -15,7 +15,7 @@
 s" "         s" wifi-network"         str-config
 s" "         s" wifi-key"             str-config
 
-\ The same as the driver wants it (wl-key in drivers/wifi.fs)
+\ The same as the driver wants it (wl-key in drivers/net/wifi.fs)
 d# 168 constant /wifi-key
 create wifi-key-buf /wifi-key allot
 : wifi-psk ( -- addr ) wifi-key-buf 8 + ;
@@ -161,7 +161,7 @@ create wifi-list #wifi-list allot
 
 : (wifi-row) ( i -- name len channel signal security ) (wifi-nth) (wifi-net) ;
 
-\ What the network uses (see drivers/wifi.fs)
+\ What the network uses (see drivers/net/wifi.fs)
 : (wifi-usable?) ( security -- flag )
   dup 0= if drop true exit then
   dup 10 and 0<> swap e and 0<> and
