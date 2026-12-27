@@ -40,7 +40,8 @@ variable QUIESCE-list
     @ dup if
       " quiesce" 2 pick find-method if
         swap active-package >r active-package!
-        execute
+        \ An error of one device must not leave the others running
+        catch drop
         r> active-package!
       else
         drop
