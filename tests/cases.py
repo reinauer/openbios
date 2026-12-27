@@ -317,10 +317,13 @@ def test_hype_domains(t):
             out = c.command(cmd, 60)
             assert text in out, (cmd, out)
 
-        def detach():
+        def detach(domain, typed=False):
             start = len(c.log)
-            c.proc.stdin.write(b'\x1d')
+            c.proc.stdin.write(b'detach\n' if typed else b'\x1d')
             c.wait(PROMPT, 10, start)
+            out = c.text(start)
+            assert f'Detached from domain {domain}' in out, out
+            assert out.endswith('\n0 > '), out
             equal(number(c, 'depth'), 0, 'host stack depth')
 
         expect('0 start-domain', 'No such domain')
@@ -333,11 +336,13 @@ def test_hype_domains(t):
             expect(f'{i} start-domain', 'Domain started')
             expect(f'{i} destroy-domain', 'Stop the domain first')
             expect(f'{i} console', 'OF Hype guest')
+            # Ctrl-J submits a guest line. Ctrl-] detaches.
+            c.key('2 3 + .\n', f' 5  ok\r\n[guest {i}] 0 > ')
             equal(cells(prop(c, '/', 'domain-id')), [i], 'guest ID')
             equal(number(c, 'get-msecs 2 ms get-msecs swap - 0> abs'), 1, 'guest clock')
             expect(f': my-number {i} ;', ' ok')
             equal(number(c, 'my-number'), i, 'guest definition')
-            detach()
+            detach(i, typed=(i == 1))
         expect('hype-test', 'unmapped read trapped ok.')
         expect('1 stop-domain', 'Domain stopped')
         expect('show-domains', 'stopped')
@@ -353,7 +358,7 @@ def test_hype_domains(t):
         expect('1 destroy-domain', 'Domain destroyed')
         expect('2 console', 'Ctrl-]')
         equal(number(c, 'my-number'), 2, 'surviving guest definition')
-        detach()
+        detach(2)
         expect('2 stop-domain', 'Domain stopped')
         expect('2 destroy-domain', 'Domain destroyed')
         expect('d# 128 mb create-domain', 'Created domain 1')

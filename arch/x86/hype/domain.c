@@ -296,7 +296,7 @@ static void destroy_domain(void)
 
 /* ( id ch|-1|-2 -- action addr len )
  * -1 attaches, -2 drains more output without consuming another key.
- * Return 0 to detach, 1 for input, or 2 to continue draining. */
+ * Return 0 on error, 1 for input, 2 to drain or 3 for guest detach. */
 static void console(void)
 {
 	cell ch = POP();
@@ -309,6 +309,10 @@ static void console(void)
 		return push_str(d ? "Domain is not running" : "No such domain");
 	}
 	u = &d->cpu.uart;
+	/* Ctrl-] leaves a pending read. The detach word instead needs
+	 * CPU time to finish and display the next prompt on reattach. */
+	if (ch == -1 && !u->count && d->cpu.regs.rdx == HYPE_DETACH)
+		ch = -2;
 	if (ch == -1 && !u->count) {
 		PUSH(1);
 		PUSH(pointer2cell(u->line));
@@ -325,7 +329,7 @@ static void console(void)
 		PUSH(0);
 		return push_str(error);
 	}
-	PUSH(u->full ? 2 : 1);
+	PUSH(u->full ? 2 : (d->cpu.regs.rdx == HYPE_DETACH ? 3 : 1));
 	PUSH(pointer2cell(u->output));
 	PUSH(u->count);
 	u->count = 0;

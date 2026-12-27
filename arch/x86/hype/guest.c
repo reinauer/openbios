@@ -18,7 +18,13 @@ void collect_sys_info(struct sys_info *info)
 static void wait_key(void)
 {
 	/* Interrupts stay masked. The host resumes after HLT with input. */
-	asm volatile("hlt" :: "a"(GUEST_MAGIC) : "memory");
+	asm volatile("hlt" :: "a"(GUEST_MAGIC), "d"(HYPE_WAIT_KEY) : "memory");
+}
+
+static void detach(void)
+{
+	/* The next console attachment resumes this word without a key. */
+	asm volatile("hlt" :: "a"(GUEST_MAGIC), "d"(HYPE_DETACH) : "memory");
 }
 
 static void guest_msecs(void)
@@ -34,6 +40,9 @@ void hype_init(void)
 	set_property(root, "model", model, sizeof(model));
 	set_property(root, "banner-name", model, sizeof(model));
 	set_int_property(root, "domain-id", sys_info.boot_arg);
+	PUSH(sys_info.boot_arg);
+	feval("to guest-id");
+	bind_func("detach", detach);
 	bind_func("(wait-key)", wait_key);
 	bind_func("(guest-msecs)", guest_msecs);
 	feval("['] (guest-msecs) to (get-msecs)");

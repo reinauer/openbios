@@ -64,12 +64,15 @@ device-end
 : destroy-domain ( id -- ) " (destroy-domain)" (hype-command) ;
 : console ( id -- )
   " (domain-console)" $find 0= if 2drop drop exit then >r
-  cr ." Press Ctrl-] to detach" cr
+  cr ." Type detach or press Ctrl-] to return to the host" cr
   -1 begin
     over swap r@ execute type dup
   while
-    2 = if -2 else
-      key dup h# 1d = if 2drop r> drop cr exit then
+    dup 2 = if drop -2 else
+      3 = if h# 1d else key then
+      dup h# 1d = if
+        drop cr ." Detached from domain " . r> drop exit
+      then
     then
   repeat
   2drop r> drop

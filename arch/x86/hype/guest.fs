@@ -52,4 +52,10 @@ device-end
   repeat
   io-key
 ;
-:noname ['] guest-key to key ; DIAG-initializer
+
+0 value guest-id
+: guest-status ( -- ) ." [guest " guest-id (u.) type ." ] " ;
+:noname
+  ['] guest-key to key
+  ['] guest-status to status
+; DIAG-initializer

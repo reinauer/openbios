@@ -7,6 +7,9 @@
 #define GUEST_DATA	0x6000
 #define GUEST_HOLE	0x9000
 #define GUEST_MAGIC	0x48595045
+/* RDX distinguishes cooperative yields tagged with GUEST_MAGIC in RAX. */
+#define HYPE_WAIT_KEY	0
+#define HYPE_DETACH	1
 
 #ifndef __ASSEMBLER__
 #include "config.h"

@@ -36,16 +36,21 @@ show-domains
 1 console
 ```
 
-The second banner should say `OF Hype guest` and report 64 MB. Both
-interpreters use the same prompt. Define a word in the guest.
+The second banner should say `OF Hype guest` and report 64 MB. The
+guest prompt includes the domain ID, for example `[guest 1] 0 >`.
+Define a word in the guest.
 
 ```forth
 : twice dup + ;
 3 twice .
 ```
 
-Press **Ctrl-]** to detach. At the host prompt, stop and resume the
-domain, then reconnect.
+Type `detach` and press Enter, or hold **Control** and press **]**
+(the closing square bracket). **Ctrl-J** submits a line like Enter.
+Detaching leaves the domain running. Wait for `Detached from domain 1`
+and the host prompt `0 >` before using domain management commands.
+
+At the host prompt, stop and resume the domain, then reconnect.
 
 ```forth
 1 stop-domain
@@ -55,8 +60,8 @@ show-domains
 4 twice .
 ```
 
-The guest prints `8`. Its definition survived the switch. Press **Ctrl-]**
-again, then release its RAM with `1 stop-domain` and `1 destroy-domain`.
+The guest prints `8`. Its definition survived the switch. Detach again,
+then release its RAM with `1 stop-domain` and `1 destroy-domain`.
 Destroying a faulted domain requires no stop. IDs are reused after
 destruction.
 

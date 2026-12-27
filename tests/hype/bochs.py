@@ -54,7 +54,7 @@ def prompt(proc, fd, command=''):
             os.write(fd, b'\r')
     out = bytearray()
     deadline = time.monotonic() + 180
-    while not out.endswith(b'\n0 > '):
+    while not out.endswith((b'\n0 > ', b'\n[guest 1] 0 > ')):
         if proc.poll() is not None or time.monotonic() >= deadline:
             raise RuntimeError(f'no Forth prompt after {command!r}: {out[-512:]!r}')
         if select.select([fd], [], [], 0.2)[0]:
@@ -97,12 +97,12 @@ com1: enabled=1, mode=term, dev={port}
                     ('1 console', b'OF Hype guest'),
                     ('2 ms 1 .', b' 1  ok'),
                     (': twice dup + ;', b' ok'),
-                    ('\x1d', b' ok'),
+                    ('detach', b'Detached from domain 1'),
                     ('1 stop-domain', b'Domain stopped'),
                     ('1 start-domain', b'Domain started'),
-                    ('1 console', b'Ctrl-]'),
+                    ('1 console', b'[guest 1] 0 > '),
                     ('3 twice .', b' 6  ok'),
-                    ('\x1d', b' ok'),
+                    ('\x1d', b'Detached from domain 1'),
                     ('1 stop-domain', b'Domain stopped'),
                     ('1 destroy-domain', b'Domain destroyed'),
                 ]:

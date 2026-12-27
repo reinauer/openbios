@@ -11,7 +11,7 @@ import select
 import subprocess
 import time
 
-PROMPT = re.compile(rb'(?:^|[\r\n])(-?[0-9A-Fa-f]+) > $')
+PROMPT = re.compile(rb'(?:^|[\r\n])(?:\[guest \d+\] )?(-?[0-9A-Fa-f]+) > $')
 ESCAPE = re.compile(rb'\x1b\[[0-9;?]*[A-Za-z]')
 
 
@@ -96,7 +96,7 @@ class Console:
         self.wait(PROMPT, timeout, start)
         out = self.text(start).replace('\r', '')
         out = out.split(line, 1)[-1]
-        return re.sub(r'\n-?[0-9A-Fa-f]+ > $', '', out)
+        return re.sub(PROMPT.pattern.decode('ascii'), '', out)
 
     def wait_exit(self, timeout):
         """Wait until QEMU ends by itself."""
