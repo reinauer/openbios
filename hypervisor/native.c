@@ -166,6 +166,7 @@ static const struct hype_backend native = {
 
 void hype_init(void)
 {
+	hype_host_init();
 	hype_register(&native, selftest);
 }
 

@@ -25,6 +25,7 @@ extern int in_run;
 ucell hype_manage(struct domain *caller);
 uint8_t *hype_allocate(unsigned long size);
 void reserve_pool(void);
+void hype_host_init(void);
 void hype_background(struct domain *foreground);
 void hype_idle(void);
 const char *do_link_domains(struct domain *a, struct domain *b);

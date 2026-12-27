@@ -9,7 +9,7 @@ HYPE_OBJS := $(addprefix $(ODIR)/target/hypervisor/,core.o domain.o view.o \
 	virtio/net.o virtio/console.o)
 ifneq ($(CONFIG_AMD64),y)
 include $(SRCDIR)/hypervisor/guest.mk
-HYPE_OBJS += $(ODIR)/target/hypervisor/native.o \
+HYPE_OBJS += $(ODIR)/target/hypervisor/hostio.o $(ODIR)/target/hypervisor/native.o \
 	$(ODIR)/target/arch/$(ARCH)/hype/backend.o \
 	$(ODIR)/target/arch/$(ARCH)/hype/entry.o
 endif

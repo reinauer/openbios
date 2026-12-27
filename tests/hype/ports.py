@@ -10,6 +10,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from hostio import host_resources
 from console import Console, ConsoleError, PROMPT
 
 PORTS = {
@@ -192,13 +193,17 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('-b', '--build', type=Path, default=Path('obj-ports'))
     parser.add_argument('-i', '--interactive', action='store_true')
+    parser.add_argument('--disk', type=Path, help='writable raw image for /hostdisk')
     parser.add_argument('arch', choices=PORTS)
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as directory:
         for disabled in ([False, True] if args.arch in ('arm64', 'riscv64') else [False]):
             cmd = machine(args.arch, args.build, Path(directory), disabled)
             if args.interactive:
-                return subprocess.call(cmd)
+                with host_resources(cmd, args.arch, Path(directory), args.disk) as command:
+                    return subprocess.call(command)
+            if args.disk:
+                parser.error('--disk requires --interactive')
             with Console(cmd) as vm:
                 try:
                     check(vm, args.arch, disabled)
