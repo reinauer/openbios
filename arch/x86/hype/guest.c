@@ -4,6 +4,7 @@
 #include "libopenbios/bindings.h"
 #include "libopenbios/sys_info.h"
 #include "libc/vsprintf.h"
+#include "libc/string.h"
 #include "hype-dict.h"
 
 uint32_t guest_khz, guest_image_size, guest_disk; /* set by boot.S */
@@ -53,6 +54,56 @@ static void detach(void)
 	asm volatile("hlt" :: "a"(GUEST_MAGIC), "d"(HYPE_DETACH) : "memory");
 }
 
+static ucell channel(ucell op, ucell arg)
+{
+	asm volatile("hlt" : "+c"(arg) : "a"(GUEST_MAGIC), "d"(op) : "memory");
+	return arg;
+}
+
+static void channel_peer(void)
+{
+	PUSH(channel(HYPE_PEER, 0));
+}
+
+static void send_message(void)
+{
+	ucell len = POP();
+	void *addr = cell2pointer(POP());
+
+	if (!len || len > PAGE_SIZE || !channel(HYPE_CAN_SEND, 0)) {
+		PUSH(0);
+		return;
+	}
+	memcpy((void *)HYPE_TX, addr, len);
+	PUSH(-channel(HYPE_POST, len));
+}
+
+static void receive(ucell op)
+{
+	static uint8_t data[PAGE_SIZE];
+	ucell len = channel(op, 0);
+
+	if (len && len <= sizeof(data)) {
+		memcpy(data, (void *)HYPE_RX, len);
+		if (!channel(HYPE_ACK, 0))
+			len = 0;
+	} else {
+		len = 0;
+	}
+	PUSH(pointer2cell(data));
+	PUSH(len);
+}
+
+static void receive_message(void)
+{
+	receive(HYPE_POLL);
+}
+
+static void wait_message(void)
+{
+	receive(HYPE_WAIT);
+}
+
 static void guest_msecs(void)
 {
 	PUSH(hype_ticks() / guest_khz);
@@ -76,6 +127,10 @@ void hype_init(void)
 	bind_func("(ramdisk)", ramdisk);
 	if (guest_image_size)
 		bind_func("(linux-args)", boot_args);
+	bind_func("channel-peer", channel_peer);
+	bind_func("send-message", send_message);
+	bind_func("receive-message", receive_message);
+	bind_func("wait-message", wait_message);
 	bind_func("detach", detach);
 	bind_func("(wait-key)", wait_key);
 	bind_func("(guest-msecs)", guest_msecs);

@@ -387,6 +387,57 @@ def test_hype_domains(t):
         expect('hype-test', 'unmapped read trapped ok.')
 
 
+@case('hype-channels', params=lambda m: (None,) if m.name == 'amd64-q35' else ())
+def test_hype_channels(t):
+    """Exchange messages with a detached guest and revoke its mappings."""
+    require_hype(t)
+    with t.boot(['-accel', 'tcg', '-cpu', 'max,+svm,+npt,enforce']) as c:
+        def expect(cmd, text):
+            out = c.command(cmd, 60)
+            assert text in out, (cmd, out)
+
+        def wait_detached(cmd):
+            c.key(cmd + '\r', cmd + ' ')
+            start = len(c.log)
+            c.key('\x1d', 'Detached from domain 1')
+            c.wait(PROMPT, 10, start)
+
+        for i in (1, 2):
+            expect('d# 64 mb create-domain', f'Created domain {i}')
+        expect('1 1 link-domains', 'distinct domains')
+        expect('1 2 link-domains', 'Channel connected')
+        expect('1 2 link-domains', 'already connected')
+        for i in (1, 2):
+            expect(f'{i} start-domain', 'Domain started')
+        expect('1 console', 'OF Hype guest')
+        expect('channel-peer .', ' 2  ok')
+        wait_detached('wait-message send-message .')
+        expect('2 console', 'OF Hype guest')
+        expect('" ping-me" send-message . wait-message type', '-1 ping-me')
+        expect('" first" send-message .', ' -1  ok')
+        expect('" busy" send-message .', ' 0  ok')
+        expect('detach', 'Detached from domain 2')
+        expect('show-channels', 'PENDING')
+        expect('1 console', 'Ctrl-]')
+        expect('receive-message type', ' first ok')
+        wait_detached('wait-message nip .')
+        expect('2 reset-domain', 'Domain reset')
+        expect('1 console', '0  ok')
+        expect('channel-peer .', ' 0  ok')
+        expect('" gone" send-message .', ' 0  ok')
+        expect('detach', 'Detached from domain 1')
+        expect('1 reset-domain', 'Domain reset')
+        expect('1 2 link-domains', 'Channel connected')
+        expect('1 start-domain', 'Domain started')
+        expect('1 console', 'OF Hype guest')
+        expect('receive-message nip .', ' 0  ok')
+        # The peer page must be read-only even when guest CR0.WP is clear.
+        expect('1 h# 10001000 l!', 'Unhandled SVM memory access')
+        expect('1 destroy-domain', 'Domain destroyed')
+        expect('2 destroy-domain', 'Domain destroyed')
+        expect('hype-test', 'unmapped read trapped ok.')
+
+
 # Nothing answers at these addresses
 NOTHING = {
     'amd64-pc': ('123456789000',),

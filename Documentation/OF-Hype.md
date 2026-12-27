@@ -77,6 +77,48 @@ destruction.
 | `1 reset-domain` | Clear guest RAM and CPU state, retaining the ID and allocation in stopped state. |
 | `1 destroy-domain` | Clear a stopped or faulted domain and free its slot. |
 
+## Exchange messages between two OpenBIOS guests
+
+Create a channel before starting either endpoint. The host selects
+both endpoints. A guest can only address its configured peer.
+
+```forth
+d# 64 mb create-domain
+d# 64 mb create-domain
+1 2 link-domains
+1 start-domain
+2 start-domain
+1 console
+```
+
+In domain 1 enter `wait-message send-message .` and press **Ctrl-]**
+while it waits. Attach with `2 console` and enter the following line.
+
+```forth
+" hello" send-message . wait-message type
+```
+
+Expect `-1 hello`. Domain 1 ran in the background and echoed the
+message. Detach again and use `show-channels` on the host.
+
+| Guest word | Effect |
+| --- | --- |
+| `channel-peer` | Return the peer ID or zero when disconnected. |
+| `send-message` | Consume an address and length. Return true if the peer accepted the message. |
+| `receive-message` | Return an address and length. Zero length means empty. |
+| `wait-message` | Wait for a message or return zero length on disconnect. |
+
+Each direction has one slot of 1 to 4096 bytes. The sender owns a
+writable page. Its peer can only read that page. The monitor tracks
+length, acknowledgement and wakeup through tagged HLT exits. A second
+send returns false until the receiver has copied and acknowledged
+the first. Received data is valid until the next receive. Treat peer
+data as untrusted, including the contents of a page after notification.
+
+Use `1 unlink-domain` to close both ends. Reset, destruction or a fault
+also closes the channel and wakes a waiting peer. Stop and resume retain
+the link. Reset both guests before connecting them again.
+
 ## Boot Linux in a domain
 
 Build the test payload once. The script uses Docker, Debian 13 packages
@@ -295,6 +337,7 @@ From the OpenBIOS checkout, supply the path to that subdirectory.
 
 ```sh
 python3 tests/hype/bochs.py -b obj-hype /path/to/Bochs/bochs
+python3 tests/hype/bochs.py -b obj-hype --channels /path/to/Bochs/bochs
 python3 tests/hype/bochs.py -b obj-hype --locked-off /path/to/Bochs/bochs
 ```
 
@@ -305,7 +348,7 @@ Bochs' Skylake-X model. The harness selects `BIOS-bochs-legacy` so the
 test loader can set the simulated platform's VMX policy before starting
 OpenBIOS. The first invocation boots the embedded guest, stops and resumes
 it and checks that a guest word survives. It also interrupts a spinning
-guest and checks a cold restart. The second invocation checks that
+guest and checks a cold restart. The channel test checks message delivery and revocation. The last invocation checks that
 OpenBIOS reports disabled VMX and returns to the prompt. Physical Eve validation is still pending.
 
 After building the test payload, run either Linux test from the checkout.

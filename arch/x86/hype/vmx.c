@@ -346,6 +346,7 @@ static const char *execute(struct hype_pages *p)
 			}
 			if (p->regs.rax != GUEST_MAGIC)
 				return "Guest halted";
+			p->channel_call = p->regs.rdx >= HYPE_PEER;
 			if (len != 1 || vmwrite(GUEST_RIP, rip + 1))
 				return "Invalid guest HLT";
 			return NULL;

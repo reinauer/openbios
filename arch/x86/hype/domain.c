@@ -17,6 +17,10 @@ enum state { FREE, STOPPED, RUNNING, FAULTED };
 struct domain {
 	struct hype_pages cpu;
 	struct hype_disk disk;
+	struct domain *peer;
+	uint8_t tx[PAGE_SIZE] __attribute__((aligned(PAGE_SIZE)));
+	unsigned int pending;
+	uint64_t sent;
 	uint64_t leaves[MAX_MB / 2][512] __attribute__((aligned(PAGE_SIZE)));
 	uint8_t *ram;
 	unsigned long size;
@@ -26,6 +30,7 @@ struct domain {
 };
 
 static struct domain domains[DOMAINS];
+static uint8_t disconnected[PAGE_SIZE] __attribute__((aligned(PAGE_SIZE)));
 static const struct hype_backend *backend;
 static uintptr_t pool, limit;
 static char message[768];
@@ -142,10 +147,19 @@ static void prepare(struct domain *d)
 	}
 	p->ram = d->ram;
 	p->size = d->size;
-	if (d->disk.handle) {
-		/* A fourth guest page table maps only the MMIO page.
-		 * The second stage leaves it absent to intercept accesses. */
+	/* A private guest page table covers just the device window.
+	 * Leave MMIO absent in the second stage to intercept accesses. */
+	if (d->disk.handle || d->peer)
 		guest[1024 + (HYPE_DISK_BASE >> 21)] = 0x4003;
+	if (d->peer) {
+		guest[1537] = HYPE_RX | 1;
+		guest[1538] = HYPE_TX | 3;
+		p->pd[HYPE_RX >> 21] = (uintptr_t)p->pt | 7;
+		/* NPT needs user permission. EPT uses WB and no execute. */
+		p->pt[1] = (uintptr_t)d->peer->tx | (backend == &hype_vmx ? 0x31 : 5);
+		p->pt[2] = (uintptr_t)d->tx | (backend == &hype_vmx ? 0x33 : 7);
+	}
+	if (d->disk.handle) {
 		guest[1536] = HYPE_DISK_BASE | 0x1b;
 		p->disk = &d->disk;
 		p->regs.r8 = HYPE_DISK_BASE;
@@ -211,13 +225,123 @@ static struct domain *lookup(ucell id)
 	return &domains[id - 1];
 }
 
+static void link_domains(void)
+{
+	struct domain *b = lookup(POP());
+	struct domain *a = lookup(POP());
+
+	if (!a || !b || a == b)
+		return push_str("Need two distinct domains");
+	if (a->peer || b->peer)
+		return push_str("Channel already connected");
+	if (a->state != STOPPED || b->state != STOPPED ||
+	    a->cpu.initialized || b->cpu.initialized)
+		return push_str("Link before first start or after reset");
+	a->peer = b;
+	b->peer = a;
+	push_str("Channel connected");
+}
+
+static void wake(struct domain *d)
+{
+	if (d->cpu.waiting) {
+		d->cpu.regs.rcx = d->pending;
+		d->cpu.waiting = 0;
+	}
+}
+
+/* No vCPU is running here. Each backend invalidates its second-stage
+ * translations on reentry. A surviving peer sees zeros, even if it
+ * was interrupted in the middle of reading a message. */
+static void disconnect(struct domain *d)
+{
+	struct domain *peer = d->peer;
+
+	if (!peer)
+		return;
+	d->peer = NULL;
+	d->pending = 0;
+	if (d->cpu.initialized)
+		d->cpu.pt[1] = (uintptr_t)disconnected | (backend == &hype_vmx ? 0x31 : 5);
+	memset(d->tx, 0, sizeof(d->tx));
+	wake(d);
+	disconnect(peer);
+}
+
+static void unlink_domain(void)
+{
+	struct domain *d = lookup(POP());
+
+	if (!d || !d->peer)
+		return push_str("No channel");
+	disconnect(d);
+	push_str("Channel disconnected");
+}
+
+static void show_channels(void)
+{
+	int n = snprintf(message, sizeof(message), "ID  PEER  SENT  PENDING\n");
+	unsigned int i;
+
+	for (i = 0; i < DOMAINS; i++) {
+		struct domain *d = &domains[i];
+
+		if (d->peer)
+			n += snprintf(message + n, sizeof(message) - n,
+				      "%u   %lu     %lu     %u\n", i + 1,
+				      (unsigned long)(d->peer - domains + 1),
+				      d->sent, d->pending);
+	}
+	push_str(message);
+}
+
+/* The sender writes its own page. Only the length and doorbell pass
+ * through the monitor. A peer cannot choose a destination or an HPA. */
+static void channel_call(struct domain *d)
+{
+	struct hype_pages *p = &d->cpu;
+	struct domain *peer = d->peer;
+	uint64_t len = p->regs.rcx;
+
+	p->channel_call = 0;
+	p->preempted = 1;
+	p->regs.rcx = 0;
+	if (!peer)
+		return;
+	switch (p->regs.rdx) {
+	case HYPE_PEER:
+		p->regs.rcx = peer - domains + 1;
+		break;
+	case HYPE_CAN_SEND:
+		p->regs.rcx = !peer->pending;
+		break;
+	case HYPE_POST:
+		if (len && len <= PAGE_SIZE && !peer->pending) {
+			peer->pending = len;
+			d->sent++;
+			wake(peer);
+			p->regs.rcx = 1;
+		}
+		break;
+	case HYPE_POLL:
+	case HYPE_WAIT:
+		p->regs.rcx = d->pending;
+		p->waiting = !d->pending && p->regs.rdx == HYPE_WAIT;
+		break;
+	case HYPE_ACK:
+		d->pending = 0;
+		p->regs.rcx = 1;
+		break;
+	}
+}
+
 static int in_run;
 
 static const char *run(struct domain *d)
 {
 	const char *error;
 
-	if (d->cpu.halted && !hype_pending_irq(&d->cpu))
+	if (d->cpu.waiting || (d->cpu.halted && !hype_pending_irq(&d->cpu)))
 		return NULL;
 	in_run = 1;
 	error = backend->probe();
@@ -226,7 +350,10 @@ static const char *run(struct domain *d)
 	/* Run firmware drivers only after restoring the host CPU state. */
 	if (!error && d->cpu.queue.kick)
 		hype_blk_service(&d->cpu);
+	if (!error && d->cpu.channel_call)
+		channel_call(d);
 	if (error) {
+		disconnect(d);
 		d->state = FAULTED;
 		d->fault = error;
 	}
@@ -250,7 +377,7 @@ static void background(struct domain *foreground)
 		struct hype_uart *u = &p->uart;
 
 		next = (next + 1) % DOMAINS;
-		if (d == foreground || d->state != RUNNING ||
+		if (d == foreground || d->state != RUNNING || p->waiting ||
 		    (!p->preempted && !u->full) ||
 		    (p->halted && !hype_pending_irq(p)))
 			continue;
@@ -393,6 +520,8 @@ static void reset_domain(void)
 
 	if (!d)
 		return push_str("No such domain");
+	disconnect(d);
+	d->sent = 0;
 	clear_ram(d);
 	memset(&d->cpu, 0, sizeof(d->cpu));
 	d->turns = d->dropped = 0;
@@ -433,6 +562,7 @@ static void destroy_domain(void)
 
 	if (!d || d->state == RUNNING)
 		return push_str(d ? "Stop the domain first" : "No such domain");
+	disconnect(d);
 	if (d->disk.handle)
 		close_dev(d->disk.handle);
 	clear_ram(d);
@@ -505,6 +635,9 @@ void hype_domains_init(const struct hype_backend *b)
 	}
 	bind_func("(hype-idle)", idle);
 	bind_func("(create-domain)", create_domain);
+	bind_func("(link-domains)", link_domains);
+	bind_func("(unlink-domain)", unlink_domain);
+	bind_func("(show-channels)", show_channels);
 	bind_func("(attach-disk)", attach_disk);
 	bind_func("(show-domains)", show_domains);
 	bind_func("(start-domain)", start_domain);

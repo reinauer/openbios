@@ -63,7 +63,7 @@ def prompt(proc, fd, command=''):
                 os.write(fd, b'\x1d')
     out = bytearray()
     deadline = time.monotonic() + 180
-    while not out.endswith((b'\n0 > ', b'\n[guest 1] 0 > ')):
+    while not out.endswith((b'\n0 > ', b'\n[guest 1] 0 > ', b'\n[guest 2] 0 > ')):
         if proc.poll() is not None or time.monotonic() >= deadline:
             raise RuntimeError(f'no Forth prompt after {command!r}: {out[-512:]!r}')
         if select.select([fd], [], [], 0.2)[0]:
@@ -72,7 +72,7 @@ def prompt(proc, fd, command=''):
     return out
 
 
-def check(tmp, bochs, fd, port, locked_off, kernel):
+def check(tmp, bochs, fd, port, locked_off, kernel, channels):
     (tmp / 'bochsrc').write_text(f"""megs: 256
 cpu: model=corei7_skylake_x, count=1, ips=5000000, reset_on_triple_fault=0, ignore_bad_msrs=0
 romimage: file="{bochs}/bios/BIOS-bochs-legacy"
@@ -99,7 +99,27 @@ com1: enabled=1, mode=term, dev={port}
                         raise RuntimeError('expected VMX to be unavailable')
                 elif b'intel-vmx HYPE hypercall, unmapped read trapped ok.' not in out:
                     raise RuntimeError('Intel VMX/EPT test failed')
-            if kernel and not locked_off:
+            if channels:
+                for command, expected in [
+                    ('d# 32 mb create-domain', b'Created domain 1'),
+                    ('d# 32 mb create-domain', b'Created domain 2'),
+                    ('1 2 link-domains', b'Channel connected'),
+                    ('1 start-domain', b'Domain started'),
+                    ('1 console', b'OF Hype guest'),
+                    ('" hello" send-message .', b' -1  ok'),
+                    ('detach', b'Detached from domain 1'),
+                    ('2 start-domain', b'Domain started'),
+                    ('2 console', b'OF Hype guest'),
+                    ('receive-message type', b' hello ok'),
+                    ('detach', b'Detached from domain 2'),
+                    ('1 reset-domain', b'Domain reset'),
+                    ('2 console', b'[guest 2]'),
+                    ('channel-peer .', b' 0  ok'),
+                    ('detach', b'Detached from domain 2'),
+                ]:
+                    if expected not in prompt(proc, fd, command):
+                        raise RuntimeError(f'channel command failed: {command!r}')
+            elif kernel and not locked_off:
                 prompt(proc, fd, 'd# 128 mb create-domain')
                 # Export only the temporary boot disk built by make_disk().
                 if b'Attached disk' not in prompt(proc, fd, '1 attach-disk ide0'):
@@ -169,7 +189,10 @@ def main():
     parser.add_argument('--locked-off', action='store_true',
                         help='model firmware that locks VMX off')
     parser.add_argument('--linux', type=Path, help='boot a test bzImage with built-in initramfs')
+    parser.add_argument('--channels', action='store_true', help='test shared pages on VMX')
     args = parser.parse_args()
+    if args.channels and (args.linux or args.locked_off):
+        parser.error('--channels uses two OpenBIOS guests and requires VMX')
     if args.linux and args.locked_off:
         parser.error('--linux requires VMX')
     kernel = args.linux.read_bytes() if args.linux else b''
@@ -179,7 +202,7 @@ def main():
         master, slave = os.openpty()
         try:
             tty.setraw(slave)
-            check(tmp, args.bochs.resolve(), master, os.ttyname(slave), args.locked_off, kernel)
+            check(tmp, args.bochs.resolve(), master, os.ttyname(slave), args.locked_off, kernel, args.channels)
         finally:
             os.close(master)
             os.close(slave)

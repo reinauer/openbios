@@ -13,6 +13,14 @@
 /* RDX distinguishes cooperative yields tagged with GUEST_MAGIC in RAX. */
 #define HYPE_WAIT_KEY	0
 #define HYPE_DETACH	1
+#define HYPE_PEER	2
+#define HYPE_CAN_SEND	3
+#define HYPE_POST	4
+#define HYPE_POLL	5
+#define HYPE_WAIT	6
+#define HYPE_ACK	7
+#define HYPE_RX		(HYPE_DISK_BASE + 0x1000)
+#define HYPE_TX		(HYPE_DISK_BASE + 0x2000)
 
 #ifndef __ASSEMBLER__
 #include "config.h"
@@ -63,7 +71,7 @@ struct hype_pages {
 	uint64_t entry;
 	uint64_t rip, rsp, flags, cr3, reason, info, exits, slices;
 	uint32_t khz;
-	int preempted;
+	int preempted, channel_call, waiting;
 	int legacy, halted;
 	uint8_t cmos;
 	struct {

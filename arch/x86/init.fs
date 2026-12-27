@@ -58,6 +58,9 @@ device-end
 : mb ( n -- bytes ) dup d# 256 u> if drop 0 exit then d# 20 lshift ;
 : (hype-command) ( ... name len -- ) $find if execute type else 2drop then ;
 : create-domain ( bytes -- ) " (create-domain)" (hype-command) ;
+: link-domains ( id1 id2 -- ) " (link-domains)" (hype-command) ;
+: unlink-domain ( id -- ) " (unlink-domain)" (hype-command) ;
+: show-channels ( -- ) cr " (show-channels)" (hype-command) ;
 : attach-disk ( id "device" -- ) parse-word " (attach-disk)" (hype-command) ;
 : show-domains ( -- ) cr " (show-domains)" (hype-command) ;
 : start-domain ( id -- ) " (start-domain)" (hype-command) ;

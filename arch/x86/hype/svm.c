@@ -126,6 +126,7 @@ static const char *execute(struct hype_pages *p)
 			}
 			if (p->regs.rax != GUEST_MAGIC)
 				return "Guest halted";
+			p->channel_call = p->regs.rdx >= HYPE_PEER;
 			v[RIP / 8]++;
 			return NULL;
 		case EXIT_IOIO:
