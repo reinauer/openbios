@@ -35,6 +35,7 @@ overload
   nic-open? if true exit then
   nic-regs 0= if false exit then
   nic-bus-master
+  my-self to nic-self
   radio-open dup to nic-open?
   dup 0= if nic-free then
 ;

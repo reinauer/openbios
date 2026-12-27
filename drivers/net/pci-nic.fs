@@ -24,6 +24,7 @@
 
 0 value nic-regs                       \ virtual address of the registers
 false value nic-open?
+0 value nic-self                       \ the instance that has opened it
 create nic-mac 6 allot
 
 : host-bigendian? ( -- flag )

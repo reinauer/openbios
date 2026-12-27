@@ -79,6 +79,7 @@ h# 600 constant /air
 : radio-associated ( -- ok? ) true ;
 
 : radio-tx ( frame len -- ok? )
+  my-parent drop                       \ real cards need their instance
   air-out h# 40 0 fill
   air-out 6 h# ff fill  air-out 6 + 6 h# 02 fill
   h# 88 air-out d# 12 + c!  h# b5 air-out d# 13 + c!

@@ -2399,6 +2399,12 @@ def test_wifi_again(t):
         for _ in range(2):
             equal(c.command('again').split()[0], '0', 'connected again')
         equal(net.refused, 0, 'refused after a goodbye')
+        # Another one before a system takes over
+        assert net.held, 'not connected'
+        c.command('" quiesce" " /wireless" find-package drop find-method drop '
+                  'execute')
+        reached(net, 'none')
+        assert not net.held, 'no goodbye'
         equal(ap.errors, [], 'errors of the access point')
 
 

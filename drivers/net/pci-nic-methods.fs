@@ -16,6 +16,7 @@ overload
   nic-open? 0= if
     nic-regs 0= if false exit then
     nic-bus-master
+    my-self to nic-self
     nic-start dup to nic-open?
     0= if nic-free false exit then
   then
@@ -27,8 +28,14 @@ overload
   true
 ;
 
+\ This is also called before a system takes over. No instance is active then,
+\ but some cards need one to say goodbye.
 : quiesce ( -- )
-  nic-open? if nic-reset false to nic-open? then
+  nic-open? 0= if exit then
+  my-self nic-self to my-self
+  ['] nic-reset catch drop
+  to my-self
+  false to nic-open?
 ;
 
 : close ( -- )
