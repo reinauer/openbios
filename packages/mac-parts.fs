@@ -354,6 +354,7 @@ external
     0 to offs-lo 0 to offs-hi
     dev-blks blksize um* to size-hi to size-lo
     par-buf h# 90 free-mem 0 to par-buf
+    0 0 seek-xt my-parent call-package drop
     true exit
   then
 

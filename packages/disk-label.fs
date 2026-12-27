@@ -136,6 +136,7 @@ external
 
   \ No partition table found: partition 0 without a path is the raw disk
   disk-args nip 0= if
+    0 0 parent-seek-xt my-parent call-package drop
     true exit
   then
 

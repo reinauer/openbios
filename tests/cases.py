@@ -4190,6 +4190,41 @@ def test_encode_unit_bad(t):
         equal(c.command('depth .').split()[0], '0', 'depth')
 
 
+@case('disk-raw', params=lambda m: m.disks[:1])
+def test_disk_raw(t, kind):
+    """Partition 0 of a disk starts at its first byte, with and without a
+    partition table. The packages in between have the disk's address."""
+    raw = image.pattern(1 << 20, 3)
+    label = image.gpt([(image.BASIC, raw)])
+    for disk in raw, label:
+        with t.boot(t.disk(kind, disk)) as c:
+            c.command('hex 0 value ih 200 alloc-mem value buf')
+            c.command('" disk:0" open-dev to ih')
+            equal(number(c, 'buf 4 " read" ih $call-method'), 4, 'read')
+            for i in range(4):
+                equal(number(c, 'buf %d + c@' % i), disk[i], 'byte')
+            c.command(': unit ( ih -- ) >in.my-unit 4 cells dump ;')
+            words = [c.command('%s unit' % where).split('\n')[1:]
+                     for where in ('ih', 'ih >in.my-parent @')]
+            words = [[line.split(None, 1)[-1] for line in part if line.strip()]
+                     for part in words]
+            equal(words[0], words[1], 'unit address')
+            c.command('ih close-dev')
+
+
+@case('prep', 'mac', params=lambda m: m.disks[:1])
+def test_prep(t, kind):
+    """A PReP partition holds a program behind two header blocks."""
+    prep = uuid.UUID('9e1a2d38-c612-4316-aa26-8b49521e5a8b')
+    code = bytes(range(256)) * 8
+    good = bytes(512) + struct.pack('<II', 0x400, 0x400 + len(code)) + \
+        bytes(504) + code
+    with t.boot(t.disk(kind, image.gpt([(prep, good)]))) as c:
+        c.command('load hd:1')
+        equal(number(c, 'load-state >ls.entry @ load-base -'), 0x400, 'entry')
+        equal(number(c, 'load-base 405 + c@'), 5, 'code')
+
+
 @case('pci-binding', 'pci')
 def test_pci_binding(t):
     """The nodes of PCI devices describe what is in their registers."""

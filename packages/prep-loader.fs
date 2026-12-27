@@ -112,7 +112,8 @@ external
 
   pr-base get-le32 to pr-entry-offs
   pr-base 4 + get-le32 to pr-len
-  pr-len 0= if 0 exit then
+  \ The program is behind the two header blocks. Anything else is no image
+  pr-entry-offs h# 400 u< pr-entry-offs pr-len u< 0= or if 0 exit then
 
   \ Load entire image starting at offset 0
   0 0 pr-seek-xt pr-dev call-package 0< if 0 exit then
