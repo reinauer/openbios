@@ -20,7 +20,11 @@ testing numeric output
 { 0 #line ! cr cr #line @ -> 2 }
 
 testing time
-{ get-msecs 14 ms get-msecs swap - 13 40 within -> true }
+\ The emulator may stop for a while, so that one of the waits has to be right
+: ms-time  ( -- n )
+  7fffffff 0a 0 do  get-msecs 14 ms get-msecs swap - min  loop
+;
+{ ms-time 13 40 within -> true }
 0 value t-ticks
 : t-alarm t-ticks 1+ to t-ticks ;
 : t-wait ( -- ) get-msecs begin 1 ms t-ticks 2 > over get-msecs swap - d# 5000 > or until drop ;
