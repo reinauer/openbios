@@ -4176,6 +4176,20 @@ def test_open_fails(t):
         equal(c.command('depth .').split()[0], '0', 'depth')
 
 
+@case('encode-unit-bad')
+def test_encode_unit_bad(t):
+    """A driver whose encode-unit takes too many cells."""
+    with t.boot() as c:
+        c.command('dev / new-device " odd" device-name '
+                  '1 encode-int " #address-cells" property '
+                  ': encode-unit ( 6 cells ) 2drop 2drop 2drop " five" ; '
+                  'new-device " leaf" device-name 5 encode-int " reg" property '
+                  'finish-device finish-device device-end')
+        out = c.command('dev /odd ls device-end')
+        assert 'leaf@five' in out, out
+        equal(c.command('depth .').split()[0], '0', 'depth')
+
+
 @case('pci-binding', 'pci')
 def test_pci_binding(t):
     """The nodes of PCI devices describe what is in their registers."""

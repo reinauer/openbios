@@ -301,6 +301,9 @@ h# 800 constant ($nv-max)
   " name" rot get-package-property if " <noname>" else 1- then  
 ;
 
+\ Cells below a unit address, for an encode-unit that takes too many
+: unit-pad ( -- 8*0 ) 0 0 0 0 0 0 0 0 ;
+
 \ helper, return the node name in the format 'cpus@addr'
 : pnodename ( phandle -- str len )
   dup get-nodename rot
@@ -316,6 +319,7 @@ h# 800 constant ($nv-max)
 
   ( name len prop len xt )
   depth >r >r
+  2>r unit-pad 2r>
   decode-phys r> execute
   r> -rot >r >r depth! 3drop
 
@@ -354,7 +358,7 @@ h# 800 constant ($nv-max)
 
     ( name len xt )
     depth >r >r
-    my-unit r> execute
+    unit-pad my-unit r> execute
     r> -rot >r >r depth! drop
     r> r>
     ( name len str len )
