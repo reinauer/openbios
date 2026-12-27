@@ -18,7 +18,7 @@ fcode-version3
 
 headerless
 
-fload net/pci-nic.fs
+fload ../net/pci-nic.fs
 fload hda-stream.fs
 
 " (acpi-rsdp)"  (find-xt) value acpi-rsdp-xt
