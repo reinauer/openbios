@@ -292,6 +292,41 @@ Resetting or destroying the service permanently disconnects the client
 and discards the disk. Reusing a server ID leaves old clients offline.
 Reset both endpoints before rewiring them. Use disposable data.
 
+## Boot the kernel and root filesystem from virtio-blk
+
+The Linux builder creates `root.ext2` when the file doesn't already
+exist. It includes `/boot/vmlinuz` and a minimal BusyBox system. Use a
+new output directory to rebuild the image with a different kernel.
+Start QEMU without a second Multiboot module.
+
+```sh
+python3 tests/hype/linux.py -i --boot-disk obj-hype/linux/root.ext2
+```
+
+At the host prompt run
+
+```forth
+d# 128 mb create-domain
+1 attach-disk virtio0
+1 use-hvc
+1 start-domain
+1 console
+```
+
+At the guest prompt run
+
+```forth
+dir disk:,\boot
+printenv boot-device
+boot
+```
+
+The guest's FCode driver exposes `/virtio@10000000/disk@0`. The shared
+block and filesystem packages read the kernel from ext2. Expect
+`OF Hype disk root ready` and check `cat /proc/mounts` for an ext2 root.
+The test mounts it read-only and QEMU uses a temporary disk snapshot.
+Changes disappear on exit. Use the separate data disk below to keep files.
+
 ## Give Linux a persistent disk
 
 The image builder also creates a 16 MiB blank ext2 filesystem. Make a
@@ -345,9 +380,9 @@ can carry up to 16 segments of 4 KiB. The guest pauses while the monitor
 copies through a bounded buffer and calls host Open Firmware
 `read-blocks` or `write-blocks`. The backing device must have 512-byte
 sectors and synchronous writes. QEMU is configured for write-through.
-There is no guest PCI passthrough, write-back cache or separate I/O
-domain. The guest Forth node exposes the registers for inspection.
-Booting a kernel directly from this disk is outside this test.
+This backend runs in the monitor and uses no PCI passthrough or
+write-back cache. With a kernel module present, the firmware defaults
+to the module and treats this disk as data.
 
 ## Connect two Linux guests
 
@@ -457,7 +492,7 @@ The guest yields with a tagged HLT on a blocking key read. The monitor
 saves general registers and x87/SSE state alongside the VMCB or VMCS.
 It resumes the guest when the host forwards a key. The console drains
 long output in chunks. The Forth-only board faults on unknown ports.
-With the optional boot module, unpopulated byte ports read as 0xff and
+With a boot module or disk, unpopulated byte ports read as 0xff and
 writes are ignored. The guest handles its own exceptions, including
 page faults in the Linux decompressor. Use trusted guests only. The
 monitor lacks an extended AVX context switch and does not provide
@@ -536,10 +571,11 @@ it and checks that a guest word survives. It also interrupts a spinning
 guest and checks a cold restart. The channel test checks message delivery and revocation. The last invocation checks that
 OpenBIOS reports disabled VMX and returns to the prompt. Physical Eve validation is still pending.
 
-After building the test payload, run either Linux test from the checkout.
+After building the test payload, run the Linux tests from the checkout.
 
 ```sh
 python3 tests/hype/linux.py obj-hype/linux/bzImage
+python3 tests/hype/linux.py --hvc --boot-disk obj-hype/linux/root.ext2
 python3 tests/hype/linux.py --control obj-hype/linux/bzImage
 python3 tests/hype/linux.py --hvc --service --disk obj-hype/linux/blank.ext2 obj-hype/linux/bzImage
 python3 tests/hype/bochs.py -b obj-hype --hvc --linux obj-hype/linux/bzImage /path/to/Bochs/bochs

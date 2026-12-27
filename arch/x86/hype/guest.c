@@ -13,7 +13,7 @@ uint32_t guest_khz, guest_image_size, guest_disk, guest_net, guest_hvc; /* set b
 void collect_sys_info(struct sys_info *info)
 {
 	memmap_add(info, 0, info->boot_data, MEMRANGE_RAM);
-	if (guest_image_size)
+	if (guest_image_size || guest_disk)
 		memmap_add(info, 0xa0000, 0x60000, MEMRANGE_RESERVED);
 	info->dict_start = (unsigned long *)guest_dict;
 	info->dict_end = (unsigned long *)(guest_dict + guest_dict_len);
@@ -44,8 +44,9 @@ static void boot_args(void)
 			 guest_hvc, HYPE_HVC_IRQ);
 	snprintf(args, sizeof(args),
 		 "earlyprintk=serial,ttyS0,115200 console=%s "
-		 "noapic nolapic tsc_early_khz=%u tsc=unstable%s%s%s",
-		 guest_hvc ? "hvc0" : "ttyS0,115200", guest_khz, device, net, hvc);
+		 "noapic nolapic tsc_early_khz=%u tsc=unstable%s%s%s%s",
+		 guest_hvc ? "hvc0" : "ttyS0,115200", guest_khz, device, net, hvc,
+		 guest_image_size ? "" : " rdinit=/skip root=/dev/vda rootfstype=ext2 ro");
 	push_str(args);
 }
 
@@ -167,7 +168,7 @@ void hype_init(void)
 	PUSH(sys_info.boot_arg);
 	feval("to guest-id");
 	bind_func("(ramdisk)", ramdisk);
-	if (guest_image_size)
+	if (guest_image_size || guest_disk)
 		bind_func("(linux-args)", boot_args);
 	bind_func("ctl-create", ctl_create);
 	bind_func("ctl-state", ctl_state);

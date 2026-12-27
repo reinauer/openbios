@@ -44,7 +44,8 @@ false value guest-autoboot?
     " virtio" device-name
     " virtio,mmio" encode-string " compatible" property
     " interrupts" int-property
-    encode-int h# 1000 encode-int encode+ " reg" property
+    dup encode-int h# 1000 encode-int encode+ " reg" property
+    disk-base = if " hype-blk" eval-fcode-module then
   finish-device
 ;
 
@@ -77,7 +78,11 @@ false value guest-autoboot?
   then
   " (linux-args)" $find if
     execute " boot-file" $set-detected
-    " /ramdisk" " boot-device" $set-detected
+    " (ramdisk)" $find if execute nip else 2drop 0 then if
+      " /ramdisk"
+    else
+      " disk:,\boot\vmlinuz"
+    then " boot-device" $set-detected
   else 2drop then
   " memory" " /memory" preopen
   " mmu" " /cpus/@0" preopen

@@ -158,6 +158,31 @@ def check(c, disk=False, verify=False, network=False, hvc=False, service=False):
     expect('hype-test', 'unmapped read trapped ok.')
 
 
+def check_disk_boot(c, hvc):
+    """No kernel module. Read /boot/vmlinuz through the guest FCode driver."""
+    c.boot()
+    for command, result in [('d# 128 mb create-domain', 'Created domain 1'),
+                            ('1 attach-disk virtio0', 'Attached disk'),
+                            *([('1 use-hvc', 'hvc0')] if hvc else []),
+                            ('1 start-domain', 'Domain started'),
+                            ('1 console', 'OF Hype guest'),
+                            ('printenv boot-device', r'disk:,\boot\vmlinuz'),
+                            (r'dir disk:,\boot', 'vmlinuz')]:
+        out = c.command(command, 60)
+        if result not in out:
+            raise RuntimeError(f'{command!r} returned {out!r}')
+    start = len(c.log)
+    c.send('boot')
+    c.wait(re.compile(rb'OF Hype disk root ready.*# ', re.S), 180, start)
+    c.key('cat /proc/mounts\r', ' / ext2 ro,')
+    c.key('uname -a\r', 'x86_64 GNU/Linux')
+    if hvc:
+        c.key('cat /sys/class/tty/console/active\r', '\nhvc0\r\n')
+    start = len(c.log)
+    c.key('\x1d', 'Detached from domain 1')
+    c.wait(PROMPT, 10, start)
+
+
 def check_control(c):
     """Boot Linux on a disk service using only delegated commands."""
     def expect(command, result):
@@ -206,27 +231,43 @@ def main():
                         help='exercise an isolated pair of Linux guests')
     parser.add_argument('--disk', type=Path,
                         help='writable raw ext2 image (tests modify only a temporary copy)')
-    parser.add_argument('kernel', type=Path)
+    parser.add_argument('--boot-disk', type=Path,
+                        help='boot /boot/vmlinuz and a read-only root from an ext2 snapshot')
+    parser.add_argument('kernel', type=Path, nargs='?')
     args = parser.parse_args()
+    if args.boot_disk:
+        if args.kernel or args.disk or args.control or args.network or args.service:
+            parser.error('--boot-disk replaces the kernel and data disk')
+        if not args.boot_disk.is_file():
+            parser.error('--boot-disk needs an existing regular file')
+    elif not args.kernel:
+        parser.error('supply a kernel or --boot-disk')
     if args.control and (args.disk or args.network or args.service or args.hvc or args.interactive):
         parser.error('--control runs a standalone test')
     if args.service:
         args.network = True
     build = args.build / 'obj-amd64'
-    if not 0 < args.kernel.stat().st_size <= 8 * 1024 * 1024:
+    if args.kernel and not 0 < args.kernel.stat().st_size <= 8 * 1024 * 1024:
         parser.error('the optional boot module must fit in 8 MiB')
+    modules = [build / 'openbios-amd64.dict']
+    if args.kernel:
+        modules.append(args.kernel)
     command = [args.qemu, '-machine', 'q35,accel=tcg', '-cpu', 'max,+svm,+npt,enforce',
                '-m', '640', '-display', 'none', '-monitor', 'none', '-serial', 'stdio',
                '-nic', 'none', '-kernel', build / 'openbios.multiboot',
-               '-initrd', str(build / 'openbios-amd64.dict') + ',' + str(args.kernel)]
+               '-initrd', ','.join(map(str, modules))]
+
     def attach(image):
         path = str(image.resolve()).replace(',', ',,')
-        command.extend(['-drive', f'if=none,id=data,file={path},format=raw,cache=writethrough',
+        mode = 'snapshot=on' if args.boot_disk else 'cache=writethrough'
+        command.extend(['-drive', f'if=none,id=data,file={path},format=raw,{mode}',
                         '-device', 'virtio-blk-pci,drive=data,disable-legacy=on,write-cache=off'])
 
     def run(verify=False):
         with Console(command) as c:
             try:
+                if args.boot_disk:
+                    return check_disk_boot(c, args.hvc)
                 if args.control:
                     return check_control(c)
                 check(c, bool(args.disk), verify, args.network and not verify,
@@ -236,6 +277,8 @@ def main():
 
     if args.disk and not args.disk.is_file():
         parser.error('--disk needs an existing regular file')
+    if args.boot_disk:
+        attach(args.boot_disk)
     if args.interactive:
         if args.disk:
             attach(args.disk)

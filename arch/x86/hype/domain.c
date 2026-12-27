@@ -288,6 +288,7 @@ static void prepare(struct domain *d)
 	if (d->disk.sectors) {
 		guest[1536] = HYPE_DISK_BASE | 0x1b;
 		p->disk = &d->disk;
+		p->legacy = 1;
 		p->regs.r8 = HYPE_DISK_BASE;
 	}
 	p->regs.rdi = d->size;
@@ -757,9 +758,9 @@ static void use_hvc(void)
 		return push_str("No such domain");
 	if (d->service || d->state != STOPPED || d->cpu.initialized)
 		return push_str("Reset the domain first");
-	if (!sys_info.module_size || sys_info.module_size > 8 * MIB ||
-	    d->size < 64 * MIB)
-		return push_str("Need a kernel and at least 64 MiB");
+	if ((!sys_info.module_size && !d->disk.sectors) ||
+	    sys_info.module_size > 8 * MIB || d->size < 64 * MIB)
+		return push_str("Need a kernel or disk and at least 64 MiB");
 	d->cpu.use_hvc = 1;
 	push_str("Linux console set to hvc0");
 }
@@ -803,9 +804,8 @@ static void attach_disk(void)
 		return push_str("Disk already assigned");
 	if (d->owner)
 		return push_str("Host disks require host-owned domains");
-	if (!len || !sys_info.module_size || sys_info.module_size > 8 * MIB ||
-	    d->size < 64 * MIB)
-		return push_str("Need a disk path, kernel and at least 64 MiB");
+	if (!len || d->size < 64 * MIB)
+		return push_str("Need a disk path and at least 64 MiB");
 	for (i = 0; i < DOMAINS; i++)
 		if (domains[i].disk.handle)
 			return push_str("Disk already assigned");
