@@ -299,6 +299,8 @@ constant sinfo.size
     r@ link-one
     true my-self >in.interposed !
     interpose-args 2@ free-mem
+    \ It has the unit address of the package below it
+    my-self >in.my-parent @ >in.my-unit my-self >in.my-unit 4 cells move
     r@ invoke-open
 
     active-package!
@@ -338,6 +340,12 @@ constant sinfo.size
       ?dup if destroy-instance then
       ?dup if close-dev then
     then
+  then
+
+  \ a package that has failed to open may have asked for an interposer
+  interpose-ph if
+    0 to interpose-ph
+    interpose-args 2@ free-mem
   then
 
   \ restore active-package and my-self

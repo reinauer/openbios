@@ -123,8 +123,8 @@
 
 \ Return value for given property in this package.
 : get-my-property ( name-str name-len -- true | prop-addr prop-len false )
-  my-self >in.device-node @  ( -- phandle )
-  get-package-property
+  my-self ?dup 0= if 2drop true exit then
+  >in.device-node @ get-package-property
   ;
 
 

@@ -4159,6 +4159,23 @@ def test_path_behind_bridge(t, _):
             equal(number(c, 'found'), expected, 'with %s active' % active)
 
 
+@case('open-fails')
+def test_open_fails(t):
+    """A package that asks for an interposer and then does not open must not
+    disturb the next one."""
+    with t.boot() as c:
+        c.command('dev / new-device " bad" device-name external : open '
+                  '" x" " disk-label" find-package drop interpose false ; '
+                  ': close ; finish-device')
+        c.command('new-device " good" device-name external : open true ; '
+                  ': close ; finish-device device-end')
+        equal(number(c, '" /bad" open-dev'), 0, 'bad device')
+        assert number(c, '" /good" open-dev dup close-dev'), 'good device'
+        # There is no instance to have a property
+        assert number(c, '0 to my-self " reg" get-my-property'), 'property'
+        equal(c.command('depth .').split()[0], '0', 'depth')
+
+
 @case('pci-binding', 'pci')
 def test_pci_binding(t):
     """The nodes of PCI devices describe what is in their registers."""
