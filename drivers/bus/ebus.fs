@@ -289,7 +289,7 @@ false value eio-ok?
   " floppy" has-fcode-module? if
     new-device
     " fdthree" device-name " block" device-type
-    0 encode-int 0 encode-int encode+ 0 encode-int encode+ " reg" property
+    h# 14 encode-int h# 3f0 encode-int encode+ 8 encode-int encode+ " reg" property
     h# 3f0 encode-int " io-base" property
     0 encode-int " mmio?" property
     is-deblocker-xt ?dup if execute then
