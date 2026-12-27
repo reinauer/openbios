@@ -528,10 +528,33 @@ static void init_program(void)
 	feval("0 load-state >ls.entry ! 0 load-state >ls.param ! 1 state-valid !");
 }
 
+/* The rest of the boot command is for the program */
+static void set_options(efi_handle_t handle)
+{
+	efi_loaded_image_t *image = efi_get_protocol(handle,
+						     &efi_guid_loaded_image);
+	phandle_t chosen = find_dev("/chosen");
+	efi_char16_t *options;
+	char *args;
+	int i, len;
+
+	args = chosen ? get_property(chosen, "bootargs", &len) : NULL;
+	if (!image || !args || len < 2)
+		return;
+	options = efi_alloc(len * sizeof(*options));
+	if (!options)
+		return;
+	for (i = 0; i < len; i++)
+		options[i] = (uint8_t)args[i];
+	image->load_options = options;
+	image->load_options_size = len * sizeof(*options);
+}
+
 unsigned int efi_go(void)
 {
 	uint64_t base;
 	efi_uintn_t size;
+	efi_device_path_t *path;
 	efi_handle_t handle;
 	efi_status_t status;
 
@@ -546,7 +569,10 @@ unsigned int efi_go(void)
 	/* Keep the allocator away from the file while it is in use */
 	status = efi_reserve(base, size, EFI_BOOT_SERVICES_DATA);
 	if (status == EFI_SUCCESS) {
-		status = efi_load_image(0, NULL, NULL, (void *)base, size, &handle);
+		path = efi_loaded_path((void *)base, size);
+		status = efi_load_image(0, NULL, path, (void *)base, size, &handle);
+		if (path)
+			efi_free(path);
 		efi_free_pages(base & ~(EFI_PAGE_SIZE - 1),
 			       EFI_PAGES((base & (EFI_PAGE_SIZE - 1)) + size));
 	}
@@ -554,6 +580,7 @@ unsigned int efi_go(void)
 		printk("Cannot load the EFI program, status %lx\n", status);
 		return status;
 	}
+	set_options(handle);
 	status = efi_start_image(handle, NULL, NULL);
 	if (status != EFI_SUCCESS)
 		printk("\nThe EFI program returned status %lx\n", status);

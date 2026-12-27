@@ -97,6 +97,72 @@ static efi_handle_t find_volume(const struct dp_partition *wanted,
 	return NULL;
 }
 
+/* Returns the path of the program that the load command has put in memory, or
+ * NULL if it is not from a volume that UEFI programs can read. Loaders like
+ * shim look for their other files next to their own. */
+efi_device_path_t *efi_loaded_path(const void *program, efi_uintn_t size)
+{
+	phandle_t chosen = find_dev("/chosen");
+	const char *args, *file;
+	char *bootpath, *device;
+	const struct dp_partition *p;
+	efi_device_path_t *dp, *found = NULL;
+	efi_char16_t *name;
+	efi_handle_t volume = NULL;
+	efi_uintn_t i, len, n;
+	unsigned long ph;
+	uint32_t number;
+	void *data;
+	int prop_len, same;
+
+	bootpath = chosen ? get_property(chosen, "bootpath", &prop_len) : NULL;
+	if (!bootpath || prop_len <= 0 || bootpath[prop_len - 1])
+		return NULL;
+	args = strchr(bootpath, ':');
+	if (!args)
+		return NULL;
+	device = efi_alloc(args - bootpath + 1);
+	if (!device)
+		return NULL;
+	memcpy(device, bootpath, args - bootpath);
+	device[args - bootpath] = 0;
+	ph = find_dev(device);
+	efi_free(device);
+
+	/* The arguments are a partition, a comma and the file */
+	for (number = 0, args++; *args >= '0' && *args <= '9'; args++)
+		number = 10 * number + *args - '0';
+	file = strchr(args, ',');
+	file = file ? file + 1 : args;
+	len = strlen(file) + 1;
+	if (!ph || len < 2)
+		return NULL;
+	name = efi_alloc(len * sizeof(*name));
+	if (!name)
+		return NULL;
+	for (i = 0; i < len; i++)
+		name[i] = (uint8_t)file[i];
+
+	while ((volume = efi_next_volume(volume, ph))) {
+		dp = efi_get_protocol(volume, &efi_guid_device_path);
+		p = find_partition(dp);
+		if (number && p && p->number != number)
+			continue;
+		/* The path may belong to a file that was loaded earlier */
+		if (efi_read_file(volume, name, &data, &n) != EFI_SUCCESS)
+			continue;
+		same = n == size && !memcmp(data, program, n);
+		efi_free_pool(data);
+		if (same) {
+			found = efi_append_node(dp, EFI_DP_MEDIA, EFI_DP_FILE,
+						name, len * sizeof(*name));
+			break;
+		}
+	}
+	efi_free(name);
+	return found;
+}
+
 /* An entry has attributes, the length of the path, a name, the path and what
  * the program gets as its options. Returns the status of the program. */
 static efi_status_t start_entry(uint16_t number, unsigned long device, int once)

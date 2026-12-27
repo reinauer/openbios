@@ -901,6 +901,22 @@ def test_disk_opens(t, kind):
         equal(c.command('depth .').split()[0], '0', 'depth')
 
 
+@case('uefi-path', 'efi', params=first_disk)
+def test_uefi_path(t, kind):
+    """A program knows from which file it is. Without that, shim does not find
+    the next boot loader. The rest of the line is for the program."""
+    if t.machine.target != 'amd64':
+        raise Skip('the test program is for x86_64')
+    first = image.fat16({'HERE/PATH.EFI': image.efi_path_app()}, label='ONE')
+    second = image.fat16({'PATH.EFI': image.efi_path_app()}, label='TWO')
+    disk = image.gpt([(image.ESP, first), (image.ESP, second)])
+    with t.boot(t.disk(kind, disk)) as c:
+        out = c.command('boot disk:1,\\HERE\\PATH.EFI root=/dev/sda2 quiet')
+        assert '\\HERE\\PATH.EFIroot=/dev/sda2 quiet' in out, out
+        out = c.command('boot disk:2,\\path.efi')
+        assert re.search(r'\\path\.efi\s+ok', out), out
+
+
 @case('boot-entries', 'efi', params=first_disk)
 def test_boot_entries(t, kind):
     """Boot entries in UEFI variables go before the default boot loader. An

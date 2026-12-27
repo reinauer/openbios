@@ -291,6 +291,22 @@ def efi_app(arch, text):
     return _efi_file(machine, code + text.encode('utf-16le') + b'\0\0')
 
 
+def efi_path_app():
+    """A UEFI application for x86_64 that prints the path of its file and its
+    options."""
+    # push rbx; push rsi; sub rsp,56; mov rbx,rdx; mov rax,[rdx+96]
+    # lea rdx,guid; lea r8,[rsp+32]; call [rax+152]; test rax,rax; jnz out
+    # mov rsi,[rsp+32]; mov rdx,[rsi+32]; add rdx,4; mov rcx,[rbx+64]
+    # call [rcx+8]; mov rdx,[rsi+56]; test rdx,rdx; jz out; mov rcx,[rbx+64]
+    # call [rcx+8]; xor eax,eax; out: add rsp,56; pop rsi; pop rbx; ret
+    code = bytes.fromhex(
+        '53 56 4883ec38 4889d3 488b4260 488d153d000000 4c8d442420'
+        'ff9098000000 4885c0 7526 488b742420 488b5620 4883c204 488b4b40'
+        'ff5108 488b5638 4885d2 7409 488b4b40 ff5108 31c0 4883c438 5e 5b c3')
+    loaded_image = uuid.UUID('5b1b31a1-9562-11d2-8e3f-00a0c969723b')
+    return _efi_file(0x8664, code + loaded_image.bytes_le)
+
+
 GLOBAL = '8be4df61-93ca-11d2-aa0d-00e098032b8c'     # of the boot entries
 SECURITY = 'd719b2cb-3d3a-4596-a3bc-dad00e67656f'   # of db and dbx
 

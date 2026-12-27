@@ -666,6 +666,7 @@ static inline void efi_measure_authority(const efi_guid_t *vendor,
 /* Start the entries of BootNext and BootOrder that are on the device, or on
  * any if it is 0. Returns nonzero if one was successful. */
 int efi_boot_entries(unsigned long device);
+efi_device_path_t *efi_loaded_path(const void *program, efi_uintn_t size);
 void efi_no_fallback_reset(void);
 
 /* disk.c */
