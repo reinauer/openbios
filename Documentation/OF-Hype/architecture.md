@@ -56,9 +56,10 @@ call or on a timer interrupt. POWER9 uses HDEC, Arm uses the EL2
 physical timer and RV64 sets the supervisor deadline via OpenSBI.
 Niagara's guest vector saves the interrupted context and flushes its
 register windows before calling the monitor. This requires a working
-guest trap table and enabled interrupts. The [Niagara Linux
-test](architectures/sparc64.md#native-linux-test) takes over the trap
-table and runs until its own PID 1 requests a reboot.
+guest trap table and enabled interrupts. [Niagara Linux](architectures/sparc64.md#linux-shell-and-virtio-disk)
+installs its own trap table. Its console and disk drivers yield through
+the mailbox. Linux owns STICK and can run between polls without a host
+timer deadline.
 
 One vCPU runs at a time. The monitor polls runnable domains while
 waiting for input. The disk service runs synchronously on demand.
@@ -78,9 +79,11 @@ channel uses a read-only peer mapping and tagged HLT exits.
 
 The [virtio code](../../hypervisor/virtio/) handles modern register
 state and little-endian split queues. It bounds-checks descriptors
-against the submitting domain's RAM. Linux guests use trapped
-MMIO and virtual interrupts. The non-PC firmware guests access the
-same register implementation through hypercalls and poll completions.
+against the submitting domain's RAM. Most Linux guests use trapped
+MMIO and virtual interrupts. Non-PC firmware guests and the SPARC64
+Linux transport access the same registers through hypercalls. On
+Niagara, the Linux transport defers the completion callback until
+virtio-blk has released its submission lock.
 
 On the four non-PC boards, `tests/hype/hostio.py` maps QEMU RAM through
 a temporary shared file. The monitor reserves a window at RAM offset

@@ -39,15 +39,17 @@ QEMU and reads it back in a new domain.
 To test Linux, install Docker and `dtc` and run the following commands.
 
 ```sh
-for arch in ppc64 arm64 riscv64; do
+for arch in ppc64 arm64 riscv64 sparc64; do
     tests/hype/native-linux.sh "$arch" obj-ports/linux || exit 1
     python3 tests/hype/native_linux.py "$arch" "obj-ports/linux/$arch.Image" || exit 1
 done
 ```
 
 The test checks the architecture, a timed sleep, the virtio disk size,
-a write to a temporary backing image, preemption and resuming the
-shell after switching to another firmware domain.
+a write to a temporary backing image and resuming the shell after
+switching to another firmware domain. It checks timer exits on POWER9,
+Arm64 and RV64. SPARC64 requires the Niagara cross toolchain and
+checks cooperative mailbox exits.
 
 The separate [sun4v test](architectures/sparc64.md#native-linux-test)
 checks hypercall argument validation, both translation buffer sizes,

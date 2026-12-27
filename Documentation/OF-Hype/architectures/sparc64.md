@@ -25,15 +25,49 @@ interrupted state and uses `ta 0xfe` to return control to the host.
 The guest must keep interrupts enabled and the firmware trap table
 intact. This mechanism cannot preempt an arbitrary kernel. The
 [persistent disk](../user-guide.md#use-a-persistent-image-in-qemu)
-works from the firmware guest.
+works from both firmware and Linux.
 
-## Native Linux test
+## Linux shell and virtio disk
 
-Build the test kernel with Docker. The launcher also needs `cpio` and
-the same SPARC64 cross toolchain used for the firmware.
+Build the firmware above first. Use Docker to build a Linux 6.12 kernel
+with a static SPARC64 BusyBox initramfs. The launcher uses
+`sparc64-elf-gcc` and `sparc64-elf-objcopy` to build the PROM shim.
+The following commands create a new 16 MiB test disk and start QEMU.
 
 ```sh
 tests/hype/native-linux.sh sparc64 obj-ports/linux
+python3 -c 'open("obj-ports/sun4v.raw", "xb").truncate(16 << 20)'
+python3 tests/hype/ports.py -i sparc64 --kernel obj-ports/linux/sparc64.Image --disk obj-ports/sun4v.raw
+```
+
+At the host prompt, enter each command separately.
+
+```forth
+d# 64 mb create-domain
+1 attach-disk /hostdisk
+1 linux-domain
+1 console
+```
+
+Wait for `OF Hype Linux ready` and the `~ #` prompt. Try `uname -m`,
+`cat /sys/block/vda/size` and `cat /proc/partitions`. The example
+disk has 32768 sectors. Writes to `/dev/vda` change the host file.
+The root filesystem is in RAM. Omit both `--disk` and `attach-disk`
+to run without a disk.
+
+Press **Ctrl-]** to detach. Use `1 stop-domain`, `1 start-domain` and
+`1 console` to resume. Press Enter to redraw the prompt. Linux yields
+on console polling and disk operations. A stalled kernel can still
+hold the CPU. Shell job control is unavailable.
+
+## Native Linux test
+
+Run the shell and disk test with a disposable image. The second
+command uses `cpio` to supply a small replacement PID 1 for the
+separate firmware boot and reboot test.
+
+```sh
+python3 tests/hype/native_linux.py sparc64 obj-ports/linux/sparc64.Image
 python3 tests/hype/sun4v.py obj-ports/linux/sparc64.Image
 ```
 
@@ -60,21 +94,24 @@ and prints `PASS sun4v Linux PID 1, timer and PROM reboot`.
 
 ### Scope and limitations
 
-* This exercises one strand and one userspace process. There is no
-  interactive Linux shell, Linux virtio disk driver setup or host
-  preemption once Linux takes over the trap table. The early PROM
-  console buffers up to 4 KiB. The RTC can report an unsupported
-  `tod_get` call. The monitor records interrupt queue configuration
-  but supplies no external device interrupts.
+* The supplied single-strand kernel uses a [test transport](../../../tests/hype/sun4v-io.c)
+  for `hvc0` and the Linux virtio-blk driver. The host handles a
+  notification before resuming the guest. The guest schedules
+  completions locally. There are no external device interrupts.
+  A kernel without this transport lacks these devices. The RTC can
+  report an unsupported `tod_get` call.
 * The monitor implements a subset of sun4v fast and core calls using
   `ta 0x80` and `ta 0xff`. The kernel registers two context-zero
   translation storage buffers for 8 KiB and 4 MiB pages. The monitor
   checks the guest addresses and uses one transient slot in each TLB.
 * QEMU Niagara lacks real-address TTE translation. The monitor relies
   on the Linux 6.12 page table and per-CPU layouts to walk cold
-  mappings. It reflects user demand faults to the kernel's TSB miss
-  vectors. Use only trusted test images. Physical accesses in this
-  emulator do not provide isolation between untrusted guests.
+  mappings. It returns missing-page and write-protection faults to
+  the kernel, including faults during register window handling.
+  The build redirects Linux page table and TSB accesses through
+  the pinned context-zero identity mappings. Use only trusted test
+  images. Physical accesses in this emulator do not provide isolation
+  between untrusted guests.
 * In Debian Linux 6.12.122, SPARC `__O_TMPFILE` collides with
   `FMODE_NONOTIFY`. The build moves the internal flag in the
   disposable source tree.

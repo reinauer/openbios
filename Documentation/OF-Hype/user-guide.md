@@ -237,6 +237,9 @@ Use a nonempty regular file smaller than 2 TiB with a whole number of
 512-byte sectors. Only one domain can attach the host disk. Stop and
 destroy that domain before assigning the disk elsewhere.
 
+For SPARC64 Linux, follow the [Niagara shell guide](architectures/sparc64.md#linux-shell-and-virtio-disk).
+Its 64 MiB domain uses a different loader.
+
 ## Boot native Linux on POWER9, Arm64 or RV64
 
 Build the [host firmware](README.md) for the same CPU first. Install
