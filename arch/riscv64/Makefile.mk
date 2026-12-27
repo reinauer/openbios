@@ -19,7 +19,7 @@ OPENBIOS_RISCV64_DICT_SRCS := \
 	$(BOARD_DIR)/init.fs \
 	$(BOARD_FS)
 
-$(eval $(call add-dict,openbios-riscv64,openbios,$(OPENBIOS_RISCV64_DICT_SRCS)))
+$(eval $(call add-dict,openbios-riscv64,openbios,$(OPENBIOS_RISCV64_DICT_SRCS) $(HYPE_FS)))
 
 riscv64-y := \
 	arch/riscv64/entry.o \
@@ -28,7 +28,7 @@ riscv64-y := \
 
 riscv64-$(CONFIG_EFI) += arch/riscv64/efi.o arch/riscv64/efi_entry.o
 
-RISCV64_OBJS := $(addprefix $(ODIR)/target/,$(riscv64-y))
+RISCV64_OBJS := $(addprefix $(ODIR)/target/,$(riscv64-y)) $(HYPE_OBJS)
 
 $(ODIR)/target/arch/riscv64/%.o: EXTRA_CFLAGS := -I$(SRCDIR)/arch/riscv64
 
