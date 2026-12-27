@@ -9,6 +9,7 @@ import hashlib
 import math
 import json
 import os
+import random
 import re
 import shutil
 import socket
@@ -1020,9 +1021,12 @@ def test_web(t, network):
              '/noise': b'SSH-2.0-' + b'x' * 40000,
              '/hi.fth': answer(program)}
     if bad:
-        # Lose every 7th packet, and every 11th arrives twice
+        # Some get lost, and some arrive twice. This must not be regular, or it
+        # can always be the same packet that gets lost.
+        rng = random.Random(7)
         server = webserver.WebServer(
-            files, lambda n: 0 if n % 7 == 3 else 1 + (n % 11 == 5), swap=5)
+            files, lambda n: rng.choice((0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2)),
+            swap=5)
     else:
         server = webserver.WebServer(files)
     model = t.machine.nics[0]

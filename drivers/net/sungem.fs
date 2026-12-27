@@ -178,6 +178,11 @@ external
   \ Give descriptors back in groups of 4, and leave one group between
   rx-slot 3 and 0= if
     rx-slot #descs 4 - + #descs mod h# 4100 nic-l!
+    \ QEMU does not go on by itself when the ring was full. For the chip this
+    \ changes nothing.
+    h# 4104 nic-l@ 9 + rx-slot - #descs mod 0= if
+      h# 1000001 h# 4000 nic-l!
+    then
   then
 ;
 
