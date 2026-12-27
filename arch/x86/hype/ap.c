@@ -171,7 +171,7 @@ const char *hype_ap_startup(void)
  * No two VMs execute concurrently or share a live SVM transition. */
 const char *hype_ap_run(struct hype_pages *p)
 {
-	uint64_t deadline = hype_ticks() + 1000UL * p->khz;
+	uint64_t deadline = hype_ticks() + 1000UL * p->arch.khz;
 
 	if (status() != IDLE)
 		return "Service CPU not ready";

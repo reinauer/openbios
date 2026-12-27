@@ -21,6 +21,9 @@
 #include "drivers/pci.h"
 #include "libopenbios/sys_info.h"
 #include "openbios.h"
+#ifdef CONFIG_OF_HYPE
+#include "../../hypervisor/hype.h"
+#endif
 #include "relocate.h"
 #include "boot.h"
 #include "drivers/timer.h"

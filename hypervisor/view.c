@@ -152,27 +152,19 @@ static void show_registers(void)
 	ucell id = POP();
 	const struct domain *d = id && id <= DOMAINS ? &domains[id - 1] : NULL;
 	const struct hype_pages *p;
-	const struct hype_regs *r;
 
 	if (!d || !d->state || !d->cpu.exits)
 		return push_str(d && d->state ? "No VM exits" : "No such domain");
 	p = &d->cpu;
-	r = &p->regs;
-	snprintf(message, sizeof(message),
+	int n = snprintf(message, sizeof(message),
 		 "%s exit=%lx info=%lx exits=%lu preemptions=%lu\n"
 		 "background=%lu dropped=%lu %s\n"
-		 "packets=%lu drops=%lu requests=%lu cpu=%u\n"
-		 "rip=%016lx rsp=%016lx flags=%lx cr3=%lx\n"
-		 "rax=%016lx rbx=%016lx rcx=%016lx rdx=%016lx\n"
-		 "rsi=%016lx rdi=%016lx rbp=%016lx\n"
-		 "r8 =%016lx r9 =%016lx r10=%016lx r11=%016lx\n"
-		 "r12=%016lx r13=%016lx r14=%016lx r15=%016lx\n",
+		 "packets=%lu drops=%lu requests=%lu cpu=%u\n",
 		 backend, p->reason, p->info, p->exits, p->slices,
 		 d->turns, d->dropped, d->fault ?: "",
-		 p->packets, p->drops, d->requests, d->pinned,
-		 p->rip, p->rsp, p->flags, p->cr3,
-		 r->rax, r->rbx, r->rcx, r->rdx, r->rsi, r->rdi, r->rbp,
-		 r->r8, r->r9, r->r10, r->r11, r->r12, r->r13, r->r14, r->r15);
+		 p->packets, p->drops, d->requests, d->pinned);
+	if (n > 0 && (unsigned int)n < sizeof(message))
+		hype_dump(d, message + n, sizeof(message) - n);
 	push_str(message);
 }
 

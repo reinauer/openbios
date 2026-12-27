@@ -4,7 +4,7 @@ FORTH_INCDIRS += $(SRCDIR)/arch/x86
 
 OPENBIOS_X86_DICT_SRCS := \
 	arch/x86/cpu.fs \
-	arch/x86/init.fs
+	arch/x86/init.fs $(HYPE_FS)
 
 $(eval $(call add-dict,openbios-$(ARCH),openbios,$(OPENBIOS_X86_DICT_SRCS)))
 
@@ -24,8 +24,7 @@ x86-y := \
 
 ifeq ($(CONFIG_AMD64),y)
 x86-y += start64.o entry64.o
-x86-$(CONFIG_OF_HYPE) += hype/core.o hype/probe.o hype/domain.o hype/view.o \
-	hype/virtio.o hype/blk.o hype/net.o hype/mmio.o hype/pc.o \
+x86-$(CONFIG_OF_HYPE) += hype/core.o hype/adapter.o hype/probe.o hype/mmio.o hype/pc.o \
 	hype/ap.o hype/apboot.o hype/svm.o hype/vmx.o hype/entry.o
 x86-$(CONFIG_EFI) += efi.o efi_entry.o efi_timer.o
 
@@ -66,7 +65,7 @@ $(ODIR)/target/include/hype-image.h: $(ODIR)/hype-guest.bin $(GEN_FORTH_BUNDLE)
 	$(call quiet-command,$(GEN_FORTH_BUNDLE) --bin-to-c guest_image -o $@ $<,"  GEN   $@")
 
 $(HYPE_DIR)/memory.o: $(ODIR)/target/include/hype-image.h
-X86_OBJS += $(HYPE_DIR)/memory.o
+X86_OBJS += $(HYPE_DIR)/memory.o $(HYPE_OBJS)
 endif
 
 $(eval $(call add-target-lib,x86,$(X86_OBJS)))

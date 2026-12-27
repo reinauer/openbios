@@ -53,6 +53,8 @@ int hype_block(struct hype_pages *p, struct hype_chain *chain)
 	    !chain->segment[end].writable || chain->segment[end].length != 1)
 		return -1;
 	memcpy(&h, chain->segment[0].data, sizeof(h));
+	h.type = __le32_to_cpu(h.type);
+	h.sector = __le64_to_cpu(h.sector);
 	status = chain->segment[end].data;
 	if (h.type > 1) {
 		*status = 2; /* VIRTIO_BLK_S_UNSUPP */

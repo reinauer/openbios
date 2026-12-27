@@ -2,19 +2,12 @@
 #include "hype.h"
 #include "libc/string.h"
 
-void *hype_ram(struct hype_pages *p, uint64_t addr, uint64_t length)
-{
-	if (addr >= p->size || length > p->size - addr)
-		return NULL;
-	return p->ram + addr;
-}
-
 /* The exit supplies the physical operand address. Walk only the instruction
  * mapping, which may use 4 KiB, 2 MiB or 1 GiB pages. */
 static uint8_t *instruction(struct hype_pages *p, uint64_t va)
 {
 	const uint64_t mask = 0x000ffffffffff000UL;
-	uint64_t table = p->cr3 & mask;
+	uint64_t table = p->arch.cr3 & mask;
 	int shift;
 
 	for (shift = 39; shift >= 12; shift -= 9) {
@@ -40,7 +33,7 @@ static uint8_t *instruction(struct hype_pages *p, uint64_t va)
  * effective address twice. RSP is kept in the VMCS/VMCB, not the GPRs. */
 int hype_mmio(struct hype_pages *p, uint64_t gpa, int write)
 {
-	struct hype_regs *r = &p->regs;
+	struct hype_regs *r = &p->arch.regs;
 	uint64_t *regs[] = {
 		&r->rax, &r->rcx, &r->rdx, &r->rbx, NULL, &r->rbp, &r->rsi, &r->rdi,
 		&r->r8, &r->r9, &r->r10, &r->r11, &r->r12, &r->r13, &r->r14, &r->r15,
@@ -61,15 +54,15 @@ int hype_mmio(struct hype_pages *p, uint64_t gpa, int write)
 		dev = &p->hvc;
 	else
 		return 0;
-	src = instruction(p, p->rip);
+	src = instruction(p, p->arch.rip);
 	if (!src)
 		return 0;
-	count = PAGE_SIZE - (p->rip & (PAGE_SIZE - 1));
+	count = PAGE_SIZE - (p->arch.rip & (PAGE_SIZE - 1));
 	if (count > sizeof(code))
 		count = sizeof(code);
 	memcpy(code, src, count);
 	if (count < sizeof(code)) {
-		src = instruction(p, p->rip + count);
+		src = instruction(p, p->arch.rip + count);
 		if (src) {
 			memcpy(code + count, src, sizeof(code) - count);
 			count = sizeof(code);

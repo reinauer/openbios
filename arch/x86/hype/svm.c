@@ -47,21 +47,21 @@ static const char *probe(void)
 
 static void enter(struct hype_pages *p)
 {
-	uint64_t *v = p->control;
+	uint64_t *v = p->arch.control;
 
-	v[RAX / 8] = p->regs.rax;
-	hype_svm_enter(v, &p->regs, p->extra);
-	p->regs.rax = v[RAX / 8];
+	v[RAX / 8] = p->arch.regs.rax;
+	hype_svm_enter(v, &p->arch.regs, p->arch.extra);
+	p->arch.regs.rax = v[RAX / 8];
 }
 
 static const char *execute(struct hype_pages *p)
 {
-	uint64_t *v = p->control;
+	uint64_t *v = p->arch.control;
 	uint64_t info;
 	unsigned int i;
 
 	for (i = 0; i < 65536; i++) {
-		if (p->legacy && (v[RFLAGS / 8] & 512) && !(v[SHADOW / 8] & 1)) {
+		if (p->arch.legacy && (v[RFLAGS / 8] & 512) && !(v[SHADOW / 8] & 1)) {
 			int vector = hype_irq(p);
 
 			if (vector >= 0) {
@@ -72,10 +72,10 @@ static const char *execute(struct hype_pages *p)
 		if (p->halted)
 			break;
 		enter(p);
-		p->rip = v[RIP / 8];
-		p->rsp = v[RSP / 8];
-		p->flags = v[RFLAGS / 8];
-		p->cr3 = v[CR3 / 8];
+		p->arch.rip = v[RIP / 8];
+		p->arch.rsp = v[RSP / 8];
+		p->arch.flags = v[RFLAGS / 8];
+		p->arch.cr3 = v[CR3 / 8];
 		p->reason = v[EXIT_CODE / 8];
 		p->info = v[(p->reason == EXIT_NPF ? EXIT_INFO_2 : EXIT_INFO_1) / 8];
 		p->exits++;
@@ -99,11 +99,11 @@ static const char *execute(struct hype_pages *p)
 			v[RIP / 8] += 2;
 			break;
 		case EXIT_MSR: {
-			uint32_t index = p->regs.rcx;
+			uint32_t index = p->arch.regs.rcx;
 			uint64_t val = 0;
 
 			if (p->info & 1) {
-				val = (p->regs.rdx << 32) | (uint32_t)p->regs.rax;
+				val = (p->arch.regs.rdx << 32) | (uint32_t)p->arch.regs.rax;
 				if (index == MSR_EFER)
 					v[EFER / 8] = EFER_SVME | 0x500 | (val & 0x801);
 			} else {
@@ -111,29 +111,29 @@ static const char *execute(struct hype_pages *p)
 					val = v[EFER / 8] & ~EFER_SVME;
 				else if (index == 0x10)
 					val = hype_ticks();
-				p->regs.rax = (uint32_t)val;
-				p->regs.rdx = val >> 32;
+				p->arch.regs.rax = (uint32_t)val;
+				p->arch.regs.rdx = val >> 32;
 			}
 			v[RIP / 8] += 2;
 			break;
 		}
 		case EXIT_HLT:
-			if (p->legacy && (p->flags & 512)) {
+			if (p->arch.legacy && (p->arch.flags & 512)) {
 				p->halted = 1;
 				v[SHADOW / 8] = 0; /* STI shadow ends at HLT */
 				v[RIP / 8]++;
 				break;
 			}
-			if (p->regs.rax != GUEST_MAGIC)
+			if (p->arch.regs.rax != GUEST_MAGIC)
 				return "Guest halted";
-			p->channel_call = p->regs.rdx >= HYPE_PEER;
+			p->channel_call = p->arch.regs.rdx >= HYPE_PEER;
 			v[RIP / 8]++;
 			return NULL;
 		case EXIT_IOIO:
 			info = v[EXIT_INFO_1 / 8];
 			/* Ignore VGA cursor OUTW. All other I/O is byte-wide.
 			 * EXITINFO2 holds the next RIP. */
-			if (p->legacy && (info >> 16) == 0x3d4 && (info & 0x7d) == 0x20) {
+			if (p->arch.legacy && (info >> 16) == 0x3d4 && (info & 0x7d) == 0x20) {
 				v[RIP / 8] = v[EXIT_INFO_2 / 8];
 				break;
 			}
@@ -159,11 +159,11 @@ static const char *execute(struct hype_pages *p)
 
 static void setup(struct hype_pages *pages)
 {
-	uint64_t *v = pages->control;
+	uint64_t *v = pages->arch.control;
 
 	/* All exceptions, HLT (bit 24 of the next dword), VMRUN and VMMCALL. */
 	v[EXCEPTIONS / 8] = 0xffffffffUL | (1UL << (32 + 24));
-	if (pages->legacy)
+	if (pages->arch.legacy)
 		v[EXCEPTIONS / 8] &= ~0xffffffffUL; /* guest owns its IDT */
 	v[INSTRUCTIONS / 8] = 0x7f; /* SVM instructions */
 	memset(intercept, 0xff, sizeof(intercept));
@@ -180,7 +180,7 @@ static void setup(struct hype_pages *pages)
 	v[EXCEPTIONS / 8] |= 1UL << 32; /* intercept physical INTR */
 	v[INT_CTL / 8] = 1UL << 24; /* V_INTR_MASKING */
 	v[NPT_ENABLE / 8] = 1;
-	v[NESTED_CR3 / 8] = (uintptr_t)pages->root;
+	v[NESTED_CR3 / 8] = (uintptr_t)pages->arch.root;
 	v[CS / 8] = 0xffffffff0a9b0010UL;
 	v[SS / 8] = 0xffffffff0c930018UL;
 	v[EFER / 8] = EFER_SVME | 0x500;
@@ -189,7 +189,7 @@ static void setup(struct hype_pages *pages)
 	v[CR0 / 8] = 0x80000031;
 	v[DR7 / 8] = 0x400;
 	v[RFLAGS / 8] = 2;
-	v[RIP / 8] = pages->entry ? pages->entry : GUEST_CODE;
+	v[RIP / 8] = pages->arch.entry ? pages->arch.entry : GUEST_CODE;
 	pages->initialized = 1;
 }
 
@@ -253,7 +253,7 @@ static const char *run_timed(struct hype_pages *p)
 
 static const char *run(struct hype_pages *pages)
 {
-	uint64_t *v = pages->control;
+	uint64_t *v = pages->arch.control;
 	uint64_t efer = read_msr(MSR_EFER);
 	uint64_t hsave = read_msr(MSR_VM_HSAVE);
 	const char *error = NULL;
@@ -264,8 +264,8 @@ static const char *run(struct hype_pages *pages)
 	((uint8_t *)v)[TLB_CONTROL] = 1;
 
 	write_msr(MSR_EFER, efer | EFER_SVME);
-	write_msr(MSR_VM_HSAVE, (uintptr_t)pages->host);
-	if (pages->entry) {
+	write_msr(MSR_VM_HSAVE, (uintptr_t)pages->arch.host);
+	if (pages->arch.entry) {
 		error = run_timed(pages);
 		goto out;
 	}

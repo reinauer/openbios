@@ -2,6 +2,13 @@
 #include "virtio.h"
 #include "libc/string.h"
 
+void *hype_ram(struct hype_pages *p, uint64_t addr, uint64_t length)
+{
+	if (addr >= p->size || length > p->size - addr)
+		return NULL;
+	return p->ram + addr;
+}
+
 #define NEXT 1
 #define FEATURES_OK 8
 #define NEEDS_RESET 64
@@ -24,7 +31,7 @@ static int valid_queue(struct hype_pages *p, struct hype_queue *q)
 	       hype_ram(p, q->avail, 6 + 2 * n) && hype_ram(p, q->used, 6 + 8 * n);
 }
 
-static int broken(struct hype_device *dev)
+int hype_broken(struct hype_device *dev)
 {
 	dev->status |= NEEDS_RESET;
 	dev->interrupt |= 2;
@@ -43,7 +50,7 @@ static uint32_t read_reg(struct hype_pages *p, struct hype_device *dev,
 	case 0x000: return 0x74726976;
 	case 0x004: return 2;
 	case 0x008: return dev == &p->block ? 2 : dev == &p->net ? 1 : 3;
-	case 0x00c: return GUEST_MAGIC;
+	case 0x00c: return 0x48595045; /* HYPE */
 	case 0x010:
 		if (!dev->device_sel)
 			return dev == &p->block ? BLOCK_FEATURES : 0;
@@ -89,7 +96,7 @@ uint32_t hype_virtio_reg(struct hype_pages *p, struct hype_device *dev,
 	case 0x044:
 		if (q) {
 			if (value && !valid_queue(p, q))
-				broken(dev);
+				hype_broken(dev);
 			else
 				q->ready = value == 1;
 		}
@@ -137,26 +144,30 @@ int hype_next_chain(struct hype_pages *p, struct hype_device *dev,
 	if (!enabled(dev) || !q->ready)
 		return 0;
 	avail = (void *)(p->ram + q->avail);
-	count = avail[1] - q->last;
+	count = __le16_to_cpu(avail[1]) - q->last;
 	if (!count)
 		return 0;
 	if (count > q->size)
-		return broken(dev);
+		return hype_broken(dev);
 	table = (void *)(p->ram + q->desc);
 	chain->count = 0;
-	index = chain->head = avail[2 + q->last % q->size];
+	index = chain->head = __le16_to_cpu(avail[2 + q->last % q->size]);
 	for (;;) {
 		struct descriptor d;
 		unsigned int n = chain->count++;
 		void *data;
 
 		if (index >= q->size || (seen & (1UL << index)))
-			return broken(dev);
+			return hype_broken(dev);
 		seen |= 1UL << index;
 		d = table[index];
+		d.addr = __le64_to_cpu(d.addr);
+		d.len = __le32_to_cpu(d.len);
+		d.flags = __le16_to_cpu(d.flags);
+		d.next = __le16_to_cpu(d.next);
 		data = hype_ram(p, d.addr, d.len);
 		if (!data || !d.len || (d.flags & ~(NEXT | VIRTQ_WRITE)))
-			return broken(dev);
+			return hype_broken(dev);
 		chain->segment[n].data = data;
 		chain->segment[n].length = d.len;
 		chain->segment[n].writable = !!(d.flags & VIRTQ_WRITE);
@@ -171,71 +182,14 @@ void hype_complete(struct hype_pages *p, struct hype_device *dev,
 {
 	uint16_t *avail = (void *)(p->ram + q->avail);
 	uint16_t *used = (void *)(p->ram + q->used);
-	uint32_t elem[2] = { chain->head, bytes };
+	uint32_t elem[2] = { __cpu_to_le32(chain->head), __cpu_to_le32(bytes) };
 
 	memcpy(used + 2 + 4 * (q->done % q->size), elem, sizeof(elem));
 	q->last++;
-	used[1] = ++q->done;
-	if (!(avail[0] & 1))
+	q->done++;
+	used[1] = __cpu_to_le16(q->done);
+	if (!(__le16_to_cpu(avail[0]) & 1))
 		dev->interrupt |= 1;
-}
-
-/* Single-port console. Input stays on COM1 until driver negotiation. */
-void hype_console_input(struct hype_pages *p)
-{
-	struct hype_uart *u = &p->uart;
-	struct hype_device *dev = &p->hvc;
-	struct hype_queue *q = &dev->q[0];
-	struct hype_chain chain;
-
-	while (u->head != u->tail && hype_next_chain(p, dev, q, &chain)) {
-		unsigned int i, n = 0;
-
-		for (i = 0; i < chain.count && u->head != u->tail; i++) {
-			unsigned int j;
-
-			if (!chain.segment[i].writable) {
-				broken(dev);
-				return;
-			}
-			for (j = 0; j < chain.segment[i].length && u->head != u->tail; j++) {
-				chain.segment[i].data[j] = u->input[u->head++];
-				n++;
-			}
-		}
-		hype_complete(p, dev, q, &chain, n);
-	}
-}
-
-/* A single chain may span several host console drains. Keep the guest
- * paused until completion, with an offset into the unchanged chain. */
-static int console_output(struct hype_pages *p, struct hype_chain *chain)
-{
-	unsigned int i, skip = p->tx_offset, total = 0;
-
-	for (i = 0; i < chain->count; i++) {
-		unsigned int len = chain->segment[i].length;
-
-		if (chain->segment[i].writable || len > 65536 - total)
-			return -1;
-		total += len;
-	}
-	for (i = 0; i < chain->count; i++) {
-		unsigned int len = chain->segment[i].length;
-
-		if (skip >= len) {
-			skip -= len;
-			continue;
-		}
-		for (; skip < len; skip++) {
-			if (!hype_putc(&p->uart, chain->segment[i].data[skip]))
-				return 0;
-			p->tx_offset++;
-		}
-		skip = 0;
-	}
-	p->tx_offset = 0;
-	return 0;
 }
 
 void hype_virtio_service(struct hype_pages *p)
@@ -255,7 +209,7 @@ void hype_virtio_service(struct hype_pages *p)
 		else if (dev == &p->net)
 			len = hype_transmit(p, &chain);
 		else {
-			len = console_output(p, &chain);
+			len = hype_console_output(p, &chain);
 			if (p->uart.full) {
 				p->kick = dev;
 				break;
@@ -263,7 +217,7 @@ void hype_virtio_service(struct hype_pages *p)
 		}
 
 		if (len < 0) {
-			broken(dev);
+			hype_broken(dev);
 			break;
 		}
 		hype_complete(p, dev, q, &chain, len);

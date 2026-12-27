@@ -1,7 +1,12 @@
 /* Bounded split virtqueues shared by OF Hype devices. See COPYING. */
 #ifndef HYPE_VIRTIO_H
 #define HYPE_VIRTIO_H
-#include "hype.h"
+#include "../hype.h"
+#include "libc/byteorder.h"
+
+struct hype_chain;
+int hype_broken(struct hype_device *dev);
+int hype_console_output(struct hype_pages *p, struct hype_chain *chain);
 
 #define QUEUE_MAX 64
 #define SEG_MAX 16

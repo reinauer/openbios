@@ -1,5 +1,14 @@
 # Architecture dispatch
 
+ifeq ($(CONFIG_OF_HYPE),y)
+HYPE_ARCH := $(if $(CONFIG_AMD64),x86,$(ARCH))
+INCLUDES += -I$(SRCDIR)/arch/$(HYPE_ARCH)/hype
+HYPE_FS := hypervisor/hype.fs
+HYPE_OBJS := $(addprefix $(ODIR)/target/hypervisor/,core.o domain.o view.o \
+	channel.o control.o memory.o scheduler.o virtio/mmio.o virtio/block.o \
+	virtio/net.o virtio/console.o)
+endif
+
 ifeq ($(CONFIG_PPC),y)
 include $(SRCDIR)/arch/ppc/Makefile.mk
 endif

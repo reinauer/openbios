@@ -36,9 +36,6 @@ int amd64_map_device(unsigned long phys, unsigned long size);
 #define NUM_GATES	0x30
 void amd64_set_vector(int vector, const char *handler);
 
-/* hype/core.c */
-void hype_init(void);
-
 /* power.c */
 const void *x86_find_rsdp(void);
 const uint8_t *x86_find_acpi_table(const char *signature);

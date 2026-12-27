@@ -28,7 +28,8 @@ struct domain {
 };
 
 void hype_clear_range(uint8_t *ram, unsigned long bytes);
-void hype_prepare(struct domain *d, unsigned int id, int vmx);
+void hype_prepare(struct domain *d, unsigned int id);
 void hype_view_init(const struct domain *slots, const char *backend_name);
+void hype_dump(const struct domain *d, char *message, unsigned int length);
 void hype_publish(void);
 #endif

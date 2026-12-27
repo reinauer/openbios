@@ -28,20 +28,20 @@ static void prepare_guest(int intel)
 	uint64_t ro = intel ? 0x31 : 5;
 
 	memset(&pages, 0, sizeof(pages));
-	pages.root[0] = (uintptr_t)pages.pdpt | 7;
-	pages.pdpt[0] = (uintptr_t)pages.pd | 7;
-	pages.pd[0] = (uintptr_t)pages.pt | 7;
-	pages.pt[1] = (uintptr_t)pages.guest_root | rw;
-	pages.pt[2] = (uintptr_t)pages.guest_pdpt | rw;
-	pages.pt[3] = (uintptr_t)pages.guest_pd | rw;
-	pages.pt[GUEST_CODE >> 12] = (uintptr_t)pages.code | rx;
-	pages.pt[GUEST_DATA >> 12] = (uintptr_t)pages.data | ro;
+	pages.arch.root[0] = (uintptr_t)pages.arch.pdpt | 7;
+	pages.arch.pdpt[0] = (uintptr_t)pages.arch.pd | 7;
+	pages.arch.pd[0] = (uintptr_t)pages.arch.pt | 7;
+	pages.arch.pt[1] = (uintptr_t)pages.arch.guest_root | rw;
+	pages.arch.pt[2] = (uintptr_t)pages.arch.guest_pdpt | rw;
+	pages.arch.pt[3] = (uintptr_t)pages.arch.guest_pd | rw;
+	pages.arch.pt[GUEST_CODE >> 12] = (uintptr_t)pages.arch.code | rx;
+	pages.arch.pt[GUEST_DATA >> 12] = (uintptr_t)pages.arch.data | ro;
 
-	pages.guest_root[0] = 0x2007;
-	pages.guest_pdpt[0] = 0x3007;
-	pages.guest_pd[0] = 0x87;
-	pages.data[0] = GUEST_MAGIC;
-	memcpy(pages.code, backend->code, backend->end - backend->code);
+	pages.arch.guest_root[0] = 0x2007;
+	pages.arch.guest_pdpt[0] = 0x3007;
+	pages.arch.guest_pd[0] = 0x87;
+	pages.arch.data[0] = GUEST_MAGIC;
+	memcpy(pages.arch.code, backend->code, backend->end - backend->code);
 }
 
 /* The firmware is built with -mgeneral-regs-only. Preserve the x87 and
@@ -53,22 +53,33 @@ const char *hype_run(const struct hype_backend *b, struct hype_pages *p)
 
 	if (!p->initialized) {
 		/* Architectural reset values for the x87 control word and MXCSR. */
-		p->fx[0] = 0x7f;
-		p->fx[1] = 3;
-		p->fx[24] = 0x80;
-		p->fx[25] = 0x1f;
+		p->arch.fx[0] = 0x7f;
+		p->arch.fx[1] = 3;
+		p->arch.fx[24] = 0x80;
+		p->arch.fx[25] = 0x1f;
 	}
-	asm volatile("fxsave64 %0; fxrstor64 %1" : "=m"(host) : "m"(p->fx) : "memory");
+	asm volatile("fxsave64 %0; fxrstor64 %1" : "=m"(host) : "m"(p->arch.fx) : "memory");
 	p->preempted = 0;
+	if (p->boot) {
+		p->arch.regs.r11 = 1;
+		p->boot = 0;
+	}
+	if (p->reply)
+		p->arch.regs.rcx = p->arg;
+	p->reply = 0;
 	error = b->run(p);
+	p->op = p->arch.regs.rdx;
+	p->arg = p->arch.regs.rcx;
+	p->command = p->arch.regs.rsi;
+	p->peer_id = p->arch.regs.rdi;
 	if (p->preempted && !p->halted)
 		p->slices++;
-	asm volatile("fxsave64 %0; fxrstor64 %1" : "=m"(p->fx) : "m"(host) : "memory");
+	asm volatile("fxsave64 %0; fxrstor64 %1" : "=m"(p->arch.fx) : "m"(host) : "memory");
 	return error;
 }
 
 /* ( -- error? message$ backend$ ) */
-static void selftest(void)
+static const char *selftest(void)
 {
 	const char *error = probe();
 
@@ -77,16 +88,12 @@ static void selftest(void)
 		error = hype_run(backend, &pages);
 		memset(&pages, 0, sizeof(pages));
 	}
-	PUSH(error ? -1 : 0);
-	push_str(error ? error : "HYPE hypercall, unmapped read trapped");
-	push_str(backend ? backend->name : "none");
+	return error;
 }
 
 void hype_init(void)
 {
 	uint32_t a, b, c, d;
-	const char *name, *error, *status;
-	phandle_t ph = find_dev("/hypervisor");
 
 	x86_cpuid(1, &a, &b, &c, &d);
 	if (c & (1 << 5)) {
@@ -99,16 +106,8 @@ void hype_init(void)
 				backend = &hype_svm;
 		}
 	}
-	name = backend ? backend->name : "none";
-	error = probe();
-	status = error ? "disabled" : "okay";
-	if (ph) {
-		set_property(ph, "backend", name, strlen(name) + 1);
-		set_property(ph, "status", status, strlen(status) + 1);
-		if (error)
-			set_property(ph, "reason", error, strlen(error) + 1);
-	}
-	bind_func("(hype-test)", selftest);
 	hype_probe_init();
-	hype_domains_init(error ? NULL : backend);
+	if (backend == &hype_svm && !probe())
+		hype_ap_reserve();
+	hype_register(backend, selftest);
 }

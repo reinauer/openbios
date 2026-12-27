@@ -198,15 +198,15 @@ static const char *selftest(struct hype_pages *p)
 {
 	uint64_t rip;
 
-	if (hype_vmx_enter(0, &p->regs))
+	if (hype_vmx_enter(0, &p->arch.regs))
 		return "VMLAUNCH failed";
-	if (vmread(EXIT_REASON) != EXIT_VMCALL || p->regs.rax != GUEST_MAGIC)
+	if (vmread(EXIT_REASON) != EXIT_VMCALL || p->arch.regs.rax != GUEST_MAGIC)
 		return "VMX guest did not return HYPE";
 	rip = vmread(GUEST_RIP);
 	if (rip != GUEST_CODE + (hype_intel_call - hype_intel) ||
 	    vmread(INSN_LENGTH) != 3 || vmwrite(GUEST_RIP, rip + 3))
 		return "Unexpected VMCALL location";
-	if (hype_vmx_enter(1, &p->regs))
+	if (hype_vmx_enter(1, &p->arch.regs))
 		return "VMRESUME failed";
 	if (vmread(EXIT_REASON) != EXIT_EPT_VIOLATION ||
 	    vmread(GUEST_PHYS) != GUEST_HOLE || (vmread(EXIT_QUAL) & 7) != 1)
@@ -224,13 +224,13 @@ static int setup_msrs(struct hype_pages *p)
 	unsigned int i, count = sizeof(msrs) / sizeof(msrs[0]);
 
 	for (i = 0; i < count; i++) {
-		p->guest_msr[i].index = p->host_msr[i].index = msrs[i];
-		p->host_msr[i].value = read_msr(msrs[i]);
+		p->arch.guest_msr[i].index = p->arch.host_msr[i].index = msrs[i];
+		p->arch.host_msr[i].value = read_msr(msrs[i]);
 	}
-	return (p->legacy && vmwrite(EXCEPTIONS, 0)) ||
-	       vmwrite(ENTRY_LOAD, (uintptr_t)p->guest_msr) ||
-	       vmwrite(EXIT_STORE, (uintptr_t)p->guest_msr) ||
-	       vmwrite(EXIT_LOAD, (uintptr_t)p->host_msr) ||
+	return (p->arch.legacy && vmwrite(EXCEPTIONS, 0)) ||
+	       vmwrite(ENTRY_LOAD, (uintptr_t)p->arch.guest_msr) ||
+	       vmwrite(EXIT_STORE, (uintptr_t)p->arch.guest_msr) ||
+	       vmwrite(EXIT_LOAD, (uintptr_t)p->arch.host_msr) ||
 	       vmwrite(ENTRY_LOAD_COUNT, count) || vmwrite(EXIT_STORE_COUNT, count) ||
 	       vmwrite(EXIT_LOAD_COUNT, count) ||
 	       vmwrite(HOST_EFER, read_msr(MSR_EFER)) || vmwrite(GUEST_EFER, 0x500) ||
@@ -241,8 +241,8 @@ static int setup_msrs(struct hype_pages *p)
 
 static int access_msr(struct hype_pages *p, int write)
 {
-	uint32_t msr = p->regs.rcx;
-	uint64_t value = (p->regs.rdx << 32) | (uint32_t)p->regs.rax;
+	uint32_t msr = p->arch.regs.rcx;
+	uint64_t value = (p->arch.regs.rdx << 32) | (uint32_t)p->arch.regs.rax;
 	uint32_t field = 0;
 	unsigned int i;
 
@@ -262,20 +262,20 @@ static int access_msr(struct hype_pages *p, int write)
 			return vmwrite(field, value);
 		value = vmread(field);
 	} else {
-		for (i = 0; i < HYPE_MSR_COUNT && p->guest_msr[i].index != msr; i++)
+		for (i = 0; i < HYPE_MSR_COUNT && p->arch.guest_msr[i].index != msr; i++)
 			;
 		if (write) {
 			if (i < HYPE_MSR_COUNT)
-				p->guest_msr[i].value = value;
+				p->arch.guest_msr[i].value = value;
 			return 0;
 		}
 		/* Unknown MSRs read as zero and writes are discarded. */
 		value = msr == 0x10 ? hype_ticks() : 0;
 		if (i < HYPE_MSR_COUNT)
-			value = p->guest_msr[i].value;
+			value = p->arch.guest_msr[i].value;
 	}
-	p->regs.rax = (uint32_t)value;
-	p->regs.rdx = value >> 32;
+	p->arch.regs.rax = (uint32_t)value;
+	p->arch.regs.rdx = value >> 32;
 	return 0;
 }
 
@@ -284,7 +284,7 @@ static const char *execute(struct hype_pages *p)
 	unsigned int i;
 	uint64_t reason, rip, len, info;
 	unsigned int shift = read_msr(VMX_MISC) & 31;
-	uint64_t deadline = hype_ticks() + 20UL * p->khz;
+	uint64_t deadline = hype_ticks() + 20UL * p->arch.khz;
 
 	if (control(PIN_CTLS, TRUE_PIN, BIT(0) | BIT(3) | BIT(6)))
 		return "VMX preemption timer unavailable";
@@ -296,7 +296,7 @@ static const char *execute(struct hype_pages *p)
 			break;
 		if (vmwrite(PREEMPT_TIMER, ((deadline - now) >> shift) | 1))
 			return "VMX timer setup failed";
-		if (p->legacy) {
+		if (p->arch.legacy) {
 			int vector = -1;
 
 			if ((vmread(GUEST_RFLAGS) & 512) && !(vmread(INTERRUPTIBILITY) & 3))
@@ -308,16 +308,16 @@ static const char *execute(struct hype_pages *p)
 			if (p->halted)
 				break;
 		}
-		if (hype_vmx_enter(i != 0, &p->regs))
+		if (hype_vmx_enter(i != 0, &p->arch.regs))
 			return "VM entry failed";
 		reason = vmread(EXIT_REASON);
 		rip = vmread(GUEST_RIP);
 		len = vmread(INSN_LENGTH);
 		info = vmread(EXIT_QUAL);
-		p->rip = rip;
-		p->rsp = vmread(GUEST_RSP);
-		p->flags = vmread(GUEST_RFLAGS);
-		p->cr3 = vmread(GUEST_CR3);
+		p->arch.rip = rip;
+		p->arch.rsp = vmread(GUEST_RSP);
+		p->arch.flags = vmread(GUEST_RFLAGS);
+		p->arch.cr3 = vmread(GUEST_CR3);
 		p->reason = reason;
 		p->info = reason == EXIT_EPT_VIOLATION ? vmread(GUEST_PHYS) : info;
 		p->exits++;
@@ -338,20 +338,20 @@ static const char *execute(struct hype_pages *p)
 				return "VMX MSR write failed";
 			break;
 		case 12: /* HLT */
-			if (p->legacy && (p->flags & 512)) {
+			if (p->arch.legacy && (p->arch.flags & 512)) {
 				if (vmwrite(INTERRUPTIBILITY, 0))
 					return "VMX interrupt shadow failed";
 				p->halted = 1;
 				break;
 			}
-			if (p->regs.rax != GUEST_MAGIC)
+			if (p->arch.regs.rax != GUEST_MAGIC)
 				return "Guest halted";
-			p->channel_call = p->regs.rdx >= HYPE_PEER;
+			p->channel_call = p->arch.regs.rdx >= HYPE_PEER;
 			if (len != 1 || vmwrite(GUEST_RIP, rip + 1))
 				return "Invalid guest HLT";
 			return NULL;
 		case 30: /* I/O instruction */
-			if (p->legacy && (info >> 16) == 0x3d4 && (info & 0x3f) == 1)
+			if (p->arch.legacy && (info >> 16) == 0x3d4 && (info & 0x3f) == 1)
 				break;
 			if (info & 0x37) /* size, string or REP */
 				return "Unsupported VMX port operation";
@@ -388,8 +388,8 @@ static int invalidate(uint64_t ept)
 
 static const char *run(struct hype_pages *p)
 {
-	uint64_t vmxon = (uintptr_t)p->host, vmcs = (uintptr_t)p->control;
-	uint64_t ept = (uintptr_t)p->root | (3 << 3) | 6;
+	uint64_t vmxon = (uintptr_t)p->arch.host, vmcs = (uintptr_t)p->arch.control;
+	uint64_t ept = (uintptr_t)p->arch.root | (3 << 3) | 6;
 	uint64_t old0, old4 = cr4(), new0, new4;
 	uint64_t base = (uintptr_t)tss;
 	struct dt_ptr gdtr, idtr;
@@ -409,9 +409,9 @@ static const char *run(struct hype_pages *p)
 	hype_tss_desc[0] = (sizeof(tss) - 1) | ((base & 0xffffff) << 16) |
 		(0x8bUL << 40) | ((base & 0xff000000) << 32);
 	hype_tss_desc[1] = base >> 32;
-	p->host[0] = read_msr(VMX_BASIC) & 0x7fffffff;
+	p->arch.host[0] = read_msr(VMX_BASIC) & 0x7fffffff;
 	if (!p->initialized)
-		p->control[0] = p->host[0];
+		p->arch.control[0] = p->arch.host[0];
 
 	asm volatile("mov %0,%%cr0; mov %1,%%cr4"
 		     :: "r"(new0), "r"(new4) : "memory");
@@ -429,13 +429,13 @@ static const char *run(struct hype_pages *p)
 		goto off;
 	if (!p->initialized &&
 	    (setup_vmcs(ept, new0, new4, &gdtr, &idtr) ||
-	     (p->entry && (setup_msrs(p) || vmwrite(GUEST_RIP, p->entry)))))
+	     (p->arch.entry && (setup_msrs(p) || vmwrite(GUEST_RIP, p->arch.entry)))))
 		error = "VMCS setup failed";
 	else if (invalidate(ept))
 		error = "INVEPT failed";
 	else {
 		p->initialized = 1;
-		error = p->entry ? execute(p) : selftest(p);
+		error = p->arch.entry ? execute(p) : selftest(p);
 	}
 	if (invalidate(ept))
 		error = "INVEPT failed";
