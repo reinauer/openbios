@@ -1,13 +1,13 @@
 # OF Hype — the Open Firmware partitioning hypervisor
 
-The first milestone runs one fixed 64-bit guest from the OpenBIOS prompt.
-It exercises guest entry, a hypercall, guest resume and a second-stage
-translation fault on the boot CPU. It leaves OpenBIOS in control.
+OF Hype boots OpenBIOS inside OpenBIOS. From the host Forth prompt you
+can create several domains, connect to their serial consoles and switch
+between them. Each domain has private RAM, a separate Forth dictionary
+and one virtual CPU.
 
-This is an experiment for a trusted built-in guest. The entry stubs assume
-the guest only changes EAX. They do not save a complete vCPU context or
-enforce a time limit. The test has no facility for loading external code,
-starting an OS, scheduling domains or assigning devices.
+Use this experimental build with trusted input in an emulator. A guest
+can monopolize the boot CPU until it yields. There is no preemption,
+interrupt controller, Linux loader for domains or device assignment.
 
 ## Try it with QEMU
 
@@ -24,7 +24,55 @@ qemu-system-x86_64 -machine q35,accel=tcg -cpu max,+svm,+npt,enforce \
     -initrd obj-hype/obj-amd64/openbios-amd64.dict
 ```
 
-At the prompt, inspect the probe result and request a guest run.
+## Boot a guest
+
+At the OpenBIOS prompt, run these commands one line at a time. The
+default number base is hexadecimal. Use `d#` to specify decimal MiB.
+
+```forth
+d# 64 mb create-domain
+show-domains
+1 start-domain
+1 console
+```
+
+The second banner should say `OF Hype guest` and report 64 MB. Both
+interpreters use the same prompt. Define a word in the guest.
+
+```forth
+: twice dup + ;
+3 twice .
+```
+
+Press **Ctrl-]** to detach. At the host prompt, stop and resume the
+domain, then reconnect.
+
+```forth
+1 stop-domain
+show-domains
+1 start-domain
+1 console
+4 twice .
+```
+
+The guest prints `8`. Its definition survived the switch. Press **Ctrl-]**
+again, then release its RAM with `1 stop-domain` and `1 destroy-domain`.
+Destroying a faulted domain requires no stop. IDs are reused after
+destruction.
+
+| Host word | Effect |
+| --- | --- |
+| `d# 64 mb create-domain` | Allocate a stopped domain and print its ID. |
+| `show-domains` | List IDs, states, memory sizes and vCPU counts. |
+| `1 start-domain` | Boot the embedded image on first use or resume a stopped session. |
+| `1 console` | Attach to COM1 and display pending output or the current input line. |
+| `1 stop-domain` | Suspend the session and retain RAM and CPU state. |
+| `1 destroy-domain` | Clear a stopped or faulted domain and free its slot. |
+
+## Inspect the backend
+
+The original mapping self-test can run while guest sessions are detached.
+It uses its own memory and CPU state.
 
 ```forth
 dev /hypervisor .properties device-end
@@ -44,8 +92,31 @@ does not enter virtualization mode. Each explicit test probes again.
 
 ## How it works
 
-Both backends map just five guest physical pages into private firmware
-storage. The guest uses three pages for its own page tables. It runs at
+On supported hosts, the opt-in build reserves up to 128 MiB from a
+contiguous free range above 64 MiB and below 4 GiB. The host memory
+map marks the pool as firmware-owned. `/hypervisor` publishes the pool
+capacity in `domain-memory-mib` and the slot count in `max-domains`.
+Each of the four slots can take 32 to 128 whole MiB, subject to space.
+
+The build links a second AMD64 firmware with its own board description
+and dictionary. The monitor places it in the last 2 MiB of guest RAM
+and starts it directly in long mode. Guest physical addresses map only
+to the assigned allocation through NPT or EPT. The virtual board uses
+the existing PC serial driver, an emulated COM1 and a TSC clock calibrated
+against the host. Its root node exposes `domain-id`.
+
+Execution is cooperative. A running domain can be waiting for input.
+The guest yields with a tagged HLT on a blocking key read. The monitor
+saves general registers and x87/SSE state alongside the VMCB or VMCS.
+It resumes the guest when the host forwards a key. The console drains
+long output in chunks. Unsupported port operations fault the requesting
+domain. There is no isolation guarantee for hostile guests, no extended
+AVX context switch and no watchdog for a guest that never exits.
+
+### Mapping self-test
+
+The separate test maps five private pages. Three hold guest page tables.
+The test code runs at
 0x5000, loads the HYPE signature from 0x6000 and calls the hypervisor.
 OpenBIOS checks the exit reason, instruction address and signature before
 resuming. The next instruction reads 0x9000. The guest's own page tables
@@ -69,7 +140,9 @@ descriptor after the test. See the
 
 QEMU TCG exercises SVM with nested paging, SVM without nested paging
 and a CPU with SVM disabled. Each case checks two requests and a working
-Forth interpreter afterwards.
+Forth interpreter afterwards. The domain test switches between two
+64 MiB guests, checks their independent definitions, faults one on an
+unsupported port and reclaims both allocations.
 
 ```sh
 tests/run.py -b obj-hype amd64-q35 -k hype --strict
@@ -98,5 +171,6 @@ The test uses Python 3, a POSIX pseudo-terminal and GNU binutils
 small Multiboot loader and runs the same firmware and dictionary on
 Bochs' Skylake-X model. The harness selects `BIOS-bochs-legacy` so the
 test loader can set the simulated platform's VMX policy before starting
-OpenBIOS. The second invocation checks that OpenBIOS reports disabled VMX
+OpenBIOS. The first invocation boots the embedded guest, stops and resumes
+it and checks that a guest word survives. The second invocation checks that OpenBIOS reports disabled VMX
 and returns to the prompt. Physical Eve validation is still pending.

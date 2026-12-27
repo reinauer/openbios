@@ -279,19 +279,25 @@ def test_visionfive2_linux(t):
         equal(c.proc.wait(timeout=10), 0, 'shutdown')
 
 
+def require_hype(t):
+    with open(os.path.join(t.objdir, '.config')) as f:
+        if 'CONFIG_OF_HYPE=y' not in f.read().splitlines():
+            raise Skip('build with switch-arch hype-amd64')
+
+
 @case('hype', params=lambda m: ('svm', 'no-npt', 'none')
       if m.name == 'amd64-q35' else ())
 def test_hype(t, mode):
     """Two on-demand guest entries, or a clean refusal, at the OF prompt."""
-    with open(os.path.join(t.objdir, '.config')) as f:
-        if 'CONFIG_OF_HYPE=y' not in f.read().splitlines():
-            raise Skip('build with switch-arch hype-amd64')
+    require_hype(t)
     cpu = {'svm': '+svm,+npt', 'no-npt': '+svm,-npt', 'none': '-svm'}[mode]
     with t.boot(['-accel', 'tcg', '-cpu', 'max,' + cpu + ',enforce']) as c:
         props = c.command('dev /hypervisor .properties device-end')
         assert '"openbios,of-hype"' in props, props
         assert ('"none"' if mode == 'none' else '"amd-svm"') in props, props
         assert ('"okay"' if mode == 'svm' else '"disabled"') in props, props
+        if mode != 'svm':
+            assert 'unavailable' in c.command('d# 64 mb create-domain')
         for cmd in ('hype-test', 'test /hypervisor'):
             out = c.command(cmd)
             if mode == 'svm':
@@ -300,6 +306,59 @@ def test_hype(t, mode):
                 assert 'failed.' in out and 'HYPE hypercall' not in out, out
             equal(number(c, 'depth'), 0, 'stack depth')
             equal(number(c, '1 2 +'), 3, 'return to Forth')
+
+
+@case('hype-domains', params=lambda m: (None,) if m.name == 'amd64-q35' else ())
+def test_hype_domains(t):
+    """Keep independent dictionaries alive across console and vCPU changes."""
+    require_hype(t)
+    with t.boot(['-accel', 'tcg', '-cpu', 'max,+svm,+npt,enforce']) as c:
+        def expect(cmd, text):
+            out = c.command(cmd, 60)
+            assert text in out, (cmd, out)
+
+        def detach():
+            start = len(c.log)
+            c.proc.stdin.write(b'\x1d')
+            c.wait(PROMPT, 10, start)
+            equal(number(c, 'depth'), 0, 'host stack depth')
+
+        expect('0 start-domain', 'No such domain')
+        expect('d# 16 mb create-domain', '32 to 128')
+        expect('d# 64 mb create-domain', 'Created domain 1')
+        expect('d# 64 mb create-domain', 'Created domain 2')
+        expect('d# 32 mb create-domain', 'Not enough domain RAM')
+        expect('1 console', 'not running')
+        for i in (1, 2):
+            expect(f'{i} start-domain', 'Domain started')
+            expect(f'{i} destroy-domain', 'Stop the domain first')
+            expect(f'{i} console', 'OF Hype guest')
+            equal(cells(prop(c, '/', 'domain-id')), [i], 'guest ID')
+            equal(number(c, 'get-msecs 2 ms get-msecs swap - 0> abs'), 1, 'guest clock')
+            expect(f': my-number {i} ;', ' ok')
+            equal(number(c, 'my-number'), i, 'guest definition')
+            detach()
+        expect('hype-test', 'unmapped read trapped ok.')
+        expect('1 stop-domain', 'Domain stopped')
+        expect('show-domains', 'stopped')
+        expect('1 start-domain', 'Domain started')
+        expect('1 console', 'Ctrl-]')
+        equal(number(c, 'my-number'), 1, 'resumed guest definition')
+        # A response larger than the emulated UART buffer must finish
+        # without waiting for another input character.
+        expect('d# 4100 spaces 42 .', '42  ok')
+        # A port outside the virtual machine must stop only this guest.
+        expect('h# 80 ioc@', 'Unsupported port')
+        expect('show-domains', 'faulted')
+        expect('1 destroy-domain', 'Domain destroyed')
+        expect('2 console', 'Ctrl-]')
+        equal(number(c, 'my-number'), 2, 'surviving guest definition')
+        detach()
+        expect('2 stop-domain', 'Domain stopped')
+        expect('2 destroy-domain', 'Domain destroyed')
+        expect('d# 128 mb create-domain', 'Created domain 1')
+        expect('1 destroy-domain', 'Domain destroyed')
+        expect('hype-test', 'unmapped read trapped ok.')
 
 
 # Nothing answers at these addresses

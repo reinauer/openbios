@@ -23,7 +23,7 @@ def make_disk(tmp, build, prefix, locked_off):
         raise ValueError('unexpected Multiboot image layout')
     dict_lba = 1 + (length + 511) // 512
     end = dict_lba + (len(dictionary) + 511) // 512
-    if end > 4 * 16 * 63:
+    if end > 8 * 16 * 63:
         raise ValueError('firmware exceeds the size of the test disk')
 
     feature_control = 1 if locked_off else 5
@@ -40,7 +40,7 @@ def make_disk(tmp, build, prefix, locked_off):
         disk.write(elf[offset:offset + length])
         disk.seek(dict_lba * 512)
         disk.write(dictionary)
-        disk.truncate(4 * 16 * 63 * 512)
+        disk.truncate(8 * 16 * 63 * 512)
 
 
 def prompt(proc, fd, command=''):
@@ -50,9 +50,10 @@ def prompt(proc, fd, command=''):
             os.write(fd, bytes([ch]))
             time.sleep(0.045)
         # Drain the PTY immediately once the command starts printing.
-        os.write(fd, b'\r')
+        if command != '\x1d':
+            os.write(fd, b'\r')
     out = bytearray()
-    deadline = time.monotonic() + 120
+    deadline = time.monotonic() + 180
     while not out.endswith(b'\n0 > '):
         if proc.poll() is not None or time.monotonic() >= deadline:
             raise RuntimeError(f'no Forth prompt after {command!r}: {out[-512:]!r}')
@@ -68,7 +69,7 @@ cpu: model=corei7_skylake_x, count=1, ips=5000000, reset_on_triple_fault=0, igno
 romimage: file="{bochs}/bios/BIOS-bochs-legacy"
 vgaromimage: file="{bochs}/bios/VGABIOS-lgpl/VGABIOS-lgpl-latest.bin"
 display_library: nogui
-ata0-master: type=disk, path=boot.img, mode=flat, cylinders=4, heads=16, spt=63
+ata0-master: type=disk, path=boot.img, mode=flat, cylinders=8, heads=16, spt=63
 boot: disk
 log: bochs.log
 panic: action=fatal
@@ -89,6 +90,24 @@ com1: enabled=1, mode=term, dev={port}
                         raise RuntimeError('expected VMX to be unavailable')
                 elif b'intel-vmx HYPE hypercall, unmapped read trapped ok.' not in out:
                     raise RuntimeError('Intel VMX/EPT test failed')
+            if not locked_off:
+                for command, expected in [
+                    ('d# 32 mb create-domain', b'Created domain 1'),
+                    ('1 start-domain', b'Domain started'),
+                    ('1 console', b'OF Hype guest'),
+                    ('2 ms 1 .', b' 1  ok'),
+                    (': twice dup + ;', b' ok'),
+                    ('\x1d', b' ok'),
+                    ('1 stop-domain', b'Domain stopped'),
+                    ('1 start-domain', b'Domain started'),
+                    ('1 console', b'Ctrl-]'),
+                    ('3 twice .', b' 6  ok'),
+                    ('\x1d', b' ok'),
+                    ('1 stop-domain', b'Domain stopped'),
+                    ('1 destroy-domain', b'Domain destroyed'),
+                ]:
+                    if expected not in prompt(proc, fd, command):
+                        raise RuntimeError(f'domain command failed: {command!r}')
             if b' 3  ok' not in prompt(proc, fd, '1 2 + .'):
                 raise RuntimeError('Forth calculation failed after VM exit')
         except Exception:
