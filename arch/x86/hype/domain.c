@@ -9,7 +9,7 @@
 #include "hype-image.h"
 
 #define MIB (1UL << 20)
-#define MAX_MB 128
+#define MAX_MB 256
 #define DOMAINS 4
 
 enum state { FREE, STOPPED, RUNNING, FAULTED };
@@ -39,6 +39,7 @@ static void reserve_pool(void)
 		const struct memrange *r = &sys_info.memrange[i];
 		uint64_t end = r->base + r->size;
 		uint64_t start = r->base;
+		uint64_t cap = end <= 256 * MIB ? 128 * MIB : 512 * MIB;
 
 		if (r->type != MEMRANGE_RAM || start >= (1UL << 32))
 			continue;
@@ -50,8 +51,8 @@ static void reserve_pool(void)
 		start = (start + MIB - 1) & ~(MIB - 1);
 		if (end < start + 32 * MIB)
 			continue;
-		if (end - start > MAX_MB * MIB)
-			start = end - MAX_MB * MIB;
+		if (end - start > cap)
+			start = end - cap;
 		memmap_add(&sys_info, start, end - start, MEMRANGE_FIRMWARE);
 		pool = start;
 		limit = end;
@@ -90,7 +91,7 @@ static void clear_ram(struct domain *d)
 }
 
 /* Calibrate the virtual board clock against the host firmware timer.
- * Some virtual CPUs lack a TSC frequency leaf, and the guest has no PIT. */
+ * Some virtual CPUs lack a TSC frequency leaf. */
 static uint32_t ticks_per_ms(void)
 {
 	static uint32_t khz;
@@ -128,25 +129,57 @@ static void prepare(struct domain *d)
 	}
 	p->entry = d->size - 2 * MIB;
 	memcpy(d->ram + p->entry, guest_image, guest_image_len);
+	/* Keep the optional boot module below the 16 MiB load-base. */
+	if (d->size >= 64 * MIB && sys_info.module_size &&
+	    sys_info.module_size <= 8 * MIB) {
+		memcpy(d->ram + GUEST_IMAGE, (void *)sys_info.module_base,
+		       sys_info.module_size);
+		p->regs.rcx = sys_info.module_size;
+		p->legacy = 1;
+	}
 	p->regs.rdi = d->size;
 	p->regs.rsi = d - domains + 1;
 	p->regs.rdx = p->khz = ticks_per_ms();
 }
 
 /* Expose a single processor without another virtualization layer. */
-void hype_cpuid(struct hype_regs *r)
+void hype_cpuid(struct hype_pages *p)
 {
+	struct hype_regs *r = &p->regs;
 	uint32_t a = r->rax, b, c = r->rcx, d;
 
 	asm volatile("cpuid" : "+a"(a), "=b"(b), "+c"(c), "=d"(d));
 	switch ((uint32_t)r->rax) {
 	case 1:
-		c &= ~(1U << 5);
+		/* Only advertise extensions that fit the x87/SSE save area.
+		 * Hide VMX, local APIC, MTRRs, PAT and multithreading. */
+		c &= 0x40d82203;
 		b = (b & 0xffff) | (1U << 16);
-		d &= ~(1U << 28);
+		d &= ~((1U << 28) | (1U << 9) | (1U << 12) | (1U << 16));
+		break;
+	case 7:
+		b &= r->rcx ? 0 : 1U << 18; /* RDSEED */
+		a = c = d = 0;
+		break;
+	case 0x15:
+		/* Use the measured TSC, not the emulator CPU model's clock. */
+		a = b = 1;
+		c = p->khz * 1000;
+		d = 0;
+		break;
+	case 0x16:
+		a = b = p->khz / 1000;
+		c = d = 0;
+		break;
+	case 0xa: /* no performance counters */
+	case 0xb:
+	case 0xd:
+	case 0x1f:
+		a = b = c = d = 0;
 		break;
 	case 0x80000001:
-		c &= ~(1U << 2);
+		c &= 1;
+		d &= ~((1U << 27) | (1U << 9) | (1U << 12) | (1U << 16));
 		break;
 	case 0x8000000a:
 		a = b = c = d = 0;
@@ -156,43 +189,6 @@ void hype_cpuid(struct hype_regs *r)
 	r->rbx = b;
 	r->rcx = c;
 	r->rdx = d;
-}
-
-/* Polled COM1, with no port pass-through. A full transmit buffer leaves
- * the OUT pending until the host has drained the output. */
-enum hype_io hype_io(struct hype_pages *p, uint16_t port, int read)
-{
-	struct hype_uart *u = &p->uart;
-	uint8_t ch = p->regs.rax;
-
-	if (!read && (port == 0x21 || port == 0xa1) && ch == 0xff)
-		return IO_DONE; /* mask the PIC during init_exceptions */
-	if (port < 0x3f8 || port > 0x3ff)
-		return IO_ERROR;
-	if (read) {
-		ch = 0;
-		if (port == 0x3fd)
-			ch = 0x60 | (u->head != u->tail);
-		if (port == 0x3f8 && u->head != u->tail) {
-			ch = u->input[u->head++];
-		}
-		p->regs.rax = (p->regs.rax & ~0xffUL) | ch;
-	} else if (port == 0x3fb) {
-		u->lcr = ch;
-	} else if (port == 0x3f8 && !(u->lcr & 0x80)) {
-		if (u->count == sizeof(u->output)) {
-			u->full = 1;
-			return IO_WAIT;
-		}
-		if (ch != '\r') {
-			u->output[u->count++] = ch;
-			if (ch == '\n')
-				u->column = 0;
-			else if (u->column < sizeof(u->line))
-				u->line[u->column++] = ch;
-		}
-	}
-	return IO_DONE;
 }
 
 static struct domain *lookup(ucell id)
@@ -221,7 +217,7 @@ static void create_domain(void)
 	if (!backend)
 		return push_str("Virtualization unavailable");
 	if (size < 32 * MIB || size > MAX_MB * MIB || size % MIB)
-		return push_str("Use 32 to 128 whole MiB");
+		return push_str("Use 32 to 256 whole MiB");
 	for (i = 0; i < DOMAINS; i++) {
 		struct domain *d = &domains[i];
 
@@ -343,16 +339,18 @@ static void console(void)
 		return push_str(d ? "Domain is not running" : "No such domain");
 	}
 	u = &d->cpu.uart;
-	/* Ctrl-] leaves a pending read. The detach word instead needs
-	 * CPU time to finish and display the next prompt on reattach. */
-	if (ch == -1 && !u->count &&
-	    (d->cpu.preempted || u->full || d->cpu.regs.rdx == HYPE_DETACH))
-		ch = -2;
+	/* Redraw a waiting prompt on reattach. An idle kernel still
+	 * needs polling for timer interrupts. A preempted computation
+	 * or the guest detach word must resume without waiting for input. */
 	if (ch == -1 && !u->count) {
-		PUSH(1);
-		PUSH(pointer2cell(u->line));
-		PUSH(u->column);
-		return;
+		if (d->cpu.halted || (!d->cpu.preempted && !u->full &&
+				      d->cpu.regs.rdx != HYPE_DETACH)) {
+			PUSH(d->cpu.halted ? 2 : 1);
+			PUSH(pointer2cell(u->line));
+			PUSH(u->column);
+			return;
+		}
+		ch = -2;
 	}
 	if (ch != -1) {
 		if (ch >= 0 && (uint8_t)(u->tail + 1) != u->head)

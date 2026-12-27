@@ -36,6 +36,10 @@ void collect_sys_info(struct sys_info *info)
 	memmap_add(info, 1024*1024, 31*1024*1024, MEMRANGE_RAM);
     }
 
+#ifdef CONFIG_OF_HYPE
+    if (info->module_size)
+        memmap_add(info, info->module_base, info->module_size, MEMRANGE_FIRMWARE);
+#endif
     debug("\n");
     mmap=info->memrange;
     for (i = 0; i < info->n_memranges; i++) {

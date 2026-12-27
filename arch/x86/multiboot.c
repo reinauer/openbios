@@ -55,6 +55,15 @@ void collect_multiboot_info(struct sys_info *info)
 
     mbinfo = phys_to_virt(info->boot_data);
 
+#ifdef CONFIG_OF_HYPE
+    if (mbinfo->mods_count == 2) {
+        mod = (module_t *)(unsigned long)mbinfo->mods_addr + 1;
+        if (mod->mod_end > mod->mod_start) {
+            info->module_base = mod->mod_start;
+            info->module_size = mod->mod_end - mod->mod_start;
+        }
+    } else
+#endif
     if (mbinfo->mods_count != 1) {
 	    printk("multiboot: no dictionary\n");
 	    return;

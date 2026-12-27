@@ -61,7 +61,7 @@ const char *hype_run(const struct hype_backend *b, struct hype_pages *p)
 	asm volatile("fxsave64 %0; fxrstor64 %1" : "=m"(host) : "m"(p->fx) : "memory");
 	p->preempted = 0;
 	error = b->run(p);
-	if (p->preempted)
+	if (p->preempted && !p->halted)
 		p->slices++;
 	asm volatile("fxsave64 %0; fxrstor64 %1" : "=m"(p->fx) : "m"(host) : "memory");
 	return error;

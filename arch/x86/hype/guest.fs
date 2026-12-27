@@ -18,6 +18,17 @@ new-device
   : close ;
   : decode-unit parse-hex ;
 finish-device
+
+new-device
+  " ramdisk" device-name
+  external
+  : image ( -- addr size )
+    " (ramdisk)" $find if execute else 2drop 0 0 then
+  ;
+  : open image nip 0<> ;
+  : close ;
+  : load ( addr -- size ) image dup >r rot swap move r> ;
+finish-device
 device-end
 
 : x86-probe-devices ( -- )
@@ -39,6 +50,10 @@ device-end
 :noname
   set-defaults
   " false" " auto-boot?" $set-detected
+  " (linux-args)" $find if
+    execute " boot-file" $set-detected
+    " /ramdisk" " boot-device" $set-detected
+  else 2drop then
   " memory" " /memory" preopen
   " mmu" " /cpus/@0" preopen
   " ttya" " input-device" $set-detected

@@ -10,6 +10,6 @@ guest_entry:
 	movl	%edx, guest_khz(%rip)	/* TSC ticks per millisecond */
 	movl	%edi, boot_regs+4(%rip)	/* RAM size */
 	movl	%esi, boot_regs+8(%rip)	/* domain ID */
-	movl	$1, %edi		/* already placed at top of RAM */
-	call	amd64_start
-	hlt
+	movl	%ecx, guest_image_size(%rip)
+	movq	%cr3, %rdi
+	jmp	amd64_restart		/* install the Linux-compatible GDT */

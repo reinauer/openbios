@@ -25,6 +25,9 @@ struct sys_info {
 
     /* Parsed coreboot table info (when booted as a coreboot payload) */
     struct coreboot_info cb;
+#ifdef CONFIG_OF_HYPE
+    unsigned long module_base, module_size;
+#endif
 };
 
 extern void *elf_boot_notes;

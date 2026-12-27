@@ -1,0 +1,202 @@
+/* Minimal single-CPU legacy PC devices. See COPYING for license details. */
+#include "hype.h"
+
+static uint8_t iir(struct hype_uart *u)
+{
+	if ((u->ier & 1) && u->head != u->tail)
+		return 4;
+	if ((u->ier & 2) && u->tx_pending)
+		return 2;
+	return 1;
+}
+
+static uint8_t uart_read(struct hype_uart *u, int reg)
+{
+	switch (reg) {
+	case 0: return u->head == u->tail ? 0 : u->input[u->head++];
+	case 1: return u->ier;
+	case 2: {
+		uint8_t status = iir(u);
+		if (status == 2)
+			u->tx_pending = 0;
+		return status;
+	}
+	case 3: return u->lcr;
+	case 4: return u->mcr;
+	case 5: return 0x60 | (u->head != u->tail);
+	case 6:
+		if (u->mcr & 16) /* loopback */
+			return ((u->mcr & 2) << 3) | ((u->mcr & 1) << 5) |
+			       ((u->mcr & 12) << 4);
+		return 0xb0;
+	default: return u->scratch;
+	}
+}
+
+static enum hype_io uart_write(struct hype_uart *u, int reg, uint8_t ch)
+{
+	switch (reg) {
+	case 0:
+		if (u->count == sizeof(u->output)) {
+			u->full = 1;
+			return IO_WAIT;
+		}
+		u->tx_pending = 1;
+		if (ch != '\r') {
+			u->output[u->count++] = ch;
+			if (ch == '\n')
+				u->column = 0;
+			else if (u->column < sizeof(u->line))
+				u->line[u->column++] = ch;
+		}
+		break;
+	case 1:
+		if ((ch & 2) && !(u->ier & 2))
+			u->tx_pending = 1;
+		u->ier = ch & 15;
+		break;
+	case 3: u->lcr = ch; break;
+	case 4: u->mcr = ch; break;
+	case 7: u->scratch = ch; break;
+	}
+	return IO_DONE;
+}
+
+/* The 8254 runs at 1.193182 MHz. Channel 0 drives IRQ0 and channel 2
+ * is used to calibrate the TSC through the speaker gate. */
+static uint64_t elapsed(struct hype_pages *p, unsigned int n)
+{
+	uint64_t ticks = hype_ticks() - p->pit[n].start;
+
+	/* Divide first for long pauses while a domain is detached. */
+	return ((ticks / p->khz) * 1193182 +
+		(ticks % p->khz) * 1193182 / p->khz) / 1000;
+}
+
+static uint16_t counter(struct hype_pages *p, unsigned int n)
+{
+	unsigned int period = p->pit[n].reload ?: 65536;
+	return period - elapsed(p, n) % period;
+}
+
+static uint8_t pit(struct hype_pages *p, int n, int read, uint8_t ch)
+{
+	if (n == 3) {
+		n = ch >> 6;
+		if (read || n == 3)
+			return 0;
+		if (ch & 0x30) {
+			p->pit[n].mode = (ch >> 1) & 7;
+			p->pit[n].writing = 0;
+		}
+		p->pit[n].reading = 0;
+		p->pit[n].latch = counter(p, n);
+	} else if (read) {
+		p->pit[n].reading ^= 1;
+		if (p->pit[n].reading)
+			return p->pit[n].latch;
+		ch = p->pit[n].latch >> 8;
+		p->pit[n].latch = counter(p, n);
+		return ch;
+	} else if (!p->pit[n].writing) {
+		p->pit[n].reload = ch;
+		p->pit[n].writing = 1;
+	} else {
+		p->pit[n].reload |= ch << 8;
+		p->pit[n].writing = 0;
+		p->pit[n].start = hype_ticks();
+		p->pit[n].latch = p->pit[n].reload;
+	}
+	return 0;
+}
+
+static uint8_t pic(struct hype_pages *p, int port, int read, uint8_t ch)
+{
+	int n = port >= 0xa0;
+
+	if (read)
+		return (port & 1) ? p->pic[n].mask : p->pic[n].isr;
+	if (!(port & 1)) {
+		if (ch & 0x10) {
+			p->pic[n].step = 1;
+			p->pic[n].isr = 0;
+		} else if (ch & 0x20) {
+			p->pic[n].isr = 0;
+		}
+	} else if (p->pic[n].step) {
+		if (p->pic[n].step == 1)
+			p->pic[n].base = ch & 0xf8;
+		p->pic[n].step = (p->pic[n].step + 1) & 3;
+	} else {
+		p->pic[n].mask = ch;
+	}
+	return 0;
+}
+
+/* At most one interrupt in service. Coalesce ticks while detached. */
+int hype_irq(struct hype_pages *p)
+{
+	uint64_t period, delta;
+	int irq;
+
+	if (p->pic[0].isr)
+		return -1;
+	period = (p->pit[0].reload ?: 65536) * 1000UL * p->khz / 1193182;
+	delta = hype_ticks() - p->pit[0].start;
+	if (!(p->pic[0].mask & 1) && p->pit[0].start && period && delta >= period) {
+		irq = 0;
+		/* Preserve the phase across late exits and coalesce missed edges. */
+		if (p->pit[0].mode)
+			p->pit[0].start += delta - delta % period;
+		else
+			p->pit[0].start = 0;
+	} else if (!(p->pic[0].mask & 16) && iir(&p->uart) != 1) {
+		irq = 4;
+	} else {
+		return -1;
+	}
+	p->pic[0].isr = 1 << irq;
+	return p->pic[0].base + irq;
+}
+
+enum hype_io hype_io(struct hype_pages *p, uint16_t port, int read)
+{
+	struct hype_uart *u = &p->uart;
+	uint8_t ch = p->regs.rax;
+
+	if (port >= 0x3f8 && port <= 0x3ff) {
+		int reg = port - 0x3f8;
+
+		if (reg < 2 && (u->lcr & 0x80))
+			ch = !reg;
+		else if (read)
+			ch = uart_read(u, reg);
+		else
+			return uart_write(u, reg, ch);
+	} else if (port == 0x20 || port == 0x21 || port == 0xa0 || port == 0xa1) {
+		ch = pic(p, port, read, ch);
+	} else if (!p->legacy) {
+		return IO_ERROR;
+	} else if (port == 0x70 && !read) {
+		p->cmos = ch & 0x7f;
+	} else if (port == 0x71) {
+		switch (p->cmos) {
+		case 7: case 8: ch = 1; break;
+		case 9: ch = 0x26; break;
+		case 11: ch = 2; break;
+		default: ch = 0;
+		}
+	} else if (port >= 0x40 && port <= 0x43) {
+		ch = pit(p, port - 0x40, read, ch);
+	} else if (port == 0x61) {
+		if (!read)
+			p->speaker = ch & 3;
+		ch = p->speaker | ((elapsed(p, 2) >= (p->pit[2].reload ?: 65536)) << 5);
+	} else {
+		/* Unpopulated ISA ports float high. Never pass through I/O. */
+		ch = 0xff;
+	}
+	if (read)
+		p->regs.rax = (p->regs.rax & ~0xffUL) | ch;
+	return IO_DONE;
+}

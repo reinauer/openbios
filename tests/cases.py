@@ -327,7 +327,7 @@ def test_hype_domains(t):
             equal(number(c, 'depth'), 0, 'host stack depth')
 
         expect('0 start-domain', 'No such domain')
-        expect('d# 16 mb create-domain', '32 to 128')
+        expect('d# 16 mb create-domain', '32 to 256')
         expect('d# 64 mb create-domain', 'Created domain 1')
         expect('d# 64 mb create-domain', 'Created domain 2')
         expect('d# 32 mb create-domain', 'Not enough domain RAM')

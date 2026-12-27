@@ -50,7 +50,11 @@
 	.globl hype_svm_enter
 hype_svm_enter:
 	save_host
+	movq	%rdx, %rax
+	vmsave	%rax
 	movq	%rdi, %rax	/* SVM saves guest RAX in the VMCB */
+	vmload	%rax
+	pushq	%rdx
 	load_guest
 	/* V_INTR_MASKING uses the host IF saved by VMRUN. GIF keeps
 	 * host interrupts blocked until we restore the firmware IF. */
@@ -58,6 +62,9 @@ hype_svm_enter:
 	sti
 	vmrun	%rax
 	cli
+	vmsave	%rax
+	popq	%rax
+	vmload	%rax
 	stgi
 	jmp	save_guest
 
