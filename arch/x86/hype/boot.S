@@ -14,5 +14,6 @@ guest_entry:
 	movl	%r8d, guest_disk(%rip)
 	movl	%r9d, guest_net(%rip)
 	movl	%r10d, guest_hvc(%rip)
+	movl	%r11d, guest_autoboot(%rip)
 	movq	%cr3, %rdi
 	jmp	amd64_restart		/* install the Linux-compatible GDT */

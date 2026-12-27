@@ -158,6 +158,38 @@ def check(c, disk=False, verify=False, network=False, hvc=False, service=False):
     expect('hype-test', 'unmapped read trapped ok.')
 
 
+def check_control(c):
+    """Boot Linux on a disk service using only delegated commands."""
+    def expect(command, result):
+        out = c.command(command, 60)
+        if result not in out:
+            raise RuntimeError(f'{command!r} returned {out!r}')
+
+    c.boot()
+    expect('d# 32 mb create-domain', 'Created domain 1')
+    expect('1 d# 160 mb grant-control', 'Control granted')
+    expect('1 start-domain', 'Domain started')
+    expect('1 console', 'OF Hype guest')
+    expect('d# 32 ctl-create . d# 128 ctl-create .', ' 2 3  ok')
+    expect('2 3 ctl-disk .', ' 1  ok')
+    expect('2 ctl-start . 3 ctl-boot .', ' 1 1  ok')
+    expect('detach', 'Detached from domain 1')
+    start = len(c.log)
+    c.send('3 console')
+    c.wait(re.compile(rb'OF Hype Linux ready.*# ', re.S), 90, start)
+    c.key('cat /sys/block/vda/size\r', '\n32768\r\n')
+    start = len(c.log)
+    c.key('\x1d', 'Detached from domain 3')
+    c.wait(PROMPT, 10, start)
+    expect('1 console', 'Ctrl-]')
+    expect('3 ctl-stop . 3 ctl-destroy .', ' 1 1  ok')
+    expect('2 ctl-stop . 2 ctl-destroy .', ' 1 1  ok')
+    expect('detach', 'Detached from domain 1')
+    expect('1 stop-domain', 'Domain stopped')
+    expect('1 destroy-domain', 'Domain destroyed')
+    expect('hype-test', 'unmapped read trapped ok.')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('-b', '--build', type=Path, default=Path('obj-hype'))
@@ -166,6 +198,8 @@ def main():
     parser.add_argument('--qemu', default='qemu-system-x86_64')
     parser.add_argument('--hvc', action='store_true',
                         help='test Linux on the virtio console in domain 1')
+    parser.add_argument('--control', action='store_true',
+                        help='launch Linux and a block server from a control guest')
     parser.add_argument('--service', action='store_true',
                         help='give the second Linux guest a disk served by a third guest')
     parser.add_argument('--network', action='store_true',
@@ -174,6 +208,8 @@ def main():
                         help='writable raw ext2 image (tests modify only a temporary copy)')
     parser.add_argument('kernel', type=Path)
     args = parser.parse_args()
+    if args.control and (args.disk or args.network or args.service or args.hvc or args.interactive):
+        parser.error('--control runs a standalone test')
     if args.service:
         args.network = True
     build = args.build / 'obj-amd64'
@@ -191,6 +227,8 @@ def main():
     def run(verify=False):
         with Console(command) as c:
             try:
+                if args.control:
+                    return check_control(c)
                 check(c, bool(args.disk), verify, args.network and not verify,
                       args.hvc, args.service and not verify)
             finally:

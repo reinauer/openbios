@@ -7,6 +7,7 @@
 #include "libc/string.h"
 #include "hype-dict.h"
 
+uint32_t guest_autoboot;
 uint32_t guest_khz, guest_image_size, guest_disk, guest_net, guest_hvc; /* set by boot.S */
 
 void collect_sys_info(struct sys_info *info)
@@ -65,6 +66,29 @@ static ucell channel(ucell op, ucell arg)
 	asm volatile("hlt" : "+c"(arg) : "a"(GUEST_MAGIC), "d"(op) : "memory");
 	return arg;
 }
+
+/* Only register values cross the control boundary. Return zero for a
+ * denied or invalid request. The host decides who owns each target. */
+static void control(enum hype_command op)
+{
+	ucell second = op >= CTL_CHANNEL ? POP() : 0;
+	ucell arg = POP();
+
+	asm volatile("hlt" : "+c"(arg) : "a"(GUEST_MAGIC), "d"(HYPE_CONTROL),
+		     "S"((ucell)op), "D"(second) : "memory");
+	PUSH(arg);
+}
+
+static void ctl_create(void) { control(CTL_CREATE); }
+static void ctl_state(void) { control(CTL_STATE); }
+static void ctl_start(void) { control(CTL_START); }
+static void ctl_stop(void) { control(CTL_STOP); }
+static void ctl_reset(void) { control(CTL_RESET); }
+static void ctl_destroy(void) { control(CTL_DESTROY); }
+static void ctl_boot(void) { control(CTL_BOOT); }
+static void ctl_channel(void) { control(CTL_CHANNEL); }
+static void ctl_network(void) { control(CTL_NETWORK); }
+static void ctl_disk(void) { control(CTL_DISK); }
 
 static void channel_peer(void)
 {
@@ -138,11 +162,23 @@ void hype_init(void)
 		PUSH(HYPE_HVC_IRQ);
 		feval("to hvc-irq to hvc-base");
 	}
+	if (guest_autoboot && guest_image_size)
+		feval("true to guest-autoboot?");
 	PUSH(sys_info.boot_arg);
 	feval("to guest-id");
 	bind_func("(ramdisk)", ramdisk);
 	if (guest_image_size)
 		bind_func("(linux-args)", boot_args);
+	bind_func("ctl-create", ctl_create);
+	bind_func("ctl-state", ctl_state);
+	bind_func("ctl-start", ctl_start);
+	bind_func("ctl-stop", ctl_stop);
+	bind_func("ctl-reset", ctl_reset);
+	bind_func("ctl-destroy", ctl_destroy);
+	bind_func("ctl-boot", ctl_boot);
+	bind_func("ctl-channel", ctl_channel);
+	bind_func("ctl-network", ctl_network);
+	bind_func("ctl-disk", ctl_disk);
 	bind_func("channel-peer", channel_peer);
 	bind_func("send-message", send_message);
 	bind_func("receive-message", receive_message);

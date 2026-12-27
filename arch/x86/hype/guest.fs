@@ -31,6 +31,7 @@ new-device
 finish-device
 device-end
 
+false value guest-autoboot?
 0 value disk-base
 0 value disk-irq
 0 value net-base
@@ -68,7 +69,12 @@ device-end
 
 :noname
   set-defaults
-  " false" " auto-boot?" $set-detected
+  guest-autoboot? if
+    " true" " auto-boot?" $set-detected
+    " boot" " boot-command" $set-detected
+  else
+    " false" " auto-boot?" $set-detected
+  then
   " (linux-args)" $find if
     execute " boot-file" $set-detected
     " /ramdisk" " boot-device" $set-detected

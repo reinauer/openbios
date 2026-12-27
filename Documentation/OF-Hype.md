@@ -71,6 +71,7 @@ destruction.
 | `show-domains` | List IDs, states, memory sizes and vCPU counts. |
 | `1 d# 16 mb attach-ramdisk` | Allocate a private, initially blank 16 MiB virtio disk. |
 | `1 use-hvc` | Switch the Linux console to virtio on the next boot. |
+| `1 d# 160 mb grant-control` | Allow a fresh domain to manage up to 160 MiB of child RAM. |
 | `1 2 serve-disk` | Dedicate domain 1 to serving a 16 MiB RAM disk to domain 2. |
 | `1 attach-disk virtio0` | Give a new or reset domain read/write access to a host block device. |
 | `1 2 link-network` | Connect two cold domains with a private Ethernet link. |
@@ -81,6 +82,61 @@ destruction.
 | `1 show-registers` | Show the last exit, registers and preemption count. |
 | `1 reset-domain` | Clear guest RAM and CPU state, retaining the ID and allocation in stopped state. |
 | `1 destroy-domain` | Clear a stopped or faulted domain and free its slot. |
+
+## Boot Linux from a control guest
+
+Start the interactive Linux launcher with the supplied bzImage. At the
+host prompt create a small OpenBIOS domain and give it a memory budget.
+
+```forth
+d# 32 mb create-domain
+1 d# 160 mb grant-control
+1 start-domain
+1 console
+```
+
+At the **guest 1** prompt, create a disk service and a Linux guest.
+`ctl-create` takes a count in MiB. It returns a domain ID. These commands
+assume the first two free slots are 2 and 3.
+
+```forth
+d# 32 ctl-create .
+d# 128 ctl-create .
+2 3 ctl-disk .
+2 ctl-start .
+3 ctl-boot .
+```
+
+The last three commands should each print `1`. Detach with **Ctrl-]**
+and enter `3 console` on the host. Linux boots automatically. Check
+`cat /sys/block/vda/size` for the service disk. To remove both guests,
+detach, enter `1 console` and run the following in the control guest.
+
+```forth
+3 ctl-stop . 3 ctl-destroy .
+2 ctl-stop . 2 ctl-destroy .
+```
+
+| Control guest word | Result |
+| --- | --- |
+| `d# 64 ctl-create` | Allocate a stopped child. Return its ID. |
+| `2 ctl-state` | Return 1 for stopped, 2 for running or 3 for faulted. |
+| `2 ctl-start` | Enter guest firmware or resume an existing session. |
+| `2 ctl-boot` | Start a cold guest and boot the supplied Linux image. |
+| `2 ctl-stop` | Suspend a running child. |
+| `2 ctl-reset` | Cold reset a child. |
+| `2 ctl-destroy` | Release a stopped or faulted child. |
+| `2 3 ctl-channel` | Connect two children with a message channel. |
+| `2 3 ctl-network` | Connect two children with Ethernet. |
+| `2 3 ctl-disk` | Make child 2 serve a disposable disk to child 3. |
+
+Actions return 1 for success. All calls return zero for an invalid or
+unauthorized request. These OpenBIOS words use register arguments and
+a tagged HLT exit. They do not grant PCI or host disk access. The budget
+is a ceiling on child RAM and does not reserve space in the pool. Only
+the host can appoint a controller. Resetting, destroying or faulting a
+controller returns its surviving children to host management. Reusing
+the controller's ID grants no authority over them.
 
 ## Inspect domain state from Open Firmware
 
@@ -484,6 +540,7 @@ After building the test payload, run either Linux test from the checkout.
 
 ```sh
 python3 tests/hype/linux.py obj-hype/linux/bzImage
+python3 tests/hype/linux.py --control obj-hype/linux/bzImage
 python3 tests/hype/linux.py --hvc --service --disk obj-hype/linux/blank.ext2 obj-hype/linux/bzImage
 python3 tests/hype/bochs.py -b obj-hype --hvc --linux obj-hype/linux/bzImage /path/to/Bochs/bochs
 ```

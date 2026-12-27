@@ -18,7 +18,8 @@ enum state { FREE, STOPPED, RUNNING, FAULTED };
 struct domain {
 	struct hype_pages cpu;
 	struct hype_disk disk;
-	struct domain *peer;
+	struct domain *peer, *owner;
+	unsigned long budget;
 	int service;
 	uint64_t requests;
 	uint8_t tx[PAGE_SIZE] __attribute__((aligned(PAGE_SIZE)));
@@ -43,7 +44,7 @@ static char message[768];
 static const char *const names[] = { "free", "stopped", "running", "faulted" };
 static struct snapshot {
 	char state[8], role[8];
-	uint32_t memory, cpus, disk, network, peer, pending, sent;
+	uint32_t memory, cpus, disk, network, peer, pending, sent, owner, budget;
 } views[DOMAINS];
 
 static void publish(void)
@@ -57,11 +58,15 @@ static void publish(void)
 		memset(v, 0, sizeof(*v));
 		/* Fixed-width, NUL-terminated properties stay valid across reuse. */
 		strcpy(v->state, d->state ? names[d->state] : "unbound");
-		strcpy(v->role, !d->state ? "unbound" : d->service ? "service" : "general");
+		strcpy(v->role, !d->state ? "unbound" : d->service ? "service" :
+		       d->budget ? "control" : "general");
 		if (!d->state)
 			continue;
 		v->memory = __cpu_to_be32(d->size / MIB);
 		v->cpus = __cpu_to_be32(1);
+		v->budget = __cpu_to_be32(d->budget / MIB);
+		if (d->owner)
+			v->owner = __cpu_to_be32(d->owner - domains + 1);
 		v->pending = __cpu_to_be32(d->pending);
 		v->sent = __cpu_to_be32((uint32_t)d->sent);
 		for (j = 0; j < DOMAINS; j++) {
@@ -111,6 +116,8 @@ static void init_tree(void)
 		field("role", v->role, sizeof(v->role));
 		field("memory-mib", &v->memory, sizeof(v->memory));
 		field("vcpus", &v->cpus, sizeof(v->cpus));
+		field("managed-by", &v->owner, sizeof(v->owner));
+		field("control-budget-mib", &v->budget, sizeof(v->budget));
 		field("disk-server", &v->disk, sizeof(v->disk));
 		field("network-peer", &v->network, sizeof(v->network));
 		fword("finish-device");
@@ -344,21 +351,26 @@ static struct domain *lookup(ucell id)
 	return &domains[id - 1];
 }
 
-static void link_domains(void)
+static const char *do_link_domains(struct domain *a, struct domain *b)
 {
-	struct domain *b = lookup(POP());
-	struct domain *a = lookup(POP());
-
 	if (!a || !b || a == b)
-		return push_str("Need two distinct domains");
+		return "Need two distinct domains";
 	if (a->peer || b->peer)
-		return push_str("Channel already connected");
+		return "Channel already connected";
 	if (a->service || b->service || a->state != STOPPED || b->state != STOPPED ||
 	    a->cpu.initialized || b->cpu.initialized)
-		return push_str("Link before first start or after reset");
+		return "Link before first start or after reset";
 	a->peer = b;
 	b->peer = a;
-	push_str("Channel connected");
+	return NULL;
+}
+
+static void link_domains(void)
+{
+	struct domain *second = lookup(POP());
+	const char *error = do_link_domains(lookup(POP()), second);
+
+	push_str(error ?: "Channel connected");
 }
 
 static void wake(struct domain *d)
@@ -455,22 +467,27 @@ static void channel_call(struct domain *d)
 }
 
 /* A cable has exactly two endpoints and no host or external port. */
-static void link_network(void)
+static const char *do_link_network(struct domain *a, struct domain *b)
 {
-	struct domain *b = lookup(POP());
-	struct domain *a = lookup(POP());
-
 	if (!a || !b || a == b)
-		return push_str("Need two distinct domains");
+		return "Need two distinct domains";
 	if (a->cpu.net_peer || b->cpu.net_peer)
-		return push_str("Network already connected");
+		return "Network already connected";
 	if (a->service || b->service || a->state != STOPPED || b->state != STOPPED ||
 	    a->cpu.initialized || b->cpu.initialized)
-		return push_str("Link before first start or after reset");
+		return "Link before first start or after reset";
 	a->cpu.ethernet = b->cpu.ethernet = 1;
 	a->cpu.net_peer = &b->cpu;
 	b->cpu.net_peer = &a->cpu;
-	push_str("Network connected");
+	return NULL;
+}
+
+static void link_network(void)
+{
+	struct domain *second = lookup(POP());
+	const char *error = do_link_network(lookup(POP()), second);
+
+	push_str(error ?: "Network connected");
 }
 
 static void unplug(struct domain *d)
@@ -495,25 +512,30 @@ static void unlink_network(void)
 
 /* Wire a single client to a dedicated, initially blank block server.
  * The disk belongs to the service guest and disappears with it. */
-static void serve_disk(void)
+static const char *do_serve_disk(struct domain *server, struct domain *client)
 {
-	struct domain *client = lookup(POP());
-	struct domain *server = lookup(POP());
-
 	if (!server || !client || server == client)
-		return push_str("Need two distinct domains");
+		return "Need two distinct domains";
 	if (server->state != STOPPED || client->state != STOPPED ||
 	    server->cpu.initialized || client->cpu.initialized)
-		return push_str("Link before first start or after reset");
-	if (server->service || server->disk.sectors || server->peer ||
+		return "Link before first start or after reset";
+	if (server->service || server->budget || server->disk.sectors || server->peer ||
 	    server->cpu.ethernet || server->cpu.use_hvc ||
 	    client->service || client->disk.sectors)
-		return push_str("Need an unused server and a diskless client");
+		return "Need an unused server and a diskless client";
 	server->service = 1;
 	client->disk.remote = 1;
 	client->disk.server = server;
 	client->disk.sectors = SERVICE_BYTES / 512;
-	push_str("Disk service connected");
+	return NULL;
+}
+
+static void serve_disk(void)
+{
+	struct domain *second = lookup(POP());
+	const char *error = do_serve_disk(lookup(POP()), second);
+
+	push_str(error ?: "Disk service connected");
 }
 
 static void revoke_service(struct domain *server)
@@ -569,6 +591,33 @@ int hype_disk_request(struct hype_disk *disk, uint64_t sector, void *buf,
 	return 1;
 }
 
+/* Revoke authority before an ID can be reused. Surviving children stay
+ * available to the host, even if their controller has faulted. */
+static void revoke_control(struct domain *d)
+{
+	unsigned int i;
+
+	d->budget = 0;
+	for (i = 0; i < DOMAINS; i++)
+		if (domains[i].owner == d)
+			domains[i].owner = NULL;
+}
+
+static void grant_control(void)
+{
+	ucell size = POP();
+	struct domain *d = lookup(POP());
+
+	if (!d || d->state != STOPPED || d->cpu.initialized ||
+	    d->owner || d->budget || d->service)
+		return push_str("Need a fresh host-owned domain");
+	if (size < 32 * MIB || size > limit - pool || size % MIB)
+		return push_str("Invalid control budget");
+	d->budget = size;
+	push_str("Control granted");
+}
+
+static ucell manage(struct domain *caller);
 static int in_run;
 
 static const char *run(struct domain *d)
@@ -593,7 +642,13 @@ static const char *run(struct domain *d)
 	if (!error && d->cpu.kick)
 		hype_virtio_service(&d->cpu);
 	if (!error && d->cpu.channel_call) {
-		channel_call(d);
+		if (d->cpu.regs.rdx == HYPE_CONTROL) {
+			d->cpu.channel_call = 0;
+			d->cpu.preempted = 1;
+			d->cpu.regs.rcx = manage(d);
+		} else {
+			channel_call(d);
+		}
 		publish();
 	}
 	if (error) {
@@ -602,6 +657,7 @@ static const char *run(struct domain *d)
 		d->cpu.online = 0;
 		d->state = FAULTED;
 		d->fault = error;
+		revoke_control(d);
 		publish();
 	}
 	in_run = 0;
@@ -648,15 +704,14 @@ static void idle(void)
 	background(NULL);
 }
 
-static void create_domain(void)
+static const char *create(ucell size, struct domain **result)
 {
-	ucell size = POP();
 	unsigned int i;
 
 	if (!backend)
-		return push_str("Virtualization unavailable");
+		return "Virtualization unavailable";
 	if (size < 32 * MIB || size > MAX_MB * MIB || size % MIB)
-		return push_str("Use 32 to 256 whole MiB");
+		return "Use 32 to 256 whole MiB";
 	for (i = 0; i < DOMAINS; i++) {
 		struct domain *d = &domains[i];
 
@@ -664,13 +719,24 @@ static void create_domain(void)
 			continue;
 		d->ram = allocate(size);
 		if (!d->ram)
-			return push_str("Not enough domain RAM");
+			return "Not enough domain RAM";
 		d->size = size;
 		d->state = STOPPED;
-		snprintf(message, sizeof(message), "Created domain %u", i + 1);
-		return push_str(message);
+		*result = d;
+		return NULL;
 	}
-	push_str("Domain table full");
+	return "Domain table full";
+}
+
+static void create_domain(void)
+{
+	struct domain *d;
+	const char *error = create(POP(), &d);
+
+	if (error)
+		return push_str(error);
+	snprintf(message, sizeof(message), "Created domain %u", (unsigned)(d - domains + 1));
+	push_str(message);
 }
 
 static int disk_property(ihandle_t ih, const char *name, ucell *value)
@@ -735,6 +801,8 @@ static void attach_disk(void)
 		return push_str("Reset the domain first");
 	if (d->disk.sectors)
 		return push_str("Disk already assigned");
+	if (d->owner)
+		return push_str("Host disks require host-owned domains");
 	if (!len || !sys_info.module_size || sys_info.module_size > 8 * MIB ||
 	    d->size < 64 * MIB)
 		return push_str("Need a disk path, kernel and at least 64 MiB");
@@ -776,6 +844,14 @@ static void show_domains(void)
 	push_str(message);
 }
 
+static void start(struct domain *d)
+{
+	if (!d->cpu.initialized)
+		prepare(d);
+	d->state = RUNNING;
+	d->cpu.online = 1;
+}
+
 static void start_domain(void)
 {
 	struct domain *d = lookup(POP());
@@ -785,12 +861,15 @@ static void start_domain(void)
 		return push_str("No such domain");
 	if (d->state != STOPPED)
 		return push_str("Domain is not stopped");
-	if (!d->cpu.initialized)
-		prepare(d);
-	d->state = RUNNING;
-	d->cpu.online = 1;
+	start(d);
 	error = d->service || d->cpu.initialized ? NULL : run(d);
 	push_str(error ? error : "Domain started");
+}
+
+static void stop(struct domain *d)
+{
+	d->state = STOPPED;
+	d->cpu.online = 0;
 }
 
 static void stop_domain(void)
@@ -799,17 +878,13 @@ static void stop_domain(void)
 
 	if (!d || d->state != RUNNING)
 		return push_str(d ? "Domain is not running" : "No such domain");
-	d->state = STOPPED;
-	d->cpu.online = 0;
+	stop(d);
 	push_str("Domain stopped");
 }
 
-static void reset_domain(void)
+static void cold_reset(struct domain *d)
 {
-	struct domain *d = lookup(POP());
-
-	if (!d)
-		return push_str("No such domain");
+	revoke_control(d);
 	disconnect(d);
 	unplug(d);
 	revoke_service(d);
@@ -823,6 +898,15 @@ static void reset_domain(void)
 	d->turns = d->dropped = 0;
 	d->fault = NULL;
 	d->state = STOPPED;
+}
+
+static void reset_domain(void)
+{
+	struct domain *d = lookup(POP());
+
+	if (!d)
+		return push_str("No such domain");
+	cold_reset(d);
 	push_str("Domain reset");
 }
 
@@ -854,12 +938,9 @@ static void show_registers(void)
 	push_str(message);
 }
 
-static void destroy_domain(void)
+static void destroy(struct domain *d)
 {
-	struct domain *d = lookup(POP());
-
-	if (!d || d->state == RUNNING)
-		return push_str(d ? "Stop the domain first" : "No such domain");
+	revoke_control(d);
 	disconnect(d);
 	unplug(d);
 	revoke_service(d);
@@ -869,7 +950,87 @@ static void destroy_domain(void)
 		clear_range(d->disk.image, d->disk.sectors * 512);
 	clear_range(d->ram, d->size);
 	memset(d, 0, sizeof(*d));
+}
+
+static void destroy_domain(void)
+{
+	struct domain *d = lookup(POP());
+
+	if (!d || d->state == RUNNING)
+		return push_str(d ? "Stop the domain first" : "No such domain");
+	destroy(d);
 	push_str("Domain destroyed");
+}
+
+/* Called after leaving the requesting VM. Never enter another VM here.
+ * Only a host grant creates authority. Neither guest IDs nor properties
+ * confer access, and no operation grants a host device. */
+static ucell manage(struct domain *caller)
+{
+	struct hype_regs *r = &caller->cpu.regs;
+	struct domain *d, *peer;
+	unsigned int i;
+	ucell left = caller->budget;
+
+	if (!left)
+		return 0;
+	if (r->rsi == CTL_CREATE) {
+		for (i = 0; i < DOMAINS; i++)
+			if (domains[i].owner == caller)
+				left -= domains[i].size;
+		if (r->rcx > left / MIB || create(r->rcx * MIB, &d))
+			return 0;
+		d->owner = caller;
+		return d - domains + 1;
+	}
+	d = lookup(r->rcx);
+	if (!d || d->owner != caller)
+		return 0;
+	switch (r->rsi) {
+	case CTL_STATE:
+		return d->state;
+	case CTL_BOOT:
+		if (d->service || d->cpu.initialized || d->size < 64 * MIB ||
+		    !sys_info.module_size || sys_info.module_size > 8 * MIB)
+			return 0;
+		/* fall through */
+	case CTL_START:
+		if (d->state != STOPPED)
+			return 0;
+		start(d);
+		if (r->rsi == CTL_BOOT)
+			d->cpu.regs.r11 = 1;
+		if (!d->cpu.initialized)
+			d->cpu.preempted = 1;
+		break;
+	case CTL_STOP:
+		if (d->state != RUNNING)
+			return 0;
+		stop(d);
+		break;
+	case CTL_RESET:
+		cold_reset(d);
+		break;
+	case CTL_DESTROY:
+		if (d->state == RUNNING)
+			return 0;
+		destroy(d);
+		break;
+	case CTL_CHANNEL:
+	case CTL_NETWORK:
+	case CTL_DISK:
+		peer = lookup(r->rdi);
+		if (!peer || peer->owner != caller)
+			return 0;
+		if (r->rsi == CTL_CHANNEL)
+			return !do_link_domains(d, peer);
+		if (r->rsi == CTL_NETWORK)
+			return !do_link_network(d, peer);
+		return !do_serve_disk(d, peer);
+	default:
+		return 0;
+	}
+	return 1;
 }
 
 /* ( id ch|-1|-2 -- action addr len )
@@ -906,6 +1067,11 @@ static void console(void)
 	}
 	if (ch == -2)
 		background(d);
+	/* A background controller may have stopped the attached child. */
+	if (d->state != RUNNING) {
+		PUSH(0);
+		return push_str("Domain is no longer running");
+	}
 	if (ch != -1) {
 		if (ch >= 0 && (uint8_t)(u->tail + 1) != u->head)
 			u->input[u->tail++] = ch;
@@ -949,6 +1115,7 @@ void hype_domains_init(const struct hype_backend *b)
 	bind_func("(unlink-domain)", unlink_domain);
 	bind_func("(show-channels)", show_channels);
 	bind_func("(use-hvc)", use_hvc);
+	bind_func("(grant-control)", grant_control);
 	bind_func("(serve-disk)", serve_disk);
 	bind_func("(attach-ramdisk)", attach_ramdisk);
 	bind_func("(attach-disk)", attach_disk);

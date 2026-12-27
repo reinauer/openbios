@@ -24,6 +24,7 @@
 #define HYPE_WAIT	6
 #define HYPE_ACK	7
 #define HYPE_DISK_DONE	8
+#define HYPE_CONTROL	9
 /* Private GPAs of the flat block service guest. */
 #define SERVICE_BUFFER	0x100000
 #define SERVICE_STORE	0x800000
@@ -38,6 +39,11 @@
 #define PAGE_SIZE	4096
 #define MSR_EFER	0xc0000080
 #define CR4_PAE		(1UL << 5)
+
+enum hype_command {
+	CTL_CREATE = 1, CTL_STATE, CTL_START, CTL_STOP, CTL_RESET,
+	CTL_DESTROY, CTL_BOOT, CTL_CHANNEL, CTL_NETWORK, CTL_DISK
+};
 
 /* Stack pointer, instruction pointer and flags live in the VMCB/VMCS.
  * Keep the remaining register order in sync with entry.S. */

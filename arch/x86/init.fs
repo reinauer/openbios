@@ -67,6 +67,7 @@ device-end
 : unlink-domain ( id -- ) " (unlink-domain)" (hype-command) ;
 : show-channels ( -- ) cr " (show-channels)" (hype-command) ;
 : use-hvc ( id -- ) " (use-hvc)" (hype-command) ;
+: grant-control ( id bytes -- ) " (grant-control)" (hype-command) ;
 : serve-disk ( server client -- ) " (serve-disk)" (hype-command) ;
 : attach-ramdisk ( id bytes -- ) " (attach-ramdisk)" (hype-command) ;
 : attach-disk ( id "device" -- ) parse-word " (attach-disk)" (hype-command) ;

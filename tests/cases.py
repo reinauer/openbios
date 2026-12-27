@@ -341,6 +341,51 @@ def test_hype_service(t):
         equal(number(c, 'depth'), 0, 'stack depth')
 
 
+@case('hype-control', params=lambda m: (None,) if m.name == 'amd64-q35' else ())
+def test_hype_control(t):
+    """Manage a pair from a guest and revoke authority on slot reuse."""
+    require_hype(t)
+    with t.boot(['-accel', 'tcg', '-cpu', 'max,+svm,+npt,enforce']) as c:
+        def expect(cmd, result):
+            out = c.command(cmd, 60)
+            assert result in out, (cmd, out)
+
+        expect('d# 32 mb create-domain', 'Created domain 1')
+        expect('1 d# 64 mb grant-control', 'Control granted')
+        expect('1 start-domain', 'Domain started')
+        expect('1 console', 'OF Hype guest')
+        expect('1 ctl-stop . -1 ctl-create .', ' 0 0  ok')
+        expect('d# 32 ctl-create . d# 32 ctl-create .', ' 2 3  ok')
+        expect('d# 32 ctl-create .', ' 0  ok')
+        expect('2 1 ctl-network . 2 3 ctl-network .', ' 0 1  ok')
+        expect('2 3 ctl-channel . 2 ctl-boot .', ' 1 0  ok')
+        expect('2 ctl-start . 3 ctl-start .', ' 1 1  ok')
+        expect('2 ctl-state . 2 ctl-destroy .', ' 2 0  ok')
+        expect('detach', 'Detached from domain 1')
+        node = '/hypervisor/domains/dom2'
+        equal(cells(prop(c, node, 'managed-by')), [1], 'controller')
+        equal(cells(prop(c, node, 'network-peer')), [3], 'network peer')
+        expect('2 console', 'OF Hype guest')
+        expect('channel-peer . 3 ctl-stop . d# 32 ctl-create .', ' 3 0 0  ok')
+        expect('detach', 'Detached from domain 2')
+        expect('1 console', 'Ctrl-]')
+        expect('2 ctl-stop . 2 ctl-reset . 2 ctl-destroy .', ' 1 1 1  ok')
+        expect('d# 32 ctl-create .', ' 2  ok')
+        expect('detach', 'Detached from domain 1')
+        expect('2 d# 32 mb grant-control', 'Need a fresh host-owned domain')
+        expect('1 reset-domain', 'Domain reset')
+        equal(cells(prop(c, node, 'managed-by')), [0], 'revoked control')
+        expect('1 d# 32 mb grant-control', 'Control granted')
+        expect('1 start-domain', 'Domain started')
+        expect('1 console', 'OF Hype guest')
+        expect('2 ctl-start . 3 ctl-stop .', ' 0 0  ok')
+        expect('detach', 'Detached from domain 1')
+        expect('3 console', 'OF Hype guest')
+        expect('channel-peer .', ' 0  ok')
+        expect('detach', 'Detached from domain 3')
+        equal(number(c, 'depth'), 0, 'host stack depth')
+
+
 @case('hype-domains', params=lambda m: (None,) if m.name == 'amd64-q35' else ())
 def test_hype_domains(t):
     """Keep independent dictionaries alive across console and vCPU changes."""
