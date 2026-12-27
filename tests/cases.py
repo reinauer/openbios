@@ -4273,6 +4273,23 @@ def test_prep(t, kind):
         equal(number(c, 'load-base 405 + c@'), 5, 'code')
 
 
+@case('prep-elf', 'mac', params=lambda m: m.disks[:1])
+def test_prep_elf(t, kind):
+    """IBM's POWER machines have an ELF program in the PReP partition."""
+    prep = uuid.UUID('9e1a2d38-c612-4316-aa26-8b49521e5a8b')
+    code = bytes(range(256)) * 8
+    base = 0x1000000
+    program = b'\x7fELF' + bytes([1, 2, 1]) + bytes(9) + \
+        struct.pack('>HHIIIIIHHHHHH', 2, 20, 1, base + 0x10, 52, 0, 0,
+                    52, 32, 1, 0, 0, 0) + \
+        struct.pack('>8I', 1, 0x200, base, base, len(code), len(code), 5, 4)
+    program = program.ljust(0x200, b'\0') + code
+    with t.boot(t.disk(kind, image.gpt([(prep, program)]))) as c:
+        c.command('load hd:1')
+        equal(number(c, 'load-state >ls.entry @'), base + 0x10, 'entry')
+        equal(number(c, '%x c@' % (base + 5)), 5, 'code')
+
+
 def client_service(c):
     c.command('hex : cs ( ... name len -- ... ) " /openprom/client-services" '
               'find-package 0= abort" none" find-method 0= abort" none" '
