@@ -426,7 +426,11 @@ variable loader-list
   \ Open Firmware interpreter without switching into a client CPU context.
   load-state >ls.file-type @ fcode = if
     ." Evaluating FCode..." cr
+    \ A boot block can load a program and call init-program for it. It expects
+    \ that we start that program when it returns.
+    0 state-valid !
     " load-base" evaluate 1 byte-load
+    state-valid @ if recurse else true state-valid ! then
     exit
   then
   load-state >ls.file-type @ forth = if

@@ -378,7 +378,8 @@ def link_branches(code):
     return bytes(code)
 
 
-def load_fcode(t, console, name, node='fcode-test'):
+def tokenize(t, name):
+    """An FCode program from the source in fcode/."""
     source = os.path.join(HERE, 'fcode', name + '.fth')
     out = t.path(name + '.fc')
     if not shutil.which(os.environ.get('TOKE', 'toke')):
@@ -389,8 +390,11 @@ def load_fcode(t, console, name, node='fcode-test'):
     assert toke.returncode == 0, toke.stdout.decode('latin-1')
     with open(out, 'rb') as f:
         code = f.read()
-    if name == 'control':
-        code = link_branches(code)
+    return link_branches(code) if name == 'control' else code
+
+
+def load_fcode(t, console, name, node='fcode-test'):
+    code = tokenize(t, name)
     console.command('hex create fcode-test')
     for i in range(0, len(code), 16):
         console.command(' '.join('0%x c,' % b for b in code[i:i + 16]))
@@ -2766,6 +2770,26 @@ def test_nvram_reset(t):
         c.wait(re.compile(rb'(?s)OpenBIOS.*[\r\n]0 > $'), 60, start + 10)
         out = c.command('printenv boot-file')
         assert 'test-setting' in out, out
+
+
+@case('fcode-loader', 'sparc', 'pci')
+def test_fcode_loader(t):
+    """A boot block in FCode prepares a program, and go starts it. Boot blocks
+    for these machines store to load-base."""
+    with t.boot() as c:
+        code = tokenize(t, 'loader')
+        c.command('hex create block')
+        for i in range(0, len(code), 16):
+            c.command(' '.join('0%x c,' % b for b in code[i:i + 16]))
+        # A program can be Forth, which all machines understand
+        c.command('0 value runs')
+        program = b'\\ program\nruns 1+ to runs\n'
+        c.command('create next-program ' +
+                  ' '.join('0%x c,' % b for b in program))
+        c.command('block to load-base %x !load-size init-program' % len(code))
+        out = c.command('go')
+        assert 'FCode' in out and 'Forth' in out, out
+        equal(number(c, 'runs'), 1, 'starts of the program')
 
 
 @case('flash', 'flash')
