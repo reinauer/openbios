@@ -327,6 +327,17 @@ def test_hype_probe(t):
         equal(number(c, 'depth'), 0, 'probe stack depth')
 
 
+@case('hype-dma', params=lambda m: (None,) if m.name == 'amd64-q35' else ())
+def test_hype_dma(t):
+    """Verify an allowed and a denied DMA write inside QEMU."""
+    from hype.vtd import check_dma
+    require_hype(t)
+    args = ['-accel', 'tcg', '-cpu', 'max,+svm,+npt,enforce',
+            '-device', 'intel-iommu,intremap=on', '-device', 'edu,addr=5']
+    with t.boot(args) as c:
+        check_dma(c, number)
+
+
 @case('hype-service', params=lambda m: (None,) if m.name == 'amd64-q35' else ())
 def test_hype_service(t):
     """Exercise block I/O with the provider in a different guest."""

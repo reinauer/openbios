@@ -541,6 +541,13 @@ unsupported port and reclaims both allocations.
 tests/run.py -b obj-hype amd64-q35 -k hype --strict
 ```
 
+The `hype-dma` test creates a disposable Q35 machine with QEMU's EDU
+PCI endpoint. It installs four-level VT-d tables in that machine, checks
+a round trip and an attempted write to a read-only page, then changes a
+mapping and checks IOTLB invalidation. Only the test harness enables
+translation. This exercises QEMU's remapper from the host. It doesn't
+assign an endpoint to a guest or test interrupt remapping.
+
 For Intel, use a VMX-enabled [Bochs](https://github.com/bochs-emu/Bochs)
 build. The commands below use its in-tree binary and BIOS images
 (tested at revision `3ca212d`).
