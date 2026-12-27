@@ -2,6 +2,7 @@
 #include "config.h"
 #include "asm/types.h"
 #include "kernel/kernel.h"
+#include "libc/string.h"
 #include "kernel/stack.h"
 #include "libopenbios/arch.h"
 #include "libopenbios/console.h"
@@ -35,6 +36,39 @@ ucell hype_request(ucell op, ucell arg, ucell command, ucell peer)
 	box->arg = arg;
 	yield(op);
 	return box->arg;
+}
+
+/* Service mode runs before the interpreter or allocator starts. */
+static void serve(void)
+{
+	for (;;) {
+		unsigned long offset = box->command, length = box->arg;
+		void *store = (void *)(SERVICE_STORE + offset);
+
+		if (length > 65536 || offset > HYPE_SERVICE_SIZE - length)
+			arch_halt();
+		if (box->op)
+			memcpy(store, (void *)SERVICE_BUFFER, length);
+		else
+			memcpy((void *)SERVICE_BUFFER, store, length);
+		box->arg = 0;
+		yield(HYPE_DISK_DONE);
+	}
+}
+
+static void reg_read(void)
+{
+	ucell reg = POP();
+
+	PUSH(hype_request(HYPE_REG_READ, 0, reg, 0));
+}
+
+static void reg_write(void)
+{
+	ucell reg = POP();
+	ucell value = POP();
+
+	hype_request(HYPE_REG_WRITE, value, reg, 0);
 }
 
 static int transmit(int ch)
@@ -82,11 +116,18 @@ static void guest_init(void)
 	PUSH(box->id);
 	feval("to guest-id");
 	fword("set-memory-reg");
+	if (box->disk) {
+		bind_func("(hype-reg@)", reg_read);
+		bind_func("(hype-reg!)", reg_write);
+		fword("guest-disk");
+	}
 	device_end();
 }
 
 int openbios(void)
 {
+	if (box->service)
+		serve();
 	init_console((struct _console_ops){ .putchar = transmit });
 	heap_add_region((void *)0x1000000, 12UL << 20);
 	memmap_add(&sys_info, 0, box->size, MEMRANGE_RAM);

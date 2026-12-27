@@ -8,6 +8,6 @@ SECTIONS {
     . = ALIGN(16) + 65536;
     _stack_top = .;
     _end = .;
-    ASSERT(_end < 0x1000000, "guest overlaps heap")
+    ASSERT(_end < 0x100000, "guest overlaps service buffer")
     /DISCARD/ : { *(.comment* .note.* .eh_frame*) }
 }

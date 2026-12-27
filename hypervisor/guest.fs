@@ -12,3 +12,14 @@ include config.fs
   ['] guest-key to key
   ['] guest-status to status
 ; DIAG-initializer
+
+: guest-disk ( -- )
+  " /" find-device
+  new-device
+    " virtio" device-name
+    " openbios,hype-virtio" encode-string " compatible" property
+    0 encode-int " reg" property
+    " hype-blk" eval-fcode-module
+  finish-device
+  device-end
+;

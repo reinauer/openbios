@@ -9,7 +9,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from console import Console, ConsoleError
+from console import Console, ConsoleError, PROMPT
 
 PORTS = {
     'ppc64': ('power9-hv', 'powernv9', 'ppc64'),
@@ -91,11 +91,43 @@ def check(vm, arch, disabled):
             expect('receive-message type', 'reply ok')
         else:
             expect('channel-peer .', ' 0  ok')
+        start = len(vm.log)
         vm.key('\x1d', 'Detached from domain')
+        vm.wait(PROMPT, 10, start)
         expect(f'{i} show-registers', 'pc=')
         expect(f'{i} stop-domain', 'Domain stopped')
         expect(f'{i} destroy-domain', 'Domain destroyed')
+    check_disk(expect)
     expect('1 2 + .', '3  ok')
+
+
+def check_disk(expect):
+    for i in (1, 2):
+        expect('d# 32 mb create-domain', f'Created domain {i}')
+    expect('1 2 serve-disk', 'Disk service connected')
+    for i in (1, 2):
+        expect(f'{i} start-domain', 'Domain started')
+    expect('2 console', '[guest 2]')
+    expect('" disk" open-dev constant disk-ih', ' ok')
+    expect('h# 200 alloc-mem constant buf', ' ok')
+    expect('buf h# 200 h# 55 fill', ' ok')
+    expect('buf 1 1 " write-blocks" disk-ih $call-method .', ' 1  ok')
+    expect('buf h# 200 erase', ' ok')
+    read = 'buf 1 1 " read-blocks" disk-ih $call-method .'
+    expect('detach', 'Detached from domain 2')
+    expect('1 stop-domain', 'Domain stopped')
+    expect('2 console', '[guest 2]')
+    expect(read, ' 0  ok')
+    expect('detach', 'Detached from domain 2')
+    expect('1 start-domain', 'Domain started')
+    expect('2 console', '[guest 2]')
+    expect(read, ' 1  ok')
+    expect('buf c@ .', ' 55  ok')
+    expect('detach', 'Detached from domain 2')
+    expect('1 show-registers', 'requests=')
+    for i in (1, 2):
+        expect(f'{i} stop-domain', 'Domain stopped')
+        expect(f'{i} destroy-domain', 'Domain destroyed')
 
 
 def main():

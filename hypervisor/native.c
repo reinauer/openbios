@@ -84,6 +84,14 @@ static const char *step(struct hype_pages *p)
 		p->peer_id = box->peer;
 		p->channel_call = 1;
 		break;
+	case HYPE_REG_READ:
+	case HYPE_REG_WRITE:
+		if (!p->disk || box->command >= PAGE_SIZE || (box->command & 3))
+			return "Invalid disk register";
+		box->arg = hype_virtio_reg(p, &p->block, box->command,
+					   p->op == HYPE_REG_WRITE, box->arg);
+		p->preempted = 1;
+		break;
 	case HYPE_FLUSH:
 		p->preempted = 1;
 		if (sizeof(u->output) - u->count < sizeof(box->output))
@@ -112,8 +120,28 @@ static void copy_message(struct domain *from, struct domain *to, unsigned int le
 		memcpy(to->ram + HYPE_RX, from->tx, len);
 }
 
+/* The service has its own address space. Its private 16 MiB store
+ * never appears in a client mapping. The caller validated the range. */
+static const char *service_run(struct domain *d, uint64_t offset,
+			       uint32_t length, int write)
+{
+	struct hype_pages *p = &d->cpu;
+	struct mailbox *box = (void *)(d->ram + MAILBOX);
+
+	box->command = offset;
+	box->arg = length;
+	box->op = write;
+	if (enter(p) != TEST_CALL || p->arch.pc >= p->size - 4 ||
+	    box->op != HYPE_DISK_DONE || box->arg)
+		return "Disk service failed to complete";
+	p->initialized = 1;
+	p->arch.pc += 4;
+	return NULL;
+}
+
 static const struct hype_backend native = {
 	.name = native_name, .probe = native_probe, .run = step,
+	.service_run = service_run,
 	.revoke_page = revoke_page, .copy_message = copy_message,
 };
 
@@ -140,6 +168,11 @@ void hype_prepare(struct domain *d, unsigned int id)
 		memcpy(d->ram + HYPE_RX, d->peer->tx, d->pending);
 	box->id = id;
 	box->size = d->size;
+	box->service = d->service;
+	if (d->disk.sectors) {
+		d->cpu.disk = &d->disk;
+		box->disk = 1;
+	}
 }
 
 const char *hype_run(const struct hype_backend *b, struct hype_pages *p)

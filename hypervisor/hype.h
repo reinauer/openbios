@@ -5,6 +5,8 @@
 #include "asm/types.h"
 
 #define PAGE_SIZE 4096
+#define HYPE_SERVICE_SIZE 0x1000000
+#define SERVICE_BUFFER 0x100000
 #include "calls.h"
 #ifdef CONFIG_AMD64
 #include "hype-arch.h"

@@ -1,6 +1,7 @@
 \ tag: OF Hype virtio-mmio block controller
 \
-\ The virtual x86 board uses little-endian identity-mapped guest RAM.
+\ The PC board traps MMIO. Cooperative guests provide register words.
+\ Split queues are little-endian on every board.
 \ Use one synchronous request and the shared block-disk package.
 \ See COPYING for license details.
 
@@ -12,10 +13,22 @@ headerless
 0 value idx
 false value ready?
 
-: reg@ ( offset -- n ) regs + rl@ ;
-: reg! ( n offset -- ) regs + rl! ;
+: reg@ ( offset -- n )
+  regs if regs + rl@ else
+    " (hype-reg@)" $find if execute else 2drop drop 0 then
+  then
+;
+: reg! ( n offset -- )
+  regs if regs + rl! else
+    " (hype-reg!)" $find if execute else 2drop 2drop then
+  then
+;
 : slot ( offset -- addr ) ring + ;
-: ring! ( n offset -- ) slot l! ;
+: le16! ( w addr -- ) >r dup r@ c! 8 rshift r> 1+ c! ;
+: le16@ ( addr -- w ) dup c@ swap 1+ c@ 8 lshift or ;
+: ring! ( n offset -- )
+  slot >r dup r@ le16! d# 16 rshift r> 2 + le16!
+;
 : addr! ( addr offset -- ) >r dup r@ reg! d# 32 rshift r> 4 + reg! ;
 
 \ Eight direct descriptors, available ring at 80, used ring at a0.
@@ -40,7 +53,7 @@ false value ready?
   0 to idx
   h# 100 slot 0 ring! d# 16 8 ring! h# 10001 h# c ring!
   h# 110 slot h# 20 ring! 1 h# 28 ring! 2 h# 2c ring!
-  1 h# 80 slot w!                  \ poll, no interrupt
+  1 h# 80 slot le16!                  \ poll, no interrupt
   8 h# 38 reg!
   ring h# 80 addr!
   h# 80 slot h# 90 addr!
@@ -53,10 +66,10 @@ false value ready?
 : submit ( -- error? )
   h# ff h# 110 slot c!
   idx 1+ h# ffff and to idx
-  idx h# 82 slot w!
+  idx h# 82 slot le16!
   0 h# 50 reg!
   \ The hypervisor completes a request before resuming this CPU.
-  h# a2 slot w@ idx <> if false to ready? true exit then
+  h# a2 slot le16@ idx <> if false to ready? true exit then
   h# 110 slot c@ 0<>
 ;
 
@@ -88,7 +101,7 @@ external
 ;
 
 headerless
-: probe ( -- )
+: probe-disk ( -- )
   " reg" get-my-property if exit then
   decode-int to regs 2drop
   0 reg@ h# 74726976 <> if exit then
@@ -103,5 +116,5 @@ headerless
   finish-device
 ;
 
-probe
+probe-disk
 end0
