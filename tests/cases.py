@@ -7,6 +7,7 @@
 
 import hashlib
 import math
+import json
 import os
 import re
 import shutil
@@ -1358,6 +1359,99 @@ def test_usb_keys(t, kind):
         for key in 'ab':
             monitor.sendall(b'sendkey %s\n' % key.encode())
             equal(number(c, 'd# 2000 typed'), ord(key), 'key')
+
+
+def held_keys(c, qmp, node):
+    """get-key-map tells what is held down, and nothing that is typed is
+    lost. The keys are numbered like on USB, the first one of a byte is its
+    top bit."""
+    c.command('" %s" open-dev value kb' % node)
+    assert number(c, 'kb'), 'the keyboard does not open'
+    c.command('create k 0 c, create want 20 allot')
+    c.command(': key-map ( -- addr ) " get-key-map" kb $call-method ;')
+    # Is this the whole map?
+    c.command(': wait-map ( ms -- ok? ) get-msecs + begin '
+              'key-map want 20 comp 0= if drop true exit then '
+              'dup get-msecs - 0< until drop false ;')
+    c.command(': typed ( ms -- char ) get-msecs + begin '
+              'k 1 " read" kb $call-method 1 = if drop k c@ exit then '
+              'dup get-msecs - 0< until drop 0 ;')
+
+    def expect(what, *keys):
+        c.command('want 20 erase ' + ' '.join(
+            '%x want %x + dup c@ rot or swap c!' % (0x80 >> (key & 7), key >> 3)
+            for key in keys))
+        equal(number(c, 'd# 3000 wait-map negate'), 1, what)
+
+    replies = qmp.makefile()
+
+    def qmp_command(name, **arguments):
+        qmp.sendall(json.dumps({'execute': name,
+                                'arguments': arguments}).encode() + b'\n')
+        while True:
+            reply = json.loads(replies.readline())
+            if 'return' in reply or 'error' in reply:
+                assert 'return' in reply, reply
+                return
+
+    def press(keys, down=True):
+        for key in keys.split('-'):
+            qmp_command('input-send-event', events=[
+                {'type': 'key', 'data': {
+                    'down': down, 'key': {'type': 'qcode', 'data': key}}}])
+
+    qmp_command('qmp_capabilities')
+    expect('no key')
+    for keys, codes in (('c', (0x06,)),
+                        ('shift-x', (0xe1, 0x1b)),
+                        ('alt-ctrl-f1', (0xe2, 0xe0, 0x3a)),
+                        ('spc', (0x2c,))):
+        press(keys)
+        expect(keys, *codes)
+        # Somebody else opens it, and one of the two is closed
+        c.command('" %s" open-dev kb close-dev to kb' % node)
+        expect(keys + ' after open', *codes)
+        c.command('" %s" open-dev close-dev' % node)
+        expect(keys + ' after close', *codes)
+        press(keys, False)
+        expect(keys + ' released')
+    # The first answer is right even if nobody has asked for a while
+    c.command('want 20 erase d# 1500 ms')
+    press('c')
+    c.command('d# 1500 ms')
+    press('c', False)
+    c.command('d# 100 ms key-map drop')
+    press('c')
+    c.command('d# 1500 ms')
+    press('c', False)
+    c.command('d# 100 ms')
+    equal(number(c, 'key-map want 20 comp'), 0, 'first answer')
+    # What the last rounds have typed
+    while number(c, 'd# 100 typed'):
+        pass
+    for keys in ('q', 'shift-w'):
+        press(keys)
+        press(keys, False)
+    c.command('d# 500 ms key-map drop')
+    equal(number(c, 'd# 1000 typed'), ord('q'), 'first key')
+    equal(number(c, 'd# 1000 typed'), ord('W'), 'second key')
+    expect('no key at the end')
+
+
+@case('usb-held-keys', 'usb', params=lambda m: ('xhci', 'ohci', 'uhci'))
+def test_usb_held_keys(t, kind):
+    """What keys of a USB keyboard are held down."""
+    name = {'xhci': 'qemu-xhci', 'ohci': 'pci-ohci',
+            'uhci': 'piix3-usb-uhci'}[kind]
+    path = os.path.join(t.dir, 'qmp')
+    with t.boot(['-device', name + ',id=x', '-device', 'usb-kbd,bus=x.0',
+                 '-qmp', 'unix:%s,server=on,wait=off' % path]) as c, \
+            socket.socket(socket.AF_UNIX) as qmp:
+        qmp.connect(path)
+        nodes = re.findall(r'(/\S*usb\S*/keyboard\S*)',
+                           c.command('show-devs', 60))
+        assert nodes, 'no keyboard'
+        held_keys(c, qmp, nodes[-1])
 
 
 @case('mouse-wheel', 'usb')

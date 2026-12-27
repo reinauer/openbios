@@ -6,7 +6,8 @@
 \ parent create-intr-queue / poll-intr-queue / destroy-intr-queue, translates
 \ HID Usage IDs (US QWERTY + Shift / Ctrl / CapsLock + ANSI escape sequences
 \ for arrow/navigation keys + key repeat) into a FIFO buffer, and exposes
-\ IEEE 1275 keyboard methods (open, close, read, install-abort, remove-abort).
+\ IEEE 1275 keyboard methods (open, close, read, install-abort, remove-abort)
+\ and get-key-map, which tells what keys are held down.
 \
 \ Copyright (C) 2026 Stefan Reinauer
 \
@@ -33,6 +34,7 @@ d# 30 constant kbd-repeat-ms
 d# 10 constant kbd-init-repeat-delay
 2     constant kbd-repeat-delay
 d# 32 constant kbd-buf-size
+d# 40 constant kbd-settle-ms             \ longer than kbd-repeat-ms
 
 \ Modifier bitmasks (report byte 0)
 h# 11 constant mod-ctrl-mask            \ Left-Ctrl (0x01) | Right-Ctrl (0x10)
@@ -170,6 +172,9 @@ d# 10 instance value hid-interval
 0     instance value hid-rep-delay
 false instance value hid-caps?
 false instance value hid-abort?
+0     instance value hid-asked          \ when the last reports were read
+true  instance value hid-stale?         \ the reports are older than that
+false instance value hid-news?
 
 \ Global snapshot for alarm-driven Ctrl-C / abort polling
 0 value abort-hid-ih
@@ -360,11 +365,14 @@ false instance value hid-abort?
   hid-queue 0= if exit then
   " poll-intr-queue" parent-method? 0= if exit then
   >r
+  get-msecs dup hid-asked - d# 100 > if true to hid-stale? then
+  to hid-asked
   begin
     hid-queue r@ my-parent call-package  ( buf len | 0 )
     ?dup
   while
     drop hid-process-report
+    true to hid-news?
   repeat
   r> drop
 ;
@@ -407,6 +415,7 @@ external
   0 to hid-rep-delay
   false to hid-caps?
   false to hid-abort?
+  true to hid-stale?
 
   hid-addr 0<> if
     \ SET_PROTOCOL(boot) and SET_IDLE(30ms)
@@ -462,12 +471,39 @@ external
   loop
 ;
 
-\ One bit per key. Mac OS looks for held keys here when it boots.
+\ The keys that are held down, one bit for each USB key code. The first code
+\ of a byte is its top bit. Mac OS looks here when it boots.
 d# 32 buffer: hid-keymap
 
+: hid-mark-key ( usage -- )
+  h# 80 over 7 and rshift swap 3 rshift hid-keymap + ( mask addr )
+  dup c@ rot or swap c!
+;
+
+: hid-settle ( ms -- )
+  ?dup 0= if exit then
+  get-msecs +                          ( end )
+  begin 1 ms hid-poll-hw dup get-msecs - 0<= until drop
+;
+
 : get-key-map ( -- addr )
+  false to hid-news?
   hid-poll-hw
+  \ When nobody has asked for a while, the queue is full of old reports. Wait
+  \ until the keyboard repeats the current one. OHCI has the next reports only
+  \ a moment after the first.
+  hid-stale? if kbd-settle-ms else hid-news? 5 and then hid-settle
+  false to hid-stale?
   hid-keymap d# 32 erase
+  hid-prev-buf ?dup if
+    8 0 do
+      hid-prev-buf c@ 1 i lshift and if h# e0 i + hid-mark-key then
+    loop
+    8 2 do
+      dup i + c@ dup 3 > if hid-mark-key else drop then  \ 1 to 3 are errors
+    loop
+    drop
+  then
   hid-keymap
 ;
 
