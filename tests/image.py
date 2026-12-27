@@ -310,6 +310,40 @@ def efi_path_app():
     return _efi_file(0x8664, code + loaded_image.bytes_le)
 
 
+def efi_network_app(text):
+    """A UEFI application for x86_64 that asks for the address of 10.0.2.2 with
+    the first simple network protocol, and prints TEXT when it has an answer."""
+    # push rbx; push rsi; sub rsp,72; mov rsi,rdx; mov rax,[rdx+96]
+    # lea rcx,guid; xor edx,edx; lea r8,[rsp+56]; call [rax+320]  LocateProtocol
+    # test rax,rax; jnz out; mov rbx,[rsp+56]; mov rcx,rbx; call [rbx+8]  Start
+    # xor edx,edx; xor r8d,r8d; mov rcx,rbx; call [rbx+24]  Initialize
+    # mov rax,[rbx+120]; mov rax,[rax+552]  CurrentAddress
+    # lea r9,packet; mov [r9+22],eax; shr rax,32; mov [r9+26],ax
+    # mov qword [rsp+32],0; lea rax,dst; mov [rsp+40],rax
+    # lea rax,proto; mov [rsp+48],rax; mov edx,14; mov r8d,60; mov rcx,rbx
+    # call [rbx+96]  Transmit; test rax,rax; jnz out
+    # again: mov qword [rsp+56],256; xor eax,eax; mov [rsp+32],rax
+    # mov [rsp+40],rax; mov [rsp+48],rax; xor edx,edx; lea r8,[rsp+56]
+    # lea r9,packet; mov rcx,rbx; call [rbx+104]  Receive
+    # test rax,rax; jnz again; cmp dword [packet+18],0x02000406; jne again
+    # mov rcx,[rsi+64]; lea rdx,text; call [rcx+8]
+    # mov rcx,rbx; call [rbx+40]  Shutdown
+    # out: add rsp,72; pop rsi; pop rbx; ret
+    code = bytes.fromhex(
+        '53564883ec484889d6488b4260488d0ddc00000031d24c8d442438ff9040'
+        '0100004885c00f85bf000000488b5c24384889d9ff530831d24531c04889'
+        'd9ff5318488b4378488b80280200004c8d0db60000004189411648c1e820'
+        '664189411a48c744242000000000488d05910000004889442428488d058b'
+        '0000004889442430ba0e00000041b83c0000004889d9ff53604885c07553'
+        '48c74424380001000031c048894424204889442428488944243031d24c8d'
+        '4424384c8d0d4a0000004889d9ff53684885c075cd813d47000000060400'
+        '0275c1488b4e40488d1528010000ff51084889d9ff53284883c4485e5bc3')
+    guid = uuid.UUID('a19832b9-ac25-11d3-9a2d-0090273fc14d').bytes_le
+    request = struct.pack('>14xHHBBH6x4x6x4B', 1, 0x800, 6, 4, 1, 10, 0, 2, 2)
+    data = guid + b'\xff' * 6 + struct.pack('<H', 0x806) + request.ljust(256, b'\0')
+    return _efi_file(0x8664, code + data + text.encode('utf-16le') + b'\0\0')
+
+
 GLOBAL = '8be4df61-93ca-11d2-aa0d-00e098032b8c'     # of the boot entries
 SECURITY = 'd719b2cb-3d3a-4596-a3bc-dad00e67656f'   # of db and dbx
 

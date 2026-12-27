@@ -1015,6 +1015,24 @@ def test_uefi_wait(t, kind):
             assert 'Still awake' in out, out
 
 
+@case('uefi-net', 'efi', params=lambda m: m.nics)
+def test_uefi_net(t, model):
+    """A program sends and receives with the simple network protocol. The
+    network works for us again when it is done."""
+    if t.machine.target != 'amd64':
+        raise Skip('the test program is for x86_64')
+    app = image.efi_network_app('Got an answer\r\n')
+    esp = image.fat16({'EFI/BOOT/BOOTX64.EFI': app})
+    disk = t.disk(first_disk(t.machine)[0], image.gpt([(image.ESP, esp)]))
+    net = t.network(model, {'hi.fth': b'\\ boot program\n." BOOTED "\n'},
+                    'hi.fth')
+    with t.boot(disk + net) as c:
+        for _ in range(2):
+            out = c.command('boot disk:1,\\EFI\\BOOT\\BOOTX64.EFI')
+            assert 'Got an answer' in out, out
+        assert 'BOOTED' in c.command('boot net:,hi.fth')
+
+
 @case('disk-opens', params=lambda m: m.disks)
 def test_disk_opens(t, kind):
     """The last of the users that a disk has closes it, and not the first."""

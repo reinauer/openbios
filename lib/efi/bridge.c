@@ -224,6 +224,54 @@ int efi_write_disk(unsigned long disk, uint64_t block, uint64_t count,
 	return transfer("write-blocks", disk, block, count, buf);
 }
 
+int efi_next_net(struct efi_net_info *info)
+{
+	phandle_t ph = info->device;
+
+	while ((ph = dt_iterate_type(ph, "network"))) {
+		PUSH_ph(ph);
+		if (eword("(net-address)", 1) || !POP())
+			continue;
+		memcpy(info->mac, cell2pointer(POP()), sizeof(info->mac));
+		info->device = ph;
+		return 1;
+	}
+	return 0;
+}
+
+int efi_net_open(struct efi_net_info *info)
+{
+	PUSH_ph(info->device);
+	if (eword("get-package-path", 1) || eword("open-dev", 2))
+		return 0;
+	info->net = POP_ih();
+	return info->net != 0;
+}
+
+void efi_net_close(struct efi_net_info *info)
+{
+	close_dev(info->net);
+	info->net = 0;
+}
+
+long efi_net_read(unsigned long net, void *buf, unsigned long size)
+{
+	PUSH(pointer2cell(buf));
+	PUSH(size);
+	if (call_method("read", net, 2))
+		return -1;
+	return (cell)POP();
+}
+
+int efi_net_write(unsigned long net, const void *buf, unsigned long size)
+{
+	PUSH(pointer2cell(buf));
+	PUSH(size);
+	if (call_method("write", net, 2))
+		return -1;
+	return POP() == size ? 0 : -1;
+}
+
 static uint32_t display_int(phandle_t ph, const char *name)
 {
 	int ok;
@@ -480,6 +528,7 @@ static int init_once(void)
 	efi_console_init();
 	efi_graphics_init();
 	efi_disk_init();
+	efi_network_init();
 	efi_tcg2_init();
 	return 1;
 }

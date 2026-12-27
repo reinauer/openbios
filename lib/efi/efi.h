@@ -71,6 +71,7 @@ typedef struct efi_event *efi_event_t;
 #define EFI_NOT_FOUND		EFI_ERROR(14)
 #define EFI_ACCESS_DENIED	EFI_ERROR(15)
 #define EFI_SECURITY_VIOLATION	EFI_ERROR(26)
+#define EFI_NOT_STARTED		EFI_ERROR(19)
 #define EFI_ALREADY_STARTED	EFI_ERROR(20)
 
 typedef struct {
@@ -177,6 +178,9 @@ typedef struct {
 #define EFI_DP_LENGTH(dp)	((dp)->length[0] | (dp)->length[1] << 8)
 #define EFI_DP_HARDWARE		0x01
 #define EFI_DP_VENDOR		0x04
+#define EFI_DP_MESSAGING	0x03
+#define EFI_DP_MAC		0x0b
+#define EFI_DP_URI		0x18
 #define EFI_DP_MEDIA		0x04
 #define EFI_DP_HARDDRIVE	0x01
 #define EFI_DP_CDROM		0x02
@@ -561,6 +565,7 @@ extern const efi_guid_t efi_guid_text_output;
 extern const efi_guid_t efi_guid_block_io;
 extern const efi_guid_t efi_guid_disk_io;
 extern const efi_guid_t efi_guid_file_system;
+extern const efi_guid_t efi_guid_network;
 
 void efi_boottime_init(void);
 
@@ -686,6 +691,10 @@ void efi_console_init(void);
 /* graphics.c */
 void efi_graphics_init(void);
 
+/* network.c */
+void efi_network_init(void);
+void efi_network_close(void);
+
 /* bridge.c, the only file that calls Forth */
 void efi_putchar(int c);
 int efi_getchar(void);			/* -1 if there is none */
@@ -714,6 +723,22 @@ int efi_open_next_disk(struct efi_disk_info *info);
 int efi_read_disk(unsigned long disk, uint64_t block, uint64_t count, void *buf);
 int efi_write_disk(unsigned long disk, uint64_t block, uint64_t count,
 		   const void *buf);
+
+struct efi_net_info {
+	unsigned long device;		/* phandle */
+	unsigned long net;		/* ihandle, 0 if it is not open */
+	uint8_t mac[6];
+};
+
+/* The next network device after info->device that has an address. Returns 0 if
+ * there is none. */
+int efi_next_net(struct efi_net_info *info);
+const efi_device_path_t *efi_net_path(unsigned long device);
+int efi_net_open(struct efi_net_info *info);	/* 0 on failure */
+void efi_net_close(struct efi_net_info *info);
+/* Returns the length of the frame, or 0 or less if there is none */
+long efi_net_read(unsigned long net, void *buf, unsigned long size);
+int efi_net_write(unsigned long net, const void *buf, unsigned long size); /* 0: ok */
 
 struct efi_display_info {
 	unsigned long device;		/* phandle */

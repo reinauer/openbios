@@ -387,8 +387,9 @@ efi_status_t EFIAPI efi_load_image(efi_bool_t boot_policy, efi_handle_t parent,
 
 	if (!handle || (!source && !path))
 		return EFI_INVALID_PARAMETER;
-	if (path)
-		efi_bs.locate_device_path(&efi_guid_file_system, &file, &device);
+	if (path && efi_bs.locate_device_path(&efi_guid_file_system, &file,
+					      &device) != EFI_SUCCESS && source)
+		efi_bs.locate_device_path(&efi_guid_network, &file, &device);
 	if (!source) {
 		if (!device)
 			return EFI_NOT_FOUND;
@@ -490,8 +491,10 @@ efi_status_t EFIAPI efi_start_image(efi_handle_t handle, efi_uintn_t *data_size,
 	if (stack)
 		arch_efi_wakeup(1);
 	status = efi_enter(&image->frame, image->entry, handle, &efi_st, stack);
-	if (stack)
+	if (stack) {
 		arch_efi_wakeup(0);
+		efi_network_close();
+	}
 	current = image->parent;
 
 	if (memory)
