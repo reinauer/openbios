@@ -6,7 +6,7 @@
 #include "libc/vsprintf.h"
 #include "hype-dict.h"
 
-uint32_t guest_khz, guest_image_size; /* set by boot.S */
+uint32_t guest_khz, guest_image_size, guest_disk; /* set by boot.S */
 
 void collect_sys_info(struct sys_info *info)
 {
@@ -28,11 +28,16 @@ static void ramdisk(void)
  * leaf. Timing individual PIT accesses through two VMMs is unreliable. */
 static void boot_args(void)
 {
-	static char args[128];
+	static char args[180], device[64];
+
+	if (guest_disk)
+		snprintf(device, sizeof(device), " virtio_mmio.device=4K@0x%x:%d",
+			 guest_disk, HYPE_DISK_IRQ);
 
 	snprintf(args, sizeof(args),
 		 "earlyprintk=serial,ttyS0,115200 console=ttyS0,115200 "
-		 "noapic nolapic tsc_early_khz=%u tsc=unstable", guest_khz);
+		 "noapic nolapic tsc_early_khz=%u tsc=unstable%s", guest_khz,
+		 device);
 	push_str(args);
 }
 
@@ -61,6 +66,11 @@ void hype_init(void)
 	set_property(root, "model", model, sizeof(model));
 	set_property(root, "banner-name", model, sizeof(model));
 	set_int_property(root, "domain-id", sys_info.boot_arg);
+	if (guest_disk) {
+		PUSH(guest_disk);
+		PUSH(HYPE_DISK_IRQ);
+		feval("to disk-irq to disk-base");
+	}
 	PUSH(sys_info.boot_arg);
 	feval("to guest-id");
 	bind_func("(ramdisk)", ramdisk);

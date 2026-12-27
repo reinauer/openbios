@@ -83,6 +83,17 @@ static const char *execute(struct hype_pages *p)
 		case EXIT_INTR:
 			p->preempted = 1;
 			return NULL;
+		case EXIT_NPF: {
+			int len;
+
+			info = v[EXIT_INFO_1 / 8];
+			if ((info & 16) || !(len = hype_mmio(p, p->info, info & 2)))
+				return "Unhandled SVM memory access";
+			v[RIP / 8] += len;
+			if (p->queue.kick)
+				return NULL;
+			break;
+		}
 		case EXIT_CPUID:
 			hype_cpuid(p);
 			v[RIP / 8] += 2;

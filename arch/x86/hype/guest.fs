@@ -31,8 +31,19 @@ new-device
 finish-device
 device-end
 
+0 value disk-base
+0 value disk-irq
+
 : x86-probe-devices ( -- )
   " /" find-device
+  disk-base if
+    new-device
+      " virtio" device-name
+      " virtio,mmio" encode-string " compatible" property
+      disk-base encode-int h# 1000 encode-int encode+ " reg" property
+      disk-irq " interrupts" int-property
+    finish-device
+  then
   new-device
     " serial" device-name
     " serial" device-type

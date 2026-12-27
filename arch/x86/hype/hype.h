@@ -6,6 +6,8 @@
 #define GUEST_CODE	0x5000
 #define GUEST_DATA	0x6000
 #define GUEST_HOLE	0x9000
+#define HYPE_DISK_BASE	0x10000000
+#define HYPE_DISK_IRQ	5
 #define GUEST_IMAGE	0x800000
 #define GUEST_MAGIC	0x48595045
 /* RDX distinguishes cooperative yields tagged with GUEST_MAGIC in RAX. */
@@ -32,6 +34,20 @@ struct hype_msr {
 	uint64_t index, value;
 } __attribute__((aligned(16)));
 
+/* The backing handle survives a cold reset. The transport does not. */
+struct hype_disk {
+	unsigned long handle;
+	uint64_t sectors;
+};
+
+struct hype_queue {
+	uint64_t desc, avail, used;
+	uint32_t size, ready, select, status, interrupt;
+	uint32_t device_sel, driver_sel, features[2];
+	uint16_t last, done;
+	int kick;
+};
+
 struct hype_pages {
 	uint64_t root[512], pdpt[512], pd[512], pt[512];
 	uint64_t guest_root[512], guest_pdpt[512], guest_pd[512];
@@ -39,6 +55,10 @@ struct hype_pages {
 	uint64_t data[512];
 	uint64_t control[512], host[512], extra[512];
 	struct hype_regs regs;
+	uint8_t *ram;
+	uint64_t size;
+	struct hype_disk *disk;
+	struct hype_queue queue;
 	struct hype_msr guest_msr[HYPE_MSR_COUNT], host_msr[HYPE_MSR_COUNT];
 	uint64_t entry;
 	uint64_t rip, rsp, flags, cr3, reason, info, exits, slices;
@@ -75,6 +95,11 @@ struct hype_backend {
 
 extern const struct hype_backend hype_svm, hype_vmx;
 void hype_domains_init(const struct hype_backend *backend);
+void *hype_ram(struct hype_pages *p, uint64_t addr, uint64_t length);
+int hype_mmio(struct hype_pages *p, uint64_t gpa, int write);
+uint32_t hype_blk_reg(struct hype_pages *p, unsigned int offset, int write,
+		      uint32_t value);
+void hype_blk_service(struct hype_pages *p);
 void hype_cpuid(struct hype_pages *p);
 enum hype_io { IO_DONE, IO_WAIT, IO_ERROR };
 int hype_irq(struct hype_pages *p);

@@ -16,6 +16,7 @@ enum state { FREE, STOPPED, RUNNING, FAULTED };
 
 struct domain {
 	struct hype_pages cpu;
+	struct hype_disk disk;
 	uint64_t leaves[MAX_MB / 2][512] __attribute__((aligned(PAGE_SIZE)));
 	uint8_t *ram;
 	unsigned long size;
@@ -137,6 +138,16 @@ static void prepare(struct domain *d)
 		p->regs.rcx = sys_info.module_size;
 		p->legacy = 1;
 	}
+	p->ram = d->ram;
+	p->size = d->size;
+	if (d->disk.handle) {
+		/* A fourth guest page table maps only the MMIO page.
+		 * The second stage leaves it absent to intercept accesses. */
+		guest[1024 + (HYPE_DISK_BASE >> 21)] = 0x4003;
+		guest[1536] = HYPE_DISK_BASE | 0x1b;
+		p->disk = &d->disk;
+		p->regs.r8 = HYPE_DISK_BASE;
+	}
 	p->regs.rdi = d->size;
 	p->regs.rsi = d - domains + 1;
 	p->regs.rdx = p->khz = ticks_per_ms();
@@ -204,6 +215,9 @@ static const char *run(struct domain *d)
 
 	if (!error)
 		error = hype_run(backend, &d->cpu);
+	/* Run firmware drivers only after restoring the host CPU state. */
+	if (!error && d->cpu.queue.kick)
+		hype_blk_service(&d->cpu);
 	if (error)
 		d->state = FAULTED;
 	return error;
@@ -234,19 +248,64 @@ static void create_domain(void)
 	push_str("Domain table full");
 }
 
+static int disk_property(ihandle_t ih, const char *name, ucell *value)
+{
+	push_str(name);
+	PUSH_ih(ih);
+	if (eword("$call-method", 3))
+		return 0;
+	*value = POP();
+	return 1;
+}
+
+/* Keep a single open disk so aliases cannot assign it to two domains. */
+static void attach_disk(void)
+{
+	ucell len = POP(), path = POP(), bytes, sectors;
+	struct domain *d = lookup(POP());
+	ihandle_t ih;
+	unsigned int i;
+
+	if (!d)
+		return push_str("No such domain");
+	if (d->state != STOPPED || d->cpu.initialized)
+		return push_str("Reset the domain first");
+	if (!len || !sys_info.module_size || sys_info.module_size > 8 * MIB ||
+	    d->size < 64 * MIB)
+		return push_str("Need a disk path, kernel and at least 64 MiB");
+	for (i = 0; i < DOMAINS; i++)
+		if (domains[i].disk.handle)
+			return push_str("Disk already assigned");
+	PUSH(path);
+	PUSH(len);
+	if (eword("open-dev", 2) || !(ih = POP_ih()))
+		return push_str("Cannot open disk");
+	if (!disk_property(ih, "block-size", &bytes) || bytes != 512 ||
+	    !disk_property(ih, "#blocks", &sectors) || !sectors ||
+	    sectors == (ucell)-1 || sectors > (~0UL >> 9)) {
+		close_dev(ih);
+		return push_str("Need a disk with 512-byte sectors");
+	}
+	d->disk.handle = ih;
+	d->disk.sectors = sectors;
+	snprintf(message, sizeof(message), "Attached disk (%lu sectors)", sectors);
+	push_str(message);
+}
+
 static void show_domains(void)
 {
 	static const char *const names[] = { "free", "stopped", "running", "faulted" };
 	unsigned int i;
-	int n = snprintf(message, sizeof(message), "ID  STATE      MEMORY  VCPUS\n");
+	int n = snprintf(message, sizeof(message), "ID  STATE      MEMORY  VCPUS  DISK\n");
 
 	for (i = 0; i < DOMAINS; i++) {
 		struct domain *d = &domains[i];
 
 		if (d->state != FREE)
 			n += snprintf(message + n, sizeof(message) - n,
-				      "%u   %-9s  %3lu MB  1\n",
-				      i + 1, names[d->state], d->size / MIB);
+				      "%u   %-9s  %3lu MB  1      %s\n",
+				      i + 1, names[d->state], d->size / MIB,
+				      d->disk.handle ? "vda" : "-");
 	}
 	push_str(message);
 }
@@ -319,6 +378,8 @@ static void destroy_domain(void)
 
 	if (!d || d->state == RUNNING)
 		return push_str(d ? "Stop the domain first" : "No such domain");
+	if (d->disk.handle)
+		close_dev(d->disk.handle);
 	clear_ram(d);
 	memset(d, 0, sizeof(*d));
 	push_str("Domain destroyed");
@@ -386,6 +447,7 @@ void hype_domains_init(const struct hype_backend *b)
 		}
 	}
 	bind_func("(create-domain)", create_domain);
+	bind_func("(attach-disk)", attach_disk);
 	bind_func("(show-domains)", show_domains);
 	bind_func("(start-domain)", start_domain);
 	bind_func("(stop-domain)", stop_domain);

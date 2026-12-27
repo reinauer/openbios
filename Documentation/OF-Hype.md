@@ -69,6 +69,7 @@ destruction.
 | --- | --- |
 | `d# 64 mb create-domain` | Allocate a stopped domain and print its ID. |
 | `show-domains` | List IDs, states, memory sizes and vCPU counts. |
+| `1 attach-disk virtio0` | Give a new or reset domain read/write access to a host block device. |
 | `1 start-domain` | Boot the embedded image on first use or resume a stopped session. |
 | `1 console` | Attach to COM1 and display pending output or the current input line. |
 | `1 stop-domain` | Suspend the session and retain RAM and CPU state. |
@@ -99,7 +100,7 @@ d# 256 mb create-domain
 At the `[guest 1]` prompt, type `boot`. The guest OpenBIOS loader reads
 `/ramdisk` and passes the memory map and serial console settings to
 Linux. Use `printenv boot-file` to see the kernel arguments. The shell
-runs from RAM without job control or persistent storage. Try `uname -a` and
+runs from RAM without job control. You can attach a persistent data disk. Try `uname -a` and
 `cat /proc/interrupts`. Press **Ctrl-]** to return to the host. The
 `detach` word works at the guest Forth prompt only.
 
@@ -116,14 +117,71 @@ address 8 MiB in domains of at least 64 MiB. The regular guest without
 the extra module still boots to Forth.
 
 The Linux test targets a single CPU with the legacy PIC, timer and COM1.
-It uses no ACPI, PCI, APIC, disk or network. The virtual PIC services
-IRQ0 and IRQ4. Timer ticks coalesce while a domain is suspended.
+It uses no ACPI, PCI or local APIC. The virtual PIC services the timer,
+serial port and optional disk on IRQs 0, 4 and 5. Timer ticks coalesce while a domain is suspended.
 The guest passes the measured TSC frequency for early delays and
 `tsc=unstable` so Linux uses timer ticks for timekeeping. Clock time
 can fall behind when the domain is detached. The RTC supplies a fixed
 date. The monitor emulates a subset of MSRs and
 ignores unsupported writes. This is a test platform for the supplied
 kernel configuration. It does not implement a full PC.
+
+## Give Linux a persistent disk
+
+The image builder also creates a 16 MiB blank ext2 filesystem. Make a
+working copy once. The interactive launcher writes directly to that
+copy. Use a dedicated test image and keep it unmounted on the host.
+
+```sh
+cp -n obj-hype/linux/blank.ext2 obj-hype/linux/data.ext2
+python3 tests/hype/linux.py -i --disk obj-hype/linux/data.ext2 obj-hype/linux/bzImage
+```
+
+Run these words on the host. The disk is optional and must be assigned
+before the first start or after a cold reset. Only one domain may own
+the disk. Reset keeps the assignment and destruction closes the handle.
+
+```forth
+d# 256 mb create-domain
+1 attach-disk virtio0
+1 start-domain
+1 console
+```
+
+In the guest, inspect the device and boot Linux.
+
+```forth
+dev /virtio@10000000 .properties device-end
+disk-base rl@ .
+boot
+```
+
+The register should read `74726976`. Linux uses the stock virtio-mmio
+and virtio-blk drivers. The initramfs remains the root filesystem.
+Use the disk from the BusyBox shell.
+
+```sh
+mount -t ext2 /dev/vda /mnt
+echo hello > /mnt/note
+sync
+umount /mnt
+```
+
+Unmount before resetting or destroying the domain or quitting QEMU.
+Repeat the same launch and attachment sequence, mount the disk and
+read `cat /mnt/note`. The test launcher without `-i` uses a private
+copy of the image and checks persistence across two QEMU processes.
+
+The monitor handles [modern virtio-mmio](https://docs.oasis-open.org/virtio/virtio/v1.2/virtio-v1.2.html)
+through NPT or EPT faults. It decodes the 32-bit MOV instructions used
+by Linux and bounds the queue to 64 direct descriptors. Each request
+can carry up to 16 segments of 4 KiB. The guest pauses while the monitor
+copies through a bounded buffer and calls host Open Firmware
+`read-blocks` or `write-blocks`. The backing device must have 512-byte
+sectors and synchronous writes. QEMU is configured for write-through.
+There is no guest PCI passthrough, write-back cache or separate I/O
+domain. The guest Forth node exposes the registers for inspection.
+Booting a kernel directly from this disk is outside this test.
 
 ## Inspect the backend
 
@@ -249,10 +307,13 @@ After building the test payload, run either Linux test from the checkout.
 
 ```sh
 python3 tests/hype/linux.py obj-hype/linux/bzImage
+python3 tests/hype/linux.py --disk obj-hype/linux/blank.ext2 obj-hype/linux/bzImage
 python3 tests/hype/bochs.py -b obj-hype --linux obj-hype/linux/bzImage /path/to/Bochs/bochs
 ```
 
 The QEMU test checks shell input, a timed sleep, switching to a second
 OpenBIOS domain, resuming the shell and reclaiming both allocations.
-The Bochs test uses a 128 MiB guest and checks the response to
-`uname -a` before returning to the host interpreter.
+With a disk, the test also rejects invalid rings, resets the device
+and checks an ext2 file across two separate boots. The Bochs test
+exports its temporary IDE boot disk to a 128 MiB guest, checks the
+sector count and runs `uname -a` before returning to the host.

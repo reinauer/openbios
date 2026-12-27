@@ -24,7 +24,7 @@ x86-y := \
 
 ifeq ($(CONFIG_AMD64),y)
 x86-y += start64.o entry64.o
-x86-$(CONFIG_OF_HYPE) += hype/core.o hype/pc.o hype/svm.o hype/vmx.o hype/entry.o
+x86-$(CONFIG_OF_HYPE) += hype/core.o hype/blk.o hype/mmio.o hype/pc.o hype/svm.o hype/vmx.o hype/entry.o
 x86-$(CONFIG_EFI) += efi.o efi_entry.o efi_timer.o
 
 # Position independent, see start64.c. Boot loaders only take ELF32 files.

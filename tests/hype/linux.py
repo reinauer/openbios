@@ -5,13 +5,15 @@ import argparse
 import os
 from pathlib import Path
 import re
+import shutil
 import sys
+import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from console import Console, PROMPT
 
 
-def check(c):
+def check(c, disk=False, verify=False):
     def expect(cmd, result):
         out = c.command(cmd, 60)
         if result not in out:
@@ -24,17 +26,50 @@ def check(c):
 
     c.boot()
     expect('d# 256 mb create-domain', 'Created domain 1')
+    if disk:
+        expect('1 attach-disk virtio0', 'Attached disk')
     expect('1 start-domain', 'Domain started')
     expect('1 console', 'OF Hype guest')
+    if disk:
+        expect('dev /virtio@10000000 .properties device-end', 'virtio,mmio')
+        expect('disk-base rl@ .', '74726976')
+        expect('disk-base 8 + rl@ .', ' 2  ok')
+        # Reject an out-of-range ring, then a cyclic descriptor chain.
+        # Reset the device after each failure and let Linux negotiate it.
+        for cmd in (': vr! disk-base + rl! ;', '8 38 vr! fffff000 80 vr! 1 44 vr!'):
+            expect(cmd, ' ok')
+        expect('disk-base 70 + rl@ .', ' 40  ok')
+        for cmd in ('0 70 vr! 1 24 vr! 1 20 vr! f 70 vr!',
+                    '100000 4000 erase 101000 100000 l! 10 100008 l! 1 10000c l!',
+                    '1 102002 w! 8 38 vr! 100000 80 vr! 102000 90 vr! 103000 a0 vr!',
+                    '1 44 vr! 0 50 vr!'):
+            expect(cmd, ' ok')
+        expect('disk-base 70 + rl@ .', ' 4F  ok')
+        expect('0 70 vr! disk-base 60 + rl@ .', ' 0  ok')
     start = len(c.log)
     c.send('boot')
     c.wait(re.compile(rb'OF Hype Linux ready.*# ', re.S), 60, start)
     c.key('uname -a\r', 'x86_64 GNU/Linux')
     c.key('sleep 1 && echo $((11*11))\r', '\n121\r\n')
+    if disk:
+        c.key('mount -t ext2 /dev/vda /mnt && echo $((9*9))\r', '\n81\r\n', 60)
+        if verify:
+            c.key('wc -c < /mnt/test.bin\r', '327680')
+            c.key('cat /mnt/hype-test\r', '\n123456789\r\n')
+        else:
+            c.key('dd if=/dev/zero of=/mnt/test.bin bs=4096 count=80 && echo $((5*5))\r',
+                  '\n25\r\n', 60)
+            c.key('echo 123456789 > /mnt/hype-test && sync && echo $((8*8))\r',
+                  '\n64\r\n', 60)
+        c.key('umount /mnt && echo $((7*7))\r', '\n49\r\n', 60)
     detach()
+    if verify:
+        return
     expect('1 show-registers', 'amd-svm exit=')
     expect('1 stop-domain', 'Domain stopped')
     expect('d# 64 mb create-domain', 'Created domain 2')
+    if disk:
+        expect('2 attach-disk virtio0', 'Disk already assigned')
     expect('2 start-domain', 'Domain started')
     expect('2 console', 'OF Hype guest')
     expect('6 7 * .', '2A  ok')
@@ -55,6 +90,8 @@ def main():
     parser.add_argument('-i', '--interactive', action='store_true',
                         help='open a serial console instead of running the test')
     parser.add_argument('--qemu', default='qemu-system-x86_64')
+    parser.add_argument('--disk', type=Path,
+                        help='writable raw ext2 image (tests modify only a temporary copy)')
     parser.add_argument('kernel', type=Path)
     args = parser.parse_args()
     build = args.build / 'obj-amd64'
@@ -64,13 +101,32 @@ def main():
                '-m', '640', '-display', 'none', '-monitor', 'none', '-serial', 'stdio',
                '-nic', 'none', '-kernel', build / 'openbios.multiboot',
                '-initrd', str(build / 'openbios-amd64.dict') + ',' + str(args.kernel)]
+    def attach(image):
+        path = str(image.resolve()).replace(',', ',,')
+        command.extend(['-drive', f'if=none,id=data,file={path},format=raw,cache=writethrough',
+                        '-device', 'virtio-blk-pci,drive=data,disable-legacy=on,write-cache=off'])
+
+    def run(verify=False):
+        with Console(command) as c:
+            try:
+                check(c, bool(args.disk), verify)
+            finally:
+                print(c.text())
+
+    if args.disk and not args.disk.is_file():
+        parser.error('--disk needs an existing regular file')
     if args.interactive:
+        if args.disk:
+            attach(args.disk)
         os.execvp(args.qemu, command)
-    with Console(command) as c:
-        try:
-            check(c)
-        finally:
-            print(c.text())
+    if not args.disk:
+        return run()
+    with tempfile.TemporaryDirectory() as tmp:
+        image = Path(tmp) / 'test.ext2'
+        shutil.copyfile(args.disk, image)
+        attach(image)
+        run()
+        run(verify=True)
 
 
 if __name__ == '__main__':

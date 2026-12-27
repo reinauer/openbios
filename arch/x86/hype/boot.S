@@ -11,5 +11,6 @@ guest_entry:
 	movl	%edi, boot_regs+4(%rip)	/* RAM size */
 	movl	%esi, boot_regs+8(%rip)	/* domain ID */
 	movl	%ecx, guest_image_size(%rip)
+	movl	%r8d, guest_disk(%rip)
 	movq	%cr3, %rdi
 	jmp	amd64_restart		/* install the Linux-compatible GDT */

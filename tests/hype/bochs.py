@@ -101,6 +101,9 @@ com1: enabled=1, mode=term, dev={port}
                     raise RuntimeError('Intel VMX/EPT test failed')
             if kernel and not locked_off:
                 prompt(proc, fd, 'd# 128 mb create-domain')
+                # Export only the temporary boot disk built by make_disk().
+                if b'Attached disk' not in prompt(proc, fd, '1 attach-disk ide0'):
+                    raise RuntimeError('cannot attach the Bochs test disk')
                 prompt(proc, fd, '1 start-domain')
                 prompt(proc, fd, '1 console')
                 for ch in b'boot\r':
@@ -115,13 +118,13 @@ com1: enabled=1, mode=term, dev={port}
                         print(data.decode('latin1'), end='', flush=True)
                         out.extend(data)
                         if b'OF Hype Linux ready' in out and not sent:
-                            for ch in b'uname -a\r':
+                            for ch in b'cat /sys/block/vda/size && uname -a\r':
                                 os.write(fd, bytes([ch]))
                                 time.sleep(0.045)
                             sent = True
                         if b'GNU/Linux' in out or out.endswith(b'\n0 > '):
                             break
-                if b'GNU/Linux' not in out:
+                if b'16128' not in out or b'GNU/Linux' not in out:
                     raise RuntimeError('Linux did not answer uname')
                 prompt(proc, fd, '\x1d')
             elif not locked_off:

@@ -325,6 +325,10 @@ static const char *execute(struct hype_pages *p)
 		case 52: /* preemption timer */
 			p->preempted = 1;
 			return NULL;
+		case EXIT_EPT_VIOLATION:
+			if ((info & 4) || !(len = hype_mmio(p, p->info, info & 2)))
+				return "Unhandled VMX memory access";
+			break;
 		case 10: /* CPUID */
 			hype_cpuid(p);
 			break;
@@ -362,6 +366,8 @@ static const char *execute(struct hype_pages *p)
 		}
 		if (!len || len > 15 || vmwrite(GUEST_RIP, rip + len))
 			return "Invalid VMX instruction length";
+		if (p->queue.kick)
+			return NULL;
 	}
 	p->preempted = 1;
 	return NULL;
