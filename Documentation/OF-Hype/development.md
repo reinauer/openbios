@@ -6,13 +6,14 @@ The [architecture pages](README.md) list the individual configurations.
 Use separate output directories for ordinary and OF Hype builds of the
 same architecture. Reconfiguring a target recreates its output directory.
 
-## Four cooperative targets
+## Non-PC QEMU targets
 
 ```sh
 mkdir -p obj-ports
 (cd obj-ports && ../config/scripts/switch-arch hype-ppc64 hype-sparc64 hype-arm64 hype-riscv64 && gmake -j8)
 for arch in ppc64 sparc64 arm64 riscv64; do
     python3 tests/hype/ports.py "$arch" || exit 1
+    python3 tests/hype/persistence.py "$arch" || exit 1
 done
 ```
 
@@ -30,9 +31,30 @@ before and after a service outage. Reusing the server's ID must leave
 the old client disconnected. Arm and RISC-V also run with
 virtualization disabled and check that the host remains interactive.
 
+The preemption test detaches from a guest spinning in Forth, runs a
+second guest and checks for a nonzero timer count. The disk test checks
+the exact contents of a temporary image after a sector write, restarts
+QEMU and reads it back in a new domain.
+
+To test Linux, install Docker and `dtc` and run the following commands.
+
+```sh
+for arch in ppc64 arm64 riscv64; do
+    tests/hype/native-linux.sh "$arch" obj-ports/linux || exit 1
+    python3 tests/hype/native_linux.py "$arch" "obj-ports/linux/$arch.Image" || exit 1
+done
+```
+
+The test checks the architecture, a timed sleep, the virtio disk size,
+a write to a temporary backing image, preemption and resuming the
+shell after switching to another firmware domain.
+
+The [sun4v test](architectures/sparc64.md#native-linux-entry-probe)
+checks the first Linux PROM console write separately.
+
 ## Adding a backend
 
-Read [the architecture overview](architecture.md) first. For cooperative
+Read [the architecture overview](architecture.md) first. For native
 entry, implement the probe and transition interface in
 `hypervisor/native.h`. Supply a guest reset stub and a yield function
 under `arch/<arch>/hype/`. Preserve the compiler ABI on both sides.

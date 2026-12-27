@@ -15,9 +15,9 @@ Look for `status` set to `okay` and `unmapped read trapped ok.` in the
 test output. If the probe reports `disabled`, read the `reason` property.
 The firmware prompt remains usable.
 
-**On POWER9, sun4v, Arm and RISC-V, avoid busy loops.** The monitor
-can process a detach key only after the guest yields. A loop that never
-yields can require restarting QEMU.
+Timer exits let you detach even from a busy Forth loop. On Niagara
+this requires the supplied guest interrupt handler and enabled interrupts.
+Check `1 show-registers` for the number of preemptions.
 
 ## Boot a guest
 
@@ -69,6 +69,8 @@ destruction.
 | `1 d# 32 mb grant-control` | Allow a fresh domain to manage up to 32 MiB of child RAM. |
 | `1 2 serve-disk` | Dedicate domain 1 to serving a 16 MiB RAM disk to domain 2. |
 | `1 attach-disk virtio0` (x86 only) | Give a new or reset domain read/write access to a host block device. |
+| `1 attach-disk /hostdisk` | Attach the writable image supplied to the non-PC QEMU launcher. |
+| `1 linux-domain` | Start a fresh 128 MiB domain using the POWER9, Arm64 or RV64 test kernel. |
 | `1 2 link-network` | Connect two cold domains with a private Ethernet link. |
 | `1 unlink-network` | Disconnect both ports. |
 | `1 start-domain` | Boot the embedded image on first use or resume a stopped session. |
@@ -124,7 +126,7 @@ message. Detach again and use `show-channels` on the host.
 | `wait-message` | Wait for a message or return zero length on disconnect. |
 
 Each direction has one slot of 1 to 4096 bytes. On x86, the
-peer sees a read-only mapping of the sender's page. Cooperative ports
+peer sees a read-only mapping of the sender's page. The other ports
 copy each message into the receiver's private RAM. A second
 send returns false until the receiver has copied and acknowledged
 the first. Received data is valid until the next receive. Treat peer
@@ -210,9 +212,71 @@ host prompt, inspect `1 show-registers`. If you stop domain 1, reads
 return zero blocks until you start it again. Resetting or destroying
 the server disconnects the client and discards the disk.
 
+## Use a persistent image in QEMU
+
+On POWER9, Niagara, Arm64 and RV64, supply a raw image with `--disk`.
+The launcher takes an exclusive advisory lock. **Guest writes change
+the file immediately.** Use a dedicated test image. Keep the Python
+launcher running for the whole session. Create a new file once, then
+reuse the same path across launches.
+
+```sh
+python3 -c 'open("obj-ports/test.raw", "xb").truncate(16 << 20)'
+python3 tests/hype/ports.py -i sparc64 --disk obj-ports/test.raw
+```
+
+```forth
+d# 64 mb create-domain
+1 attach-disk /hostdisk
+1 start-domain
+1 console
+```
+
+In the guest, open `" disk" open-dev` as in the disposable disk example.
+Use a nonempty regular file smaller than 2 TiB with a whole number of
+512-byte sectors. Only one domain can attach the host disk. Stop and
+destroy that domain before assigning the disk elsewhere.
+
+## Boot native Linux on POWER9, Arm64 or RV64
+
+Build the [host firmware](README.md) for the same CPU first. Install
+`dtc` on the host. Use Docker to build the matching Linux 6.12 test
+kernel once. Choose `ppc64`, `arm64` or `riscv64` for `arch`.
+
+```sh
+arch=riscv64
+tests/hype/native-linux.sh "$arch" obj-ports/linux
+python3 tests/hype/ports.py -i "$arch" --kernel "obj-ports/linux/$arch.Image" --disk obj-ports/test.raw
+```
+
+Use the test image created above or omit both `--disk` and the
+`attach-disk` command. The launcher accepts an uncompressed kernel up to
+16 MiB. The supplied kernel includes BusyBox, the console driver and
+virtio-blk. The disk appears as data storage at `/dev/vda`. The root
+filesystem lives in RAM.
+
+```forth
+d# 128 mb create-domain
+1 attach-disk /hostdisk
+1 linux-domain
+1 console
+```
+
+Wait for `OF Hype Linux ready` and the shell prompt. Try `uname -m`,
+`sleep 1` and, with a disk attached, `cat /sys/block/vda/size`.
+Press **Ctrl-]** to detach. Use `1 stop-domain`, `1 start-domain` and
+`1 console` to resume the same shell. Press Enter to redraw the prompt.
+
+Use a fresh host-owned slot with no control budget, channels or network
+link. One Linux domain can coexist with firmware domains. Reset or
+destroy it before starting another. After reset use `1 linux-domain`
+again for Linux or `1 start-domain` for OpenBIOS. These are minimal
+single-CPU test platforms. Distribution kernels and device passthrough
+are outside the tested configuration.
+
 ## Send a frame on a private Ethernet link
 
-On the four cooperative ports, the guest firmware provides `/network`.
+On the four non-PC ports, the guest firmware provides `/network`.
 The [x86 guide](architectures/x86.md#connect-two-linux-guests) uses
 the Linux virtio-net driver. Create a link at the host prompt.
 

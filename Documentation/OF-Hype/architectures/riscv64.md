@@ -21,5 +21,11 @@ An ECALL from VS mode yields to OF Hype. Host SBI calls still go
 to OpenSBI. This port targets QEMU virt. It makes no assumption
 about H-extension availability on other RISC-V boards.
 
+The host programs the earlier of the guest deadline and a 10 ms
+time slice. The [Linux guest](../user-guide.md#boot-native-linux-on-power9-arm64-or-rv64)
+uses a local SBI v0.1 console and timer, and a PLIC with one source
+for virtio-blk. Guest SBI requests terminate in OF Hype. The MMIO
+handler relies on QEMU supplying the transformed instruction in `htinst`.
+
 Omit `-i` for the [automated checks](../development.md). A second run
 uses `h=off` and checks for a disabled backend.

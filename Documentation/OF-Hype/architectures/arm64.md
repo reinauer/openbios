@@ -20,5 +20,11 @@ an EL2 vector table and enters EL1 with `eret`. Guests yield with
 `hvc #0`. The monitor restores the host translation and vector state
 on return.
 
+The EL2 physical timer uses PPI 26 to interrupt the running domain.
+The [Linux guest](../user-guide.md#boot-native-linux-on-power9-arm64-or-rv64)
+has a virtual GICv2 with a virtual timer on PPI 27, a PL011 console
+on IRQ 33 and virtio-blk on IRQ 34. The guest platform models the
+registers needed by the test kernel.
+
 Omit `-i` for the [automated checks](../development.md). A second run
 uses `virtualization=off` and checks for a disabled backend.

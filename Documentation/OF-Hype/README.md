@@ -10,10 +10,10 @@ guests of its own architecture. All five builds are opt-in.
 | Architecture | Build target | Emulator and backend | Guest execution |
 | --- | --- | --- | --- |
 | [x86-64](architectures/x86.md) | `hype-amd64` | QEMU Q35 with AMD SVM or Bochs with Intel VMX | Preemptible firmware and test Linux |
-| [POWER9](architectures/ppc64.md) | `hype-ppc64` | QEMU PowerNV, `power9-hv` | Cooperative firmware |
-| [SPARC64 sun4v](architectures/sparc64.md) | `hype-sparc64` | QEMU Niagara, `sun4v` | Cooperative firmware |
-| [AArch64](architectures/arm64.md) | `hype-arm64` | QEMU virt, `arm-el2` | Cooperative firmware |
-| [RISC-V 64](architectures/riscv64.md) | `hype-riscv64` | QEMU virt with OpenSBI, `riscv-h` | Cooperative firmware |
+| [POWER9](architectures/ppc64.md) | `hype-ppc64` | QEMU PowerNV, `power9-hv` | Preemptible firmware and test Linux |
+| [SPARC64 sun4v](architectures/sparc64.md) | `hype-sparc64` | QEMU Niagara, `sun4v` | Firmware with guest-assisted timer exits |
+| [AArch64](architectures/arm64.md) | `hype-arm64` | QEMU virt, `arm-el2` | Preemptible firmware and test Linux |
+| [RISC-V 64](architectures/riscv64.md) | `hype-riscv64` | QEMU virt with OpenSBI, `riscv-h` | Preemptible firmware and test Linux |
 
 ## First session
 
@@ -42,7 +42,9 @@ still running.
 
 Use trusted test inputs in an emulator. Physical machines and hostile
 guest isolation remain unverified. There is no PCI passthrough. The
-four cooperative ports run the supplied firmware and disk service on
-one emulated CPU. A guest that never yields can block the whole host.
-Linux boot, timer preemption, persistent host disks and virtio-console
-are currently x86 features.
+[non-PC QEMU launcher](user-guide.md#use-a-persistent-image-in-qemu)
+supports a writable raw image on all four machines. The
+[native Linux example](user-guide.md#boot-native-linux-on-power9-arm64-or-rv64)
+uses one vCPU, a matching kernel and a built-in initramfs. Niagara
+still needs the sun4v OS interfaces. The x86 builds have their own
+[Linux boot and storage options](architectures/x86.md).
