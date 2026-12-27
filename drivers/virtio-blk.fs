@@ -570,7 +570,7 @@ external
   " disk-label" find-package if
     my-args rot interpose
   then
-  true
+  v-opened true
 ;
 
 : close ( -- )
@@ -578,6 +578,7 @@ external
     close-package
     0 to deblk-ih
   then
+  v-last-close? 0= if exit then
   v-configured? if
     0 v-common-cfg vpci-status + rb!
     false to v-configured?

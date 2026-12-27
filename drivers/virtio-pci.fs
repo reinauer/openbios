@@ -84,3 +84,13 @@
   h# 04 vp-cfg-w@ 6 or h# 04 vp-cfg-w!
   true
 ;
+
+\ A device can be open more than once, like a disk that load has left open and
+\ that UEFI opens again. Only the last close may reset it.
+0 value v-opens
+
+: v-opened ( -- )  v-opens 1+ to v-opens ;
+
+: v-last-close? ( -- flag )
+  v-opens 1- 0 max dup to v-opens 0=
+;

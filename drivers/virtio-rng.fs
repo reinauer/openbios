@@ -277,10 +277,11 @@ false value v-iommu?
 external
 
 : open ( -- flag )
-  vrng-configure
+  vrng-configure dup if v-opened then
 ;
 
 : close ( -- )
+  v-last-close? 0= if exit then
   v-configured? if
     0 v-common-cfg vpci-status + rb!
     false to v-configured?

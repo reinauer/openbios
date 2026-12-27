@@ -884,6 +884,23 @@ def test_uefi(t, kind):
         equal(c.command('1 2 + .').split()[0], '3', 'prompt after the program')
 
 
+@case('disk-opens', params=lambda m: m.disks)
+def test_disk_opens(t, kind):
+    """The last of the users that a disk has closes it, and not the first."""
+    disk = bytes(i * 7 & 0xff for i in range(512)) * 2048
+    with t.boot(t.disk(kind, disk)) as c:
+        c.command('0 value one 0 value two 200 alloc-mem value buf')
+        path = '" %s" open-dev' % ('udisk' if kind == 'usb' else 'disk')
+        c.command('%s to one %s to two' % (path, path))
+        c.command('one close-dev')
+        equal(number(c, 'buf 200 " read" two $call-method'), 0x200, 'read')
+        equal(number(c, 'buf 5 + c@'), disk[5], 'byte')
+        c.command('two close-dev %s to one' % path)
+        equal(number(c, 'buf 200 " read" one $call-method'), 0x200, 'again')
+        c.command('one close-dev')
+        equal(c.command('depth .').split()[0], '0', 'depth')
+
+
 @case('boot-entries', 'efi', params=first_disk)
 def test_boot_entries(t, kind):
     """Boot entries in UEFI variables go before the default boot loader. An
