@@ -2960,12 +2960,17 @@ fload boot-setup.fs
   other-boot-device? if boot-device-xt execute else cur-sel ent-label then
 ;
 
+: hint-y ( -- y ) screen-height ui-fh - d# 8 - ;
+
+\ The hint is only there as long as the keys work
 : start-gui ( -- choice )
   start-name draw-starting
-  " Esc Prompt   F4 Choose system"
-  screen-width 2/ screen-height ui-fh - d# 8 -
-  COL-HINT COL-BG ui-draw-text-center
-  start-timeout wait-choice
+  start-timeout dup if
+    " Esc Prompt   F4 Choose system"
+    screen-width 2/ hint-y COL-HINT COL-BG ui-draw-text-center
+  then
+  wait-choice
+  COL-BG 0 hint-y screen-width ui-fh ui-rect
 ;
 
 : start-text ( -- choice )

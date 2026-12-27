@@ -1467,6 +1467,43 @@ def test_start_os(t, key):
               'the system has started')
 
 
+@case('start-os-hint', 'efi')
+def test_start_os_hint(t):
+    """The line about the keys disappears when it is too late for them."""
+    if 'virt' in t.machine.name:
+        raise Skip('no screen')
+    esp = image.fat16({'EFI/BOOT/BOOTX64.EFI': b'x'}, label='FIRST')
+    path = os.path.join(t.dir, 'mon')
+    args = t.disk(first_disk(t.machine)[0], image.gpt([(image.ESP, esp)]))
+    args += ['-monitor', 'unix:%s,server=on,wait=off' % path]
+    with t.boot(args) as c, socket.socket(socket.AF_UNIX) as monitor:
+        monitor.connect(path)
+
+        def lines():
+            """Is there text in the two lines at the bottom?"""
+            width, height, pixels = screendump(monitor, t.path('screen'))
+            row = width * 3
+            # At this size, the lines are 16 pixels high. The last one ends
+            # 8 pixels above the edge, and the other one 30.
+            return [any(pixels[row * y:row * (y + 1)] !=
+                        pixels[row * y:row * y + 3] * width
+                        for y in range(height - end - 16, height - end))
+                    for end in (8, 30)]
+
+        c.command('" 4000" " auto-boot-timeout" $setenv')
+        # The file is not a program. Without an answer to the question that
+        # follows, the screen stays as it is.
+        c.send('" screen" output start-os " ttya" output')
+        end = time.monotonic() + 30
+        seen = []
+        while time.monotonic() < end and seen[-1:] != [[False, True]]:
+            now = lines()
+            if [now] != seen[-1:]:
+                seen.append(now)
+        assert [True, True] in seen, seen
+        equal(seen[-1], [False, True], 'text at the end')
+
+
 @case('start-os-pointer', 'efi', params=lambda m: ['touchscreen'])
 def test_start_os_pointer(t, kind):
     """A tap on the screen opens the boot menu, and another two on
