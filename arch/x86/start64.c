@@ -73,9 +73,12 @@ static uint8_t image_stack[IMAGE_STACK_SIZE] __attribute__((aligned(16)));
 /* Fix up the pointers in the image at base */
 static void __attribute__((noinline)) apply_relocations(unsigned long base)
 {
-	const struct rela *r;
+	const struct rela *r, *end;
 
-	for (r = _rela; r < _erela; r++) {
+	/* The GOT still contains link-time addresses on direct guest entry.
+	 * Fetch both bounds relative to the running image. */
+	asm ("lea _rela(%%rip),%0; lea _erela(%%rip),%1" : "=r"(r), "=r"(end));
+	for (; r < end; r++) {
 		if ((uint32_t)r->info == R_X86_64_RELATIVE)
 			*(uint64_t *)(base + r->offset - LINK_BASE) =
 				base + r->addend - LINK_BASE;
