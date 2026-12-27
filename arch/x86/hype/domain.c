@@ -21,6 +21,8 @@ struct domain {
 	uint8_t *ram;
 	unsigned long size;
 	enum state state;
+	uint64_t turns, dropped;
+	const char *fault;
 };
 
 static struct domain domains[DOMAINS];
@@ -209,18 +211,67 @@ static struct domain *lookup(ucell id)
 	return &domains[id - 1];
 }
 
+static int in_run;
+
 static const char *run(struct domain *d)
 {
-	const char *error = backend->probe();
+	const char *error;
 
+	if (d->cpu.halted && !hype_pending_irq(&d->cpu))
+		return NULL;
+	in_run = 1;
+	error = backend->probe();
 	if (!error)
 		error = hype_run(backend, &d->cpu);
 	/* Run firmware drivers only after restoring the host CPU state. */
 	if (!error && d->cpu.queue.kick)
 		hype_blk_service(&d->cpu);
-	if (error)
+	if (error) {
 		d->state = FAULTED;
+		d->fault = error;
+	}
+	in_run = 0;
 	return error;
+}
+
+/* The interpreter calls this between foreground slices or while
+ * waiting for keyboard input. Never run a domain recursively from a
+ * firmware disk method. Only one vCPU is live at any instant. */
+static void background(struct domain *foreground)
+{
+	static unsigned int next;
+	unsigned int i;
+
+	if (in_run)
+		return;
+	for (i = 0; i < DOMAINS; i++) {
+		struct domain *d = &domains[next];
+		struct hype_pages *p = &d->cpu;
+		struct hype_uart *u = &p->uart;
+
+		next = (next + 1) % DOMAINS;
+		if (d == foreground || d->state != RUNNING ||
+		    (!p->preempted && !u->full) ||
+		    (p->halted && !hype_pending_irq(p)))
+			continue;
+		if (u->full) {
+			/* A detached writer must never block on the host console. */
+			unsigned int half = sizeof(u->output) / 2;
+
+			memcpy(u->output, u->output + half, half);
+			u->count = half;
+			u->full = 0;
+			d->dropped += half;
+		}
+		d->turns++;
+		run(d);
+		break;
+	}
+}
+
+static void idle(void)
+{
+	background(NULL);
 }
 
 static void create_domain(void)
@@ -344,6 +395,8 @@ static void reset_domain(void)
 		return push_str("No such domain");
 	clear_ram(d);
 	memset(&d->cpu, 0, sizeof(d->cpu));
+	d->turns = d->dropped = 0;
+	d->fault = NULL;
 	d->state = STOPPED;
 	push_str("Domain reset");
 }
@@ -360,12 +413,14 @@ static void show_registers(void)
 	r = &p->regs;
 	snprintf(message, sizeof(message),
 		 "%s exit=%lx info=%lx exits=%lu preemptions=%lu\n"
+		 "background=%lu dropped=%lu %s\n"
 		 "rip=%016lx rsp=%016lx flags=%lx cr3=%lx\n"
 		 "rax=%016lx rbx=%016lx rcx=%016lx rdx=%016lx\n"
 		 "rsi=%016lx rdi=%016lx rbp=%016lx\n"
 		 "r8 =%016lx r9 =%016lx r10=%016lx r11=%016lx\n"
 		 "r12=%016lx r13=%016lx r14=%016lx r15=%016lx\n",
 		 backend->name, p->reason, p->info, p->exits, p->slices,
+		 d->turns, d->dropped, d->fault ?: "",
 		 p->rip, p->rsp, p->flags, p->cr3,
 		 r->rax, r->rbx, r->rcx, r->rdx, r->rsi, r->rdi, r->rbp,
 		 r->r8, r->r9, r->r10, r->r11, r->r12, r->r13, r->r14, r->r15);
@@ -413,6 +468,8 @@ static void console(void)
 		}
 		ch = -2;
 	}
+	if (ch == -2)
+		background(d);
 	if (ch != -1) {
 		if (ch >= 0 && (uint8_t)(u->tail + 1) != u->head)
 			u->input[u->tail++] = ch;
@@ -446,6 +503,7 @@ void hype_domains_init(const struct hype_backend *b)
 			set_int_property(ph, "max-domains", DOMAINS);
 		}
 	}
+	bind_func("(hype-idle)", idle);
 	bind_func("(create-domain)", create_domain);
 	bind_func("(attach-disk)", attach_disk);
 	bind_func("(show-domains)", show_domains);

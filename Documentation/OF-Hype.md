@@ -7,7 +7,7 @@ and one virtual CPU. The guest firmware can boot a small x86-64 Linux
 kernel with an embedded initramfs.
 
 Use this experimental build with trusted input in an emulator.
-There is no background scheduler or device assignment.
+Guests share one host CPU. There is no PCI passthrough.
 
 ## Try it with QEMU
 
@@ -107,7 +107,7 @@ runs from RAM without job control. You can attach a persistent data disk. Try `u
 Use `1 console` to resume the shell. You can also stop domain 1 and
 create a second 64 MiB domain to use Forth while Linux is suspended.
 Both domains share the same initial boot image but receive private
-copies. No guest makes progress while detached.
+copies. Detached guests run while the host waits for console input.
 
 For a manual QEMU launch use the first command line above with `-m 640`
 and `-initrd obj-hype/obj-amd64/openbios-amd64.dict,obj-hype/linux/bzImage`.
@@ -121,7 +121,7 @@ It uses no ACPI, PCI or local APIC. The virtual PIC services the timer,
 serial port and optional disk on IRQs 0, 4 and 5. Timer ticks coalesce while a domain is suspended.
 The guest passes the measured TSC frequency for early delays and
 `tsc=unstable` so Linux uses timer ticks for timekeeping. Clock time
-can fall behind when the domain is detached. The RTC supplies a fixed
+can fall behind when the host is busy or a domain is stopped. The RTC supplies a fixed
 date. The monitor emulates a subset of MSRs and
 ignores unsupported writes. This is a test platform for the supplied
 kernel configuration. It does not implement a full PC.
@@ -220,8 +220,13 @@ to the assigned allocation through NPT or EPT. The virtual board uses
 the existing PC serial driver, an emulated COM1 and a TSC clock calibrated
 against the host. Its root node exposes `domain-id`.
 
-Execution is driven by the attached console. A running domain can be
-waiting for input.
+The host polls running domains in round-robin order while waiting for
+a key and between foreground slices. A guest waiting for a key consumes
+no turns. An idle Linux kernel resumes on a pending IRQ. Long-running
+host commands and synchronous disk calls can delay guests. Stop a
+domain explicitly to suspend it. The detached UART retains recent
+output in a 4 KiB buffer. `show-registers` counts background turns
+and discarded bytes.
 The guest yields with a tagged HLT on a blocking key read. The monitor
 saves general registers and x87/SSE state alongside the VMCB or VMCS.
 It resumes the guest when the host forwards a key. The console drains

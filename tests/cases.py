@@ -361,7 +361,19 @@ def test_hype_domains(t):
         expect(': spin begin again ;', ' ok')
         c.key('spin\r', 'spin ')
         detach(2)
-        expect('2 show-registers', 'amd-svm exit=60')
+
+        def turns():
+            out = c.command('2 show-registers')
+            assert 'amd-svm exit=60' in out, out
+            return int(re.search(r'background=(\d+)', out)[1])
+
+        before = turns()
+        time.sleep(0.25)
+        assert turns() > before, 'detached guest stalled at the host prompt'
+        expect('2 stop-domain', 'Domain stopped')
+        stopped = turns()
+        time.sleep(0.1)
+        equal(turns(), stopped, 'stopped guest turns')
         expect('2 reset-domain', 'Domain reset')
         expect('2 show-registers', 'No VM exits')
         expect('2 start-domain', 'Domain started')

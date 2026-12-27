@@ -102,6 +102,7 @@ uint32_t hype_blk_reg(struct hype_pages *p, unsigned int offset, int write,
 void hype_blk_service(struct hype_pages *p);
 void hype_cpuid(struct hype_pages *p);
 enum hype_io { IO_DONE, IO_WAIT, IO_ERROR };
+int hype_pending_irq(struct hype_pages *p);
 int hype_irq(struct hype_pages *p);
 enum hype_io hype_io(struct hype_pages *p, uint16_t port, int read);
 const char *hype_run(const struct hype_backend *backend, struct hype_pages *p);

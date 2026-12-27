@@ -65,6 +65,17 @@ device-end
 : reset-domain ( id -- ) " (reset-domain)" (hype-command) ;
 : show-registers ( id -- ) cr " (show-registers)" (hype-command) ;
 : destroy-domain ( id -- ) " (destroy-domain)" (hype-command) ;
+\ Keep a single interpreter. Run one bounded background turn between
+\ polls, with host keystrokes taking priority.
+0 value (hype-poll)
+: (hype-key) ( -- ch )
+  begin io-key? 0= while (hype-poll) execute repeat io-key
+;
+:noname
+  " (hype-idle)" $find if
+    to (hype-poll) ['] (hype-key) to key
+  else 2drop then
+; DIAG-initializer
 : console ( id -- )
   " (domain-console)" $find 0= if 2drop drop exit then >r
   cr ." Type detach or press Ctrl-] to return to the host" cr

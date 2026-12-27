@@ -134,7 +134,7 @@ static uint8_t pic(struct hype_pages *p, int port, int read, uint8_t ch)
 }
 
 /* At most one interrupt in service. Coalesce ticks while detached. */
-int hype_irq(struct hype_pages *p)
+static int next_irq(struct hype_pages *p, int consume)
 {
 	uint64_t period, delta;
 	int irq;
@@ -146,10 +146,12 @@ int hype_irq(struct hype_pages *p)
 	if (!(p->pic[0].mask & 1) && p->pit[0].start && period && delta >= period) {
 		irq = 0;
 		/* Preserve the phase across late exits and coalesce missed edges. */
-		if (p->pit[0].mode)
-			p->pit[0].start += delta - delta % period;
-		else
-			p->pit[0].start = 0;
+		if (consume) {
+			if (p->pit[0].mode)
+				p->pit[0].start += delta - delta % period;
+			else
+				p->pit[0].start = 0;
+		}
 	} else if (!(p->pic[0].mask & 16) && iir(&p->uart) != 1) {
 		irq = 4;
 	} else if (!(p->pic[0].mask & (1 << HYPE_DISK_IRQ)) && p->queue.interrupt) {
@@ -157,8 +159,19 @@ int hype_irq(struct hype_pages *p)
 	} else {
 		return -1;
 	}
-	p->pic[0].isr = 1 << irq;
+	if (consume)
+		p->pic[0].isr = 1 << irq;
 	return p->pic[0].base + irq;
+}
+
+int hype_pending_irq(struct hype_pages *p)
+{
+	return next_irq(p, 0) >= 0;
+}
+
+int hype_irq(struct hype_pages *p)
+{
+	return next_irq(p, 1);
 }
 
 enum hype_io hype_io(struct hype_pages *p, uint16_t port, int read)

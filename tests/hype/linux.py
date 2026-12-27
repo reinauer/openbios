@@ -8,6 +8,7 @@ import re
 import shutil
 import sys
 import tempfile
+import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from console import Console, PROMPT
@@ -62,9 +63,17 @@ def check(c, disk=False, verify=False):
             c.key('echo 123456789 > /mnt/hype-test && sync && echo $((8*8))\r',
                   '\n64\r\n', 60)
         c.key('umount /mnt && echo $((7*7))\r', '\n49\r\n', 60)
+    if not verify:
+        c.key('sleep 1 && echo $((44*44))\r', '44*44))')
     detach()
     if verify:
         return
+    # The detached kernel must still receive timer interrupts.
+    time.sleep(2)
+    start = len(c.log)
+    c.key('1 console\r', 'Ctrl-]')
+    c.wait(re.compile(rb'\n1936\r\n'), 15, start)
+    detach()
     expect('1 show-registers', 'amd-svm exit=')
     expect('1 stop-domain', 'Domain stopped')
     expect('d# 64 mb create-domain', 'Created domain 2')
