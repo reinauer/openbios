@@ -11,7 +11,7 @@ HYPE_ROM := $(ODIR)/target/arch/$(ARCH)/hype/reset.o \
 	$(HYPE_OBJS) $(ODIR)/libbootstrap.a $(ODIR)/libopenbios.a
 
 $(ODIR)/openbios-hype.elf: $(HYPE_ROM) $(ODIR)/librt.a $(HYPE_LDS)
-	$(call quiet-command,$(LD) -z noexecstack -N -T $(HYPE_LDS) -o $@ --whole-archive $(HYPE_ROM) --no-whole-archive $(ODIR)/librt.a,"  LINK  $@")
+	$(call quiet-command,$(LD) -T $(HYPE_LDS) -o $@ --whole-archive $(HYPE_ROM) --no-whole-archive $(ODIR)/librt.a,"  LINK  $@")
 
 $(ODIR)/openbios-hype.bin: $(ODIR)/openbios-hype.elf
 	$(call quiet-command,$(TARGET)objcopy -O binary $< $@,"  BIN   $@")

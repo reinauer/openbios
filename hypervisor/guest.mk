@@ -9,7 +9,7 @@ NATIVE_GUEST := $(ODIR)/target/arch/$(ARCH)/hype/guest.o \
 	$(ODIR)/target/hypervisor/guest-net.o $(ODIR)/libbootstrap.a $(ODIR)/libopenbios.a
 GUEST_LDS := $(SRCDIR)/hypervisor/guest.lds
 $(ODIR)/hype-guest.elf: $(NATIVE_GUEST) $(ODIR)/librt.a $(GUEST_LDS)
-	$(call quiet-command,$(LD) -z noexecstack -N -T $(GUEST_LDS) -o $@ --start-group $(NATIVE_GUEST) $(ODIR)/librt.a --end-group,"  LINK  $@")
+	$(call quiet-command,$(LD) -T $(GUEST_LDS) -o $@ --start-group $(NATIVE_GUEST) $(ODIR)/librt.a --end-group,"  LINK  $@")
 
 $(ODIR)/hype-guest.bin: $(ODIR)/hype-guest.elf
 	$(call quiet-command,$(TARGET)objcopy -O binary $< $@,"  BIN   $@")
