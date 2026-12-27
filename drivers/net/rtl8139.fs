@@ -39,7 +39,8 @@ h# 2000 constant /ring
   dma-dev h# 30 nic-l!
   h# c h# 37 nic-b!                    \ enable receiver and transmitter
   h# 3000700 h# 40 nic-l!
-  h# e78a h# 44 nic-l!                 \ our address and broadcasts
+  -1 8 nic-l!  -1 h# c nic-l!          \ all multicasts
+  h# e78e h# 44 nic-l!                 \ and our address, broadcasts
   h# fff0 h# 38 nic-w!
   h# ffff h# 3e nic-w!
 ;

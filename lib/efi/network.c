@@ -23,10 +23,15 @@
 #define MAC_SIZE	6
 #define FRAME_SIZE	2048
 #define MAX_SENT	16
+#define MAX_MULTICAST	16
 
 #define RECEIVE_UNICAST		0x01
+#define RECEIVE_MULTICAST	0x02	/* those of the filter */
 #define RECEIVE_BROADCAST	0x04
-#define RECEIVE_ALL		(RECEIVE_UNICAST | RECEIVE_BROADCAST)
+#define RECEIVE_ALL_MULTICAST	0x10
+#define RECEIVE_DEFAULT		(RECEIVE_UNICAST | RECEIVE_BROADCAST)
+#define RECEIVE_ALL		(RECEIVE_DEFAULT | RECEIVE_MULTICAST | \
+				 RECEIVE_ALL_MULTICAST)
 
 #define INTERRUPT_RECEIVE	0x01
 #define INTERRUPT_TRANSMIT	0x02
@@ -54,7 +59,7 @@ typedef struct {
 	uint32_t receive_filter;
 	uint32_t max_multicast_filter;
 	uint32_t multicast_filter_count;
-	efi_mac_t multicast_filter[16];
+	efi_mac_t multicast_filter[MAX_MULTICAST];
 	efi_mac_t current_address;
 	efi_mac_t broadcast_address;
 	efi_mac_t permanent_address;
@@ -160,7 +165,8 @@ static efi_status_t EFIAPI net_initialize(efi_network_t *this,
 		return status;
 	nic->n_sent = 0;
 	nic->frame_len = 0;
-	nic->mode.receive_filter = RECEIVE_ALL;
+	nic->mode.receive_filter = RECEIVE_DEFAULT;
+	nic->mode.multicast_filter_count = 0;
 	nic->mode.state = STATE_INITIALIZED;
 	return EFI_SUCCESS;
 }
@@ -197,9 +203,16 @@ static efi_status_t EFIAPI net_receive_filters(efi_network_t *this,
 
 	if (status != EFI_SUCCESS)
 		return status;
-	if ((enable & ~RECEIVE_ALL) || (!reset_multicast && count))
+	if ((enable & ~RECEIVE_ALL) ||
+	    (!reset_multicast && count && (count > MAX_MULTICAST || !filter)))
 		return EFI_INVALID_PARAMETER;
 	nic->mode.receive_filter = (nic->mode.receive_filter | enable) & ~disable;
+	if (reset_multicast) {
+		nic->mode.multicast_filter_count = 0;
+	} else if (count) {
+		memcpy(nic->mode.multicast_filter, filter, count * sizeof(*filter));
+		nic->mode.multicast_filter_count = count;
+	}
 	return EFI_SUCCESS;
 }
 
@@ -262,12 +275,23 @@ static efi_status_t EFIAPI net_nvdata(efi_network_t *this, efi_bool_t read,
 	return status == EFI_SUCCESS ? EFI_UNSUPPORTED : status;
 }
 
+/* The devices give us all multicasts */
 static int wanted(const struct nic *nic, const uint8_t *frame)
 {
+	uint32_t i;
+
 	if (!memcmp(frame, &nic->mode.current_address, MAC_SIZE))
 		return nic->mode.receive_filter & RECEIVE_UNICAST;
 	if (!memcmp(frame, &nic->mode.broadcast_address, MAC_SIZE))
 		return nic->mode.receive_filter & RECEIVE_BROADCAST;
+	if (!(frame[0] & 1))
+		return 0;
+	if (nic->mode.receive_filter & RECEIVE_ALL_MULTICAST)
+		return 1;
+	if (nic->mode.receive_filter & RECEIVE_MULTICAST)
+		for (i = 0; i < nic->mode.multicast_filter_count; i++)
+			if (!memcmp(frame, &nic->mode.multicast_filter[i], MAC_SIZE))
+				return 1;
 	return 0;
 }
 
@@ -450,6 +474,7 @@ static int add_nic(const struct efi_net_info *info, uint32_t number)
 	nic->mode.media_header_size = ETHER_HEADER;
 	nic->mode.max_packet_size = ETHER_MTU;
 	nic->mode.receive_filter_mask = RECEIVE_ALL;
+	nic->mode.max_multicast_filter = MAX_MULTICAST;
 	nic->mode.if_type = ETHER_TYPE;
 	nic->mode.multiple_tx = 1;
 	memset(&nic->mode.broadcast_address, 0xff, MAC_SIZE);

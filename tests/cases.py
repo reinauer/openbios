@@ -994,6 +994,27 @@ def test_net(t, model):
               'stack depth')
 
 
+@case('net-multicast', params=nics)
+def test_net_multicast(t, model):
+    """The cards receive multicasts, IPv6 needs them."""
+    frame = image.router_solicitation()
+    with t.boot(t.network(model, {}, '')) as c:
+        c.command('hex 0 value ih 800 alloc-mem value buf 0 value got')
+        c.command('" net" open-dev to ih')
+        for start in range(0, len(frame), 16):
+            c.command(' '.join('%x buf %x + c!' % (byte, start + i)
+                      for i, byte in enumerate(frame[start:start + 16])))
+        c.command('buf %x " write" ih $call-method drop' % len(frame))
+        # An advertisement of a router, to all nodes
+        c.command(': ours? buf c@ 33 = buf 5 + c@ 1 = and '
+                  'buf 36 + c@ 86 = and ;')
+        c.command(': wait 7d0 0 do buf 800 " read" ih $call-method 0> if '
+                  'ours? if true to got leave then else 1 ms then loop ;')
+        c.command('buf 800 erase wait')
+        assert number(c, 'got'), 'no multicast'
+        c.command('ih close-dev')
+
+
 def answer(data, *header, status='200 OK', length=True):
     lines = ['HTTP/1.1 ' + status] + list(header)
     if length:
@@ -1117,6 +1138,20 @@ def test_uefi_net(t, model):
             out = c.command('boot disk:1,\\EFI\\BOOT\\BOOTX64.EFI')
             assert 'Got an answer' in out, out
         assert 'BOOTED' in c.command('boot net:,hi.fth')
+
+
+@case('uefi-multicast', 'efi', params=lambda m: m.nics)
+def test_uefi_multicast(t, model):
+    """A program gets the multicasts that it asks for, and no others."""
+    arch = {'amd64': 'x86_64', 'arm64': 'aarch64'}.get(t.machine.target)
+    if not arch:
+        raise Skip('the test program is for x86_64 and arm64')
+    name = {'x86_64': 'BOOTX64.EFI', 'aarch64': 'BOOTAA64.EFI'}[arch]
+    esp = image.fat16({'EFI/BOOT/' + name: image.efi_multicast_app(arch)})
+    disk = t.disk(first_disk(t.machine)[0], image.gpt([(image.ESP, esp)]))
+    with t.boot(disk + t.network(model, {}, '')) as c:
+        out = c.command('boot disk:1,\\EFI\\BOOT\\' + name)
+        assert '-++' in out, out
 
 
 @case('uefi-driver', 'efi', params=first_disk)

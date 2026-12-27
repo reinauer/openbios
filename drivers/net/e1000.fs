@@ -56,7 +56,7 @@ h# 800 constant /buf
   0 nic-l@ h# 60 or h# 80000088 invert and 0 nic-l!
   nic-mac desc-l@ h# 5400 nic-l!
   nic-mac 4 + desc-w@ h# 80000000 or h# 5404 nic-l!
-  h# 5400 h# 5200 do 0 i nic-l! 4 +loop       \ no multicast
+  h# 5400 h# 5200 do 0 i nic-l! 4 +loop       \ filter of multicasts
   0 to rx-slot 0 to tx-slot
   #descs 0 do i rx-post loop
   dma-dev rx-ring + h# 2800 nic-l!  0 h# 2804 nic-l!
@@ -67,7 +67,7 @@ h# 800 constant /buf
   0 h# 3810 nic-l!  0 h# 3818 nic-l!
   h# 602008 h# 410 nic-l!              \ gaps between frames
   h# 4010a h# 400 nic-l!               \ transmit, pad short frames
-  h# 4008002 h# 100 nic-l!             \ receive, broadcasts, strip the CRC
+  h# 4008012 h# 100 nic-l!             \ receive, all broad- and multicasts, strip the CRC
   #descs 1- h# 2818 nic-l!
   d# 50 0 do link? if leave then d# 100 ms loop
   true

@@ -152,9 +152,9 @@ false value link?
   >r >r 1 h# b r> r> 0 0 0 ask
 ;
 
-\ Packets for our address, and broadcasts
+\ Packets for our address, broadcasts and all multicasts
 : set-filter ( -- )
-  h# 21 h# 43 h# c control-if 0 0 0 ask drop
+  h# 21 h# 43 h# e control-if 0 0 0 ask drop
 ;
 
 \ The adapter tells when a cable is plugged in or removed

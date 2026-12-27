@@ -127,7 +127,8 @@ h# 30000000 constant whole-frame       \ first and last part
   false rx-gate
   h# c h# 37 nic-b!                    \ enable receiver and transmitter
   gated? if h# 3000780 else h# 3000700 then h# 40 nic-l!
-  gated? if h# cf0a else h# c70a then h# 44 nic-l!  \ our address, broadcasts
+  -1 h# c nic-l!  -1 8 nic-l!          \ all multicasts
+  gated? if h# cf0e else h# c70e then h# 44 nic-l!  \ and our address, broadcasts
 
   link? 0= if h# 1200 0 phy! then      \ power up, negotiate the speed
   d# 50 0 do link? if leave then d# 100 ms loop

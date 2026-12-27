@@ -32,6 +32,7 @@ console.py          a console in a QEMU process
 image.py            makes the disk images: FAT, MBR, GPT, Sun label, Android
                     boot images, and small UEFI programs
 kernel.c            one of them, it stands in for a Linux kernel
+multicast.c         another one, it receives multicasts
 forth/ieee1275.fs   Forth tests for words the Hayes suite in
                     forth/bootstrap/hayes.fs does not know
 fcode/control.fth   an FCode program

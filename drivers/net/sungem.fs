@@ -118,7 +118,7 @@ false value gigabit?
   1 gigabit? if 8 or then
   full-duplex? if h# 40 else 4 then or h# 603c nic-l!
   full-duplex? if 6 else 0 then h# 6030 nic-l!
-  4 h# 6034 nic-l!                       \ strip the checksum
+  h# 14 h# 6034 nic-l!                   \ strip the checksum, all multicasts
 ;
 
 : rx-post ( slot -- )
