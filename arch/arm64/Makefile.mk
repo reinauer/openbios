@@ -21,7 +21,8 @@ arm64-y := \
 	arch/arm64/mmu_switch.o \
 	$(BOARD_DIR)/board.o
 
-arm64-$(CONFIG_EFI) += arch/arm64/efi.o arch/arm64/efi_entry.o
+arm64-$(CONFIG_EFI) += arch/arm64/efi.o arch/arm64/efi_entry.o \
+	arch/arm64/wakeup.o
 
 ARM64_OBJS := $(addprefix $(ODIR)/target/,$(arm64-y))
 

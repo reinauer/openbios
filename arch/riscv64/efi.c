@@ -13,6 +13,9 @@
 #include "libopenbios/fdt.h"
 #include "libopenbios/sys_info.h"
 #include "arch.h"
+#include "sbi.h"
+
+#define SIE_STIE	(1 << 5)	/* timer interrupt */
 
 void arch_efi_platform(struct efi_platform *p)
 {
@@ -41,4 +44,19 @@ void arch_efi_platform(struct efi_platform *p)
 uint64_t arch_efi_map_memory(uint64_t end, void *(*alloc_page)(void))
 {
 	return end;
+}
+
+/* The CPU does not wait while an interrupt is pending, even if interrupts are
+ * off. So have one from the timer that has already expired. */
+void arch_efi_wakeup(int on)
+{
+	if (!riscv64_smode)
+		return;
+	if (on) {
+		sbi_call(SBI_EXT_TIME, SBI_SET_TIMER, 0, 0, NULL);
+		__asm__ __volatile__("csrs sie, %0" : : "r"(SIE_STIE));
+	} else {
+		__asm__ __volatile__("csrc sie, %0" : : "r"(SIE_STIE));
+		sbi_call(SBI_EXT_TIME, SBI_SET_TIMER, ~0UL, 0, NULL);
+	}
 }

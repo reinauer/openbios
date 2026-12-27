@@ -15,6 +15,9 @@
 #define SBI_GET_MARCHID		5
 #define SBI_GET_MIMPID		6
 
+#define SBI_EXT_TIME		0x54494d45	/* "TIME" */
+#define SBI_SET_TIMER		0
+
 #define SBI_EXT_SRST		0x53525354	/* "SRST" */
 #define SBI_SYSTEM_RESET	0
 #define SBI_SHUTDOWN		0

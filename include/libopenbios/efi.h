@@ -68,4 +68,8 @@ void arch_efi_platform(struct efi_platform *p);
  * pages for page tables. Returns the end of the memory that is mapped. */
 uint64_t arch_efi_map_memory(uint64_t end, void *(*alloc_page)(void));
 
+/* While this is on, an instruction that waits for an interrupt returns after
+ * at most a few milliseconds. UEFI programs use it when they have to wait. */
+void arch_efi_wakeup(int on);
+
 #endif /* _H_LIBOPENBIOS_EFI */

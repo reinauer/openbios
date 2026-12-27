@@ -67,7 +67,7 @@ unsigned long virt_offset = 0;
 
 struct context * volatile __context;
 
-static struct idt_gate idt[NUM_VECTORS];
+static struct idt_gate idt[NUM_GATES];
 static uint8_t image_stack[IMAGE_STACK_SIZE] __attribute__((aligned(16)));
 
 /* Fix up the pointers in the image at base */
@@ -164,6 +164,17 @@ static void get_boot_info(void)
 	sys_info.boot_arg = boot_regs[2];
 }
 
+void amd64_set_vector(int vector, const char *handler)
+{
+	unsigned long addr = (unsigned long)handler;
+
+	idt[vector].offset_0 = addr;
+	idt[vector].offset_16 = addr >> 16;
+	idt[vector].offset_32 = addr >> 32;
+	idt[vector].selector = FLAT_CS64;
+	idt[vector].type = 0x8e;	/* present, interrupt gate */
+}
+
 void init_exceptions(void)
 {
 	struct {
@@ -174,15 +185,8 @@ void init_exceptions(void)
 	};
 	int i;
 
-	for (i = 0; i < NUM_VECTORS; i++) {
-		unsigned long addr = (unsigned long)exception_vectors[i];
-
-		idt[i].offset_0 = addr;
-		idt[i].offset_16 = addr >> 16;
-		idt[i].offset_32 = addr >> 32;
-		idt[i].selector = FLAT_CS64;
-		idt[i].type = 0x8e;	/* present, interrupt gate */
-	}
+	for (i = 0; i < NUM_VECTORS; i++)
+		amd64_set_vector(i, exception_vectors[i]);
 	__asm__ __volatile__("lidt %0" : : "m"(idtr));
 
 	/* Devices are polled. UEFI programs may enable interrupts, and those of

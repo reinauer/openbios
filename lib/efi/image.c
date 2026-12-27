@@ -487,7 +487,11 @@ efi_status_t EFIAPI efi_start_image(efi_handle_t handle, efi_uintn_t *data_size,
 	image->started = 1;
 	image->parent = current;
 	current = image;
+	if (stack)
+		arch_efi_wakeup(1);
 	status = efi_enter(&image->frame, image->entry, handle, &efi_st, stack);
+	if (stack)
+		arch_efi_wakeup(0);
 	current = image->parent;
 
 	if (memory)

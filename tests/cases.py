@@ -1002,6 +1002,19 @@ def test_uefi(t, kind):
         equal(c.command('1 2 + .').split()[0], '3', 'prompt after the program')
 
 
+@case('uefi-wait', 'efi', params=first_disk)
+def test_uefi_wait(t, kind):
+    """A program can stop the CPU until the next interrupt, as iPXE does."""
+    arch, name = (('x86_64', 'BOOTX64') if t.machine.target == 'amd64' else
+                  ('aarch64', 'BOOTAA64'))
+    app = image.efi_app(arch, 'Still awake\r\n', wait=8)
+    esp = image.fat16({'EFI/BOOT/%s.EFI' % name: app})
+    with t.boot(t.disk(kind, image.gpt([(image.ESP, esp)]))) as c:
+        for _ in range(2):
+            out = c.command('boot disk:1,\\EFI\\BOOT\\%s.EFI' % name)
+            assert 'Still awake' in out, out
+
+
 @case('disk-opens', params=lambda m: m.disks)
 def test_disk_opens(t, kind):
     """The last of the users that a disk has closes it, and not the first."""

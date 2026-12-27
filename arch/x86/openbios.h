@@ -30,6 +30,11 @@ void x86_hwinfo_dt_init(const struct sys_info *info);
 
 /* start64.c */
 int amd64_map_device(unsigned long phys, unsigned long size);
+/* The exceptions have the first vectors, these are for efi_timer.c */
+#define VECTOR_TIMER	0x20
+#define VECTOR_SPURIOUS	0x2f
+#define NUM_GATES	0x30
+void amd64_set_vector(int vector, const char *handler);
 
 /* power.c */
 const void *x86_find_rsdp(void);

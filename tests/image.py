@@ -273,14 +273,16 @@ def ext2(label='', kib=256):
     return bytes(out)
 
 
-def efi_app(arch, text):
-    """A UEFI application that prints TEXT and returns success."""
+def efi_app(arch, text, wait=0):
+    """A UEFI application that prints TEXT and returns success. Before that it
+    waits for an interrupt WAIT times."""
     if arch == 'x86_64':
         machine = 0x8664
         # sub rsp,40; mov rcx,[rdx+64]; lea rdx,[rip+18-n]; call [rcx+8]
         # xor eax,eax; add rsp,40; ret
         code = bytes.fromhex('4883ec28 488b4a40 488d15 11000000 ff5108'
                              '31c0 4883c428 c3').ljust(32, b'\xcc')
+        code = b'\xf4' * wait + code            # hlt
     else:
         machine = 0xaa64
         # stp x29,x30,[sp,-16]!; ldr x0,[x1,64]; adr x1,.+24; ldr x2,[x0,8]
@@ -288,6 +290,7 @@ def efi_app(arch, text):
         code = struct.pack('<8I', 0xa9bf7bfd, 0xf9402020, 0x100000c1,
                            0xf9400402, 0xd63f0040, 0xd2800000, 0xa8c17bfd,
                            0xd65f03c0)
+        code = struct.pack('<I', 0xd503207f) * wait + code     # wfi
     return _efi_file(machine, code + text.encode('utf-16le') + b'\0\0')
 
 

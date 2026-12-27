@@ -6,7 +6,7 @@
  * See the file "COPYING" for further information about
  * the copyright and warranty status of this work.
  *
- * All exceptions are fatal, except in a probe. The registers go to a fixed
+ * All exceptions but interrupts are fatal, except in a probe. The registers go to a fixed
  * place, as the stack may be the reason for the exception.
  */
 
@@ -20,11 +20,36 @@
 	b	save_regs
 	.endm
 
+/* There is no driver for interrupts. The one of wakeup.c stays pending, so a
+ * program that lets interrupts in goes on without them. */
+	.macro	masked_irq
+	.balign	128
+	str	x0, [sp, #-16]!
+	mrs	x0, CurrentEL
+	cmp	x0, #8
+	b.eq	1f
+	mrs	x0, spsr_el1
+	orr	x0, x0, #0x80
+	msr	spsr_el1, x0
+	b	2f
+1:	mrs	x0, spsr_el2
+	orr	x0, x0, #0x80
+	msr	spsr_el2, x0
+2:	ldr	x0, [sp], #16
+	eret
+	.endm
+
 	.section .text.vectors, "ax"
 	.balign	2048
 	.globl	exception_vectors
 exception_vectors:
-	.irp	n, 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15
+	vector	0
+	masked_irq
+	.irp	n, 2,3,4
+	vector	\n
+	.endr
+	masked_irq
+	.irp	n, 6,7,8,9,10,11,12,13,14,15
 	vector	\n
 	.endr
 

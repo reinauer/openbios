@@ -989,6 +989,7 @@ static efi_status_t EFIAPI efi_exit_boot_services(efi_handle_t handle,
 	efi_measure_exit(EFI_EXIT_DONE);
 	efi_rt->lock_variables();
 	efi_quiesce();
+	arch_efi_wakeup(0);
 
 	/* No calls into Forth from here on */
 	efi_exited = 1;
