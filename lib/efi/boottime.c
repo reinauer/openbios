@@ -38,6 +38,9 @@ static const efi_guid_t guid_virtual_address_change =
 static const efi_guid_t guid_before_exit_boot_services =
 	{ 0x8be0e274, 0x3970, 0x4b44, { 0x80, 0xc5, 0x1a, 0xb9, 0x50, 0x2f, 0x3b, 0xfc } };
 
+static const efi_guid_t guid_driver_binding =
+	{ 0x18a031ab, 0xb443, 0x4d1a, { 0xa5, 0xc0, 0x0c, 0x09, 0x26, 0x1e, 0x9f, 0x71 } };
+
 /* Configuration tables */
 static const efi_guid_t guid_acpi10 =
 	{ 0xeb9d2d30, 0x2d88, 0x11d3, { 0x9a, 0x16, 0x00, 0x90, 0x27, 0x3f, 0xc1, 0x4d } };
@@ -437,6 +440,22 @@ static efi_status_t EFIAPI efi_install_protocol(efi_handle_t *handle,
 	return EFI_SUCCESS;
 }
 
+/* The entry of a driver that has opened this protocol */
+static struct open_entry *driver_of(efi_handle_t handle, const efi_guid_t *guid,
+				    void *interface)
+{
+	struct protocol *p = efi_valid_handle(handle) ?
+			     find_protocol(handle, guid) : NULL;
+	struct open_entry *o;
+
+	if (!p || p->interface != interface)
+		return NULL;
+	for (o = p->opens; o; o = o->next)
+		if (o->info.attributes & EFI_OPEN_BY_DRIVER)
+			return o;
+	return NULL;
+}
+
 static efi_status_t EFIAPI efi_uninstall_protocol(efi_handle_t handle,
 						  const efi_guid_t *guid,
 						  void *interface)
@@ -447,6 +466,14 @@ static efi_status_t EFIAPI efi_uninstall_protocol(efi_handle_t handle,
 
 	if (!guid || !efi_valid_handle(handle))
 		return EFI_INVALID_PARAMETER;
+	/* Drivers that use it have to stop first */
+	while ((o = driver_of(handle, guid, interface)))
+		if (efi_bs.disconnect_controller(o->info.controller_handle,
+						 o->info.agent_handle, NULL) !=
+		    EFI_SUCCESS || o == driver_of(handle, guid, interface))
+			return EFI_ACCESS_DENIED;
+	if (!efi_valid_handle(handle))
+		return EFI_NOT_FOUND;
 	for (pp = &handle->protocols; *pp; pp = &(*pp)->next)
 		if (efi_guid_equal(&(*pp)->guid, guid) && (*pp)->interface == interface)
 			break;
@@ -909,24 +936,212 @@ static efi_status_t EFIAPI efi_install_multiple(efi_handle_t *handle, ...)
 	return status;
 }
 
-/* There are no UEFI drivers to connect, all devices are present already */
+/*
+ * Drivers. The firmware has none, all of its devices are present already.
+ * Programs such as iPXE bring their own.
+ */
+typedef struct efi_driver_binding {
+	efi_status_t (EFIAPI *supported)(struct efi_driver_binding *,
+					 efi_handle_t, efi_device_path_t *);
+	efi_status_t (EFIAPI *start)(struct efi_driver_binding *,
+				     efi_handle_t, efi_device_path_t *);
+	efi_status_t (EFIAPI *stop)(struct efi_driver_binding *, efi_handle_t,
+				    efi_uintn_t, efi_handle_t *);
+	uint32_t version;
+	efi_handle_t image_handle;
+	efi_handle_t handle;
+} efi_driver_binding_t;
+
+struct handle_list {
+	efi_handle_t *handles;
+	efi_uintn_t count;
+	int failed;
+};
+
+static void add_handle(struct handle_list *list, efi_handle_t handle)
+{
+	efi_handle_t *new;
+	efi_uintn_t i;
+
+	for (i = 0; i < list->count; i++)
+		if (list->handles[i] == handle)
+			return;
+	new = efi_alloc((list->count + 1) * sizeof(*new));
+	if (!new) {
+		list->failed = 1;
+		return;
+	}
+	if (list->handles) {
+		memcpy(new, list->handles, list->count * sizeof(*new));
+		efi_free(list->handles);
+	}
+	new[list->count++] = handle;
+	list->handles = new;
+}
+
+static void free_handles(struct handle_list *list)
+{
+	if (list->handles)
+		efi_free(list->handles);
+}
+
+static efi_driver_binding_t *binding_of(efi_handle_t handle)
+{
+	struct protocol *p = efi_valid_handle(handle) ?
+			     find_protocol(handle, &guid_driver_binding) : NULL;
+
+	return p ? p->interface : NULL;
+}
+
+/* Those the caller prefers, then the others from the highest version down */
+static void list_drivers(struct handle_list *list, efi_handle_t *preferred)
+{
+	efi_driver_binding_t *b;
+	struct efi_object *h, *best;
+	uint32_t version;
+	efi_uintn_t i;
+
+	for (; preferred && *preferred; preferred++)
+		if (binding_of(*preferred))
+			add_handle(list, *preferred);
+	do {
+		best = NULL;
+		version = 0;
+		for (h = handles; h; h = h->next) {
+			b = binding_of(h);
+			if (!b || (best && b->version <= version))
+				continue;
+			for (i = 0; i < list->count; i++)
+				if (list->handles[i] == h)
+					break;
+			if (i < list->count)
+				continue;
+			best = h;
+			version = b->version;
+		}
+		if (best)
+			add_handle(list, best);
+	} while (best && !list->failed);
+}
+
+/* The handles that DRIVER has made for parts of the controller */
+static void list_children(struct handle_list *list, efi_handle_t controller,
+			  efi_handle_t driver)
+{
+	struct protocol *p;
+	struct open_entry *o;
+
+	for (p = controller->protocols; p; p = p->next)
+		for (o = p->opens; o; o = o->next)
+			if (o->info.attributes == EFI_OPEN_BY_CHILD_CONTROLLER &&
+			    (!driver || o->info.agent_handle == driver))
+				add_handle(list, o->info.controller_handle);
+}
+
 static efi_status_t EFIAPI efi_connect_controller(efi_handle_t controller,
 						  efi_handle_t *drivers,
 						  efi_device_path_t *remaining,
 						  efi_bool_t recursive)
 {
+	struct handle_list list = { 0 }, children = { 0 };
+	efi_status_t status = EFI_NOT_FOUND;
+	efi_driver_binding_t *b;
+	efi_uintn_t i;
+
 	if (!efi_valid_handle(controller))
 		return EFI_INVALID_PARAMETER;
-	return EFI_NOT_FOUND;
+	list_drivers(&list, drivers);
+	/* A driver can add what one before it was missing, so start over */
+	for (i = 0; !list.failed && i < list.count; i++) {
+		b = binding_of(list.handles[i]);
+		if (!b || b->supported(b, controller, remaining) != EFI_SUCCESS)
+			continue;
+		list.handles[i] = NULL;
+		if (b->start(b, controller, remaining) == EFI_SUCCESS) {
+			status = EFI_SUCCESS;
+			i = -1;
+		}
+		if (!efi_valid_handle(controller))
+			break;
+	}
+	if (remaining && remaining->type == EFI_DP_END)
+		status = EFI_SUCCESS;
+	if (recursive && efi_valid_handle(controller)) {
+		list_children(&children, controller, NULL);
+		for (i = 0; i < children.count; i++)
+			efi_connect_controller(children.handles[i], NULL, NULL, 1);
+	}
+	if (list.failed || children.failed)
+		status = EFI_OUT_OF_RESOURCES;
+	free_handles(&list);
+	free_handles(&children);
+	return status;
+}
+
+/* Stop a driver for a controller, or only for one of its children */
+static efi_status_t stop_driver(efi_handle_t controller, efi_handle_t driver,
+				efi_handle_t child)
+{
+	efi_driver_binding_t *b = binding_of(driver);
+	struct handle_list children = { 0 };
+	efi_status_t status = EFI_SUCCESS;
+	efi_uintn_t i, count;
+
+	if (!b)
+		return EFI_DEVICE_ERROR;
+	list_children(&children, controller, driver);
+	count = children.count;
+	if (children.failed) {
+		status = EFI_OUT_OF_RESOURCES;
+	} else if (child) {
+		for (i = 0; i < count && children.handles[i] != child; i++)
+			;
+		if (i == count)
+			status = EFI_NOT_FOUND;
+		else
+			status = b->stop(b, controller, 1, &child);
+	} else if (count) {
+		status = b->stop(b, controller, count, children.handles);
+	}
+	free_handles(&children);
+	if (status == EFI_SUCCESS && (!child || count == 1))
+		status = b->stop(b, controller, 0, NULL);
+	return status;
 }
 
 static efi_status_t EFIAPI efi_disconnect_controller(efi_handle_t controller,
 						     efi_handle_t driver,
 						     efi_handle_t child)
 {
-	if (!efi_valid_handle(controller))
+	struct handle_list drivers = { 0 };
+	struct protocol *p;
+	struct open_entry *o;
+	efi_status_t status;
+	efi_uintn_t i;
+	int stopped = 0;
+
+	if (!efi_valid_handle(controller) ||
+	    (driver && !efi_valid_handle(driver)) ||
+	    (child && !efi_valid_handle(child)))
 		return EFI_INVALID_PARAMETER;
-	return EFI_SUCCESS;
+	for (p = controller->protocols; p; p = p->next)
+		for (o = p->opens; o; o = o->next)
+			if ((o->info.attributes & EFI_OPEN_BY_DRIVER) &&
+			    o->info.controller_handle == controller &&
+			    (!driver || o->info.agent_handle == driver))
+				add_handle(&drivers, o->info.agent_handle);
+	status = drivers.failed ? EFI_OUT_OF_RESOURCES : EFI_SUCCESS;
+	for (i = 0; i < drivers.count && efi_valid_handle(controller); i++) {
+		efi_status_t one = stop_driver(controller, drivers.handles[i],
+					       child);
+
+		if (one == EFI_SUCCESS)
+			stopped = 1;
+		else if (one != EFI_NOT_FOUND)
+			status = EFI_DEVICE_ERROR;
+	}
+	free_handles(&drivers);
+	return stopped ? EFI_SUCCESS : status;
 }
 
 /*

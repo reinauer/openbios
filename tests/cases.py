@@ -1119,6 +1119,20 @@ def test_uefi_net(t, model):
         assert 'BOOTED' in c.command('boot net:,hi.fth')
 
 
+@case('uefi-driver', 'efi', params=first_disk)
+def test_uefi_driver(t, kind):
+    """A program brings a driver, as iPXE does. It is connected to a device,
+    and stopped before the device goes away."""
+    if t.machine.target != 'amd64':
+        raise Skip('the test program is for x86_64')
+    app = image.efi_driver_app('The driver has stopped\r\n')
+    esp = image.fat16({'EFI/BOOT/BOOTX64.EFI': app})
+    with t.boot(t.disk(kind, image.gpt([(image.ESP, esp)]))) as c:
+        for _ in range(2):
+            out = c.command('boot disk:1,\\EFI\\BOOT\\BOOTX64.EFI')
+            assert 'The driver has stopped' in out, out
+
+
 @case('disk-opens', params=lambda m: m.disks)
 def test_disk_opens(t, kind):
     """The last of the users that a disk has closes it, and not the first."""

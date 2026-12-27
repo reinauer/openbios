@@ -344,6 +344,49 @@ def efi_network_app(text):
     return _efi_file(0x8664, code + data + text.encode('utf-16le') + b'\0\0')
 
 
+def efi_driver_app(text):
+    """A UEFI application for x86_64 that installs a device and a driver, and
+    connects them. The driver opens the device. Then it removes the device,
+    for which the firmware has to stop the driver, and prints TEXT."""
+    # push rbx; push rsi; sub rsp, 72; mov rsi, rdx; mov rbx, [rdx+96]; lea
+    # rax, [rip+services]; mov [rax], rbx; lea rcx, [rip+device]; lea rdx,
+    # [rip+own]; xor r8d, r8d; mov r9d, 1; call [rbx+128]; lea rcx,
+    # [rip+driver]; lea rdx, [rip+binding_guid]; xor r8d, r8d; lea r9,
+    # [rip+binding]; lea rax, [rip+supported]; mov [r9], rax; lea rax,
+    # [rip+start]; mov [r9+8], rax; lea rax, [rip+stop]; mov [r9+16], rax;
+    # call [rbx+128]; mov rcx, [rip+device]; xor edx, edx; xor r8d, r8d; xor
+    # r9d, r9d; call [rbx+264]; test rax, rax; jnz out; mov rcx, [rip+device];
+    # lea rdx, [rip+own]; mov r8d, 1; call [rbx+144]; test rax, rax; jnz out;
+    # cmp dword ptr [rip+stopped], 1; jne out; mov rcx, [rsi+64]; lea rdx,
+    # [rip+text]; call [rcx+8]; out:; mov rcx, [rip+driver]; lea rdx,
+    # [rip+binding_guid]; lea r8, [rip+binding]; call [rbx+144]; add rsp, 72;
+    # pop rsi; pop rbx; ret; supported:; xor eax, eax; cmp rdx, [rip+device];
+    # setne al; ret; start:; sub rsp, 56; mov rcx, rdx; mov [rsp+32], rdx; mov
+    # qword ptr [rsp+40], 16; lea rdx, [rip+own]; lea r8, [rsp+48]; mov r9,
+    # [rip+driver]; mov rax, [rip+services]; call [rax+280]; add rsp, 56; ret;
+    # stop:; sub rsp, 40; inc dword ptr [rip+stopped]; mov rcx, rdx; mov r9,
+    # rdx; lea rdx, [rip+own]; mov r8, [rip+driver]; mov rax, [rip+services];
+    # call [rax+288]; add rsp, 40; ret
+    code = bytes.fromhex(
+        '53564883ec484889d6488b5a60488d059c010000488918488d0d9a010000'
+        '488d154b0100004531c041b901000000ff9380000000488d0d8501000048'
+        '8d151e0100004531c04c8d0d34010000488d0591000000498901488d0594'
+        '00000049894108488d05c300000049894110ff9380000000488b0d3f0100'
+        '0031d24531c04531c9ff93080100004885c07536488b0d25010000488d15'
+        'd600000041b801000000ff93900000004885c07517833d1601000001750e'
+        '488b4e40488d1511010000ff5108488b0df7000000488d15900000004c8d'
+        '05a9000000ff93900000004883c4485e5bc331c0483b15cb0000000f95c0'
+        'c34883ec384889d1488954242048c744242810000000488d15630000004c'
+        '8d4424304c8b0da7000000488b0590000000ff90180100004883c438c348'
+        '83ec28ff05930000004889d14989d1488d152e0000004c8b057700000048'
+        '8b0560000000ff90200100004883c428c30f1f440000')
+    binding = uuid.UUID('18a031ab-b443-4d1a-a5c0-0c09261e9f71').bytes_le
+    own = uuid.UUID('3f0c5a52-6d0e-4d0b-9a43-51f2c8a7e610').bytes_le
+    # driver binding protocol, boot services, device, driver, stopped
+    data = binding + own + bytes(48 + 4 * 8)
+    return _efi_file(0x8664, code + data + text.encode('utf-16le') + b'\0\0')
+
+
 GLOBAL = '8be4df61-93ca-11d2-aa0d-00e098032b8c'     # of the boot entries
 SECURITY = 'd719b2cb-3d3a-4596-a3bc-dad00e67656f'   # of db and dbx
 
