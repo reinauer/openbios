@@ -18,6 +18,8 @@ struct domain {
 	struct hype_pages cpu;
 	struct hype_disk disk;
 	struct domain *peer;
+	int service;
+	uint64_t requests;
 	uint8_t tx[PAGE_SIZE] __attribute__((aligned(PAGE_SIZE)));
 	unsigned int pending;
 	uint64_t sent;
@@ -142,6 +144,14 @@ static void prepare(struct domain *d)
 		}
 		d->leaves[i / 512][i % 512] = (uintptr_t)(d->ram + i * PAGE_SIZE) | flags;
 	}
+	p->ram = d->ram;
+	p->size = d->size;
+	if (d->service) {
+		p->khz = ticks_per_ms();
+		p->entry = GUEST_CODE;
+		memcpy(d->ram + p->entry, hype_service, hype_service_end - hype_service);
+		return;
+	}
 	p->entry = d->size - 2 * MIB;
 	memcpy(d->ram + p->entry, guest_image, guest_image_len);
 	/* Keep the optional boot module below the 16 MiB load-base. */
@@ -152,8 +162,6 @@ static void prepare(struct domain *d)
 		p->regs.rcx = sys_info.module_size;
 		p->legacy = 1;
 	}
-	p->ram = d->ram;
-	p->size = d->size;
 	/* A private guest page table covers just the device window.
 	 * Leave MMIO absent in the second stage to intercept accesses. */
 	if (d->disk.sectors || d->peer || p->ethernet || p->use_hvc)
@@ -249,7 +257,7 @@ static void link_domains(void)
 		return push_str("Need two distinct domains");
 	if (a->peer || b->peer)
 		return push_str("Channel already connected");
-	if (a->state != STOPPED || b->state != STOPPED ||
+	if (a->service || b->service || a->state != STOPPED || b->state != STOPPED ||
 	    a->cpu.initialized || b->cpu.initialized)
 		return push_str("Link before first start or after reset");
 	a->peer = b;
@@ -360,7 +368,7 @@ static void link_network(void)
 		return push_str("Need two distinct domains");
 	if (a->cpu.net_peer || b->cpu.net_peer)
 		return push_str("Network already connected");
-	if (a->state != STOPPED || b->state != STOPPED ||
+	if (a->service || b->service || a->state != STOPPED || b->state != STOPPED ||
 	    a->cpu.initialized || b->cpu.initialized)
 		return push_str("Link before first start or after reset");
 	a->cpu.ethernet = b->cpu.ethernet = 1;
@@ -387,6 +395,81 @@ static void unlink_network(void)
 		return push_str("No network");
 	unplug(d);
 	push_str("Network disconnected");
+}
+
+/* Wire a single client to a dedicated, initially blank block server.
+ * The disk belongs to the service guest and disappears with it. */
+static void serve_disk(void)
+{
+	struct domain *client = lookup(POP());
+	struct domain *server = lookup(POP());
+
+	if (!server || !client || server == client)
+		return push_str("Need two distinct domains");
+	if (server->state != STOPPED || client->state != STOPPED ||
+	    server->cpu.initialized || client->cpu.initialized)
+		return push_str("Link before first start or after reset");
+	if (server->service || server->disk.sectors || server->peer ||
+	    server->cpu.ethernet || server->cpu.use_hvc ||
+	    client->service || client->disk.sectors)
+		return push_str("Need an unused server and a diskless client");
+	server->service = 1;
+	client->disk.remote = 1;
+	client->disk.server = server;
+	client->disk.sectors = SERVICE_BYTES / 512;
+	push_str("Disk service connected");
+}
+
+static void revoke_service(struct domain *server)
+{
+	unsigned int i;
+
+	/* Preserve a live client's capacity. All subsequent requests
+	 * fail with IOERR until a cold reset removes the device. */
+	for (i = 0; i < DOMAINS; i++)
+		if (domains[i].disk.server == server)
+			domains[i].disk.server = NULL;
+}
+
+/* Enter the service only after the client VM has exited. There is one
+ * synchronous request and no guest pointer is live across a host prompt.
+ * Neither a stopped service nor a failed entry can stall a client. */
+int hype_disk_request(struct hype_disk *disk, uint64_t sector, void *buf,
+		      uint32_t length, int write)
+{
+	struct domain *d = disk->server;
+	struct hype_pages *p;
+	const char *error = NULL;
+	unsigned int i;
+
+	if (!d || d->state != RUNNING || !d->service ||
+	    sector >= SERVICE_BYTES / 512 || length > SERVICE_BYTES - sector * 512 ||
+	    !length || length > 65536)
+		return 0;
+	p = &d->cpu;
+	if (write)
+		memcpy(d->ram + SERVICE_BUFFER, buf, length);
+	p->regs.rsi = sector * 512;
+	p->regs.rcx = length;
+	p->regs.rdi = write;
+	p->channel_call = 0;
+	for (i = 0; i < 16; i++) {
+		error = hype_run(backend, p);
+		if (error || !p->preempted)
+			break;
+	}
+	if (error || !p->channel_call || p->regs.rdx != HYPE_DISK_DONE ||
+	    p->regs.rcx || p->rip != GUEST_CODE + (hype_service_hlt - hype_service)) {
+		revoke_service(d);
+		d->fault = error ?: "Disk service failed to complete";
+		d->state = FAULTED;
+		p->online = 0;
+		return 0;
+	}
+	if (!write)
+		memcpy(buf, d->ram + SERVICE_BUFFER, length);
+	d->requests++;
+	return 1;
 }
 
 static int in_run;
@@ -441,7 +524,7 @@ static void background(struct domain *foreground)
 		struct hype_uart *u = &p->uart;
 
 		next = (next + 1) % DOMAINS;
-		if (d == foreground || d->state != RUNNING || p->waiting ||
+		if (d == foreground || d->service || d->state != RUNNING || p->waiting ||
 		    (!p->preempted && !u->full) ||
 		    (p->halted && !hype_pending_irq(p)))
 			continue;
@@ -506,7 +589,7 @@ static void use_hvc(void)
 
 	if (!d)
 		return push_str("No such domain");
-	if (d->state != STOPPED || d->cpu.initialized)
+	if (d->service || d->state != STOPPED || d->cpu.initialized)
 		return push_str("Reset the domain first");
 	if (!sys_info.module_size || sys_info.module_size > 8 * MIB ||
 	    d->size < 64 * MIB)
@@ -524,7 +607,7 @@ static void attach_ramdisk(void)
 
 	if (!d)
 		return push_str("No such domain");
-	if (d->state != STOPPED || d->cpu.initialized)
+	if (d->service || d->state != STOPPED || d->cpu.initialized)
 		return push_str("Reset the domain first");
 	if (d->disk.sectors)
 		return push_str("Disk already assigned");
@@ -548,7 +631,7 @@ static void attach_disk(void)
 
 	if (!d)
 		return push_str("No such domain");
-	if (d->state != STOPPED || d->cpu.initialized)
+	if (d->service || d->state != STOPPED || d->cpu.initialized)
 		return push_str("Reset the domain first");
 	if (d->disk.sectors)
 		return push_str("Disk already assigned");
@@ -587,6 +670,8 @@ static void show_domains(void)
 			n += snprintf(message + n, sizeof(message) - n,
 				      "%u   %-9s  %3lu MB  1      %s\n",
 				      i + 1, names[d->state], d->size / MIB,
+				      d->service ? "server" : d->disk.remote ?
+				      (d->disk.server ? "vda (peer)" : "vda (offline)") :
 				      d->disk.image ? "vda (RAM)" : d->disk.handle ? "vda" : "-");
 	}
 	push_str(message);
@@ -605,7 +690,7 @@ static void start_domain(void)
 		prepare(d);
 	d->state = RUNNING;
 	d->cpu.online = 1;
-	error = d->cpu.initialized ? NULL : run(d);
+	error = d->service || d->cpu.initialized ? NULL : run(d);
 	push_str(error ? error : "Domain started");
 }
 
@@ -628,6 +713,11 @@ static void reset_domain(void)
 		return push_str("No such domain");
 	disconnect(d);
 	unplug(d);
+	revoke_service(d);
+	if (d->disk.remote)
+		memset(&d->disk, 0, sizeof(d->disk));
+	d->service = 0;
+	d->requests = 0;
 	d->sent = 0;
 	clear_range(d->ram, d->size);
 	memset(&d->cpu, 0, sizeof(d->cpu));
@@ -650,7 +740,7 @@ static void show_registers(void)
 	snprintf(message, sizeof(message),
 		 "%s exit=%lx info=%lx exits=%lu preemptions=%lu\n"
 		 "background=%lu dropped=%lu %s\n"
-		 "packets=%lu drops=%lu\n"
+		 "packets=%lu drops=%lu requests=%lu\n"
 		 "rip=%016lx rsp=%016lx flags=%lx cr3=%lx\n"
 		 "rax=%016lx rbx=%016lx rcx=%016lx rdx=%016lx\n"
 		 "rsi=%016lx rdi=%016lx rbp=%016lx\n"
@@ -658,7 +748,7 @@ static void show_registers(void)
 		 "r12=%016lx r13=%016lx r14=%016lx r15=%016lx\n",
 		 backend->name, p->reason, p->info, p->exits, p->slices,
 		 d->turns, d->dropped, d->fault ?: "",
-		 p->packets, p->drops,
+		 p->packets, p->drops, d->requests,
 		 p->rip, p->rsp, p->flags, p->cr3,
 		 r->rax, r->rbx, r->rcx, r->rdx, r->rsi, r->rdi, r->rbp,
 		 r->r8, r->r9, r->r10, r->r11, r->r12, r->r13, r->r14, r->r15);
@@ -673,6 +763,7 @@ static void destroy_domain(void)
 		return push_str(d ? "Stop the domain first" : "No such domain");
 	disconnect(d);
 	unplug(d);
+	revoke_service(d);
 	if (d->disk.handle)
 		close_dev(d->disk.handle);
 	if (d->disk.image)
@@ -692,6 +783,10 @@ static void console(void)
 	struct hype_uart *u;
 	const char *error = NULL;
 
+	if (d && d->service) {
+		PUSH(0);
+		return push_str("Disk service has no console");
+	}
 	if (!d || d->state != RUNNING) {
 		PUSH(0);
 		return push_str(d ? "Domain is not running" : "No such domain");
@@ -753,6 +848,7 @@ void hype_domains_init(const struct hype_backend *b)
 	bind_func("(unlink-domain)", unlink_domain);
 	bind_func("(show-channels)", show_channels);
 	bind_func("(use-hvc)", use_hvc);
+	bind_func("(serve-disk)", serve_disk);
 	bind_func("(attach-ramdisk)", attach_ramdisk);
 	bind_func("(attach-disk)", attach_disk);
 	bind_func("(show-domains)", show_domains);

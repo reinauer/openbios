@@ -23,6 +23,11 @@
 #define HYPE_POLL	5
 #define HYPE_WAIT	6
 #define HYPE_ACK	7
+#define HYPE_DISK_DONE	8
+/* Private GPAs of the flat block service guest. */
+#define SERVICE_BUFFER	0x100000
+#define SERVICE_STORE	0x800000
+#define SERVICE_BYTES	0x1000000
 #define HYPE_RX		(HYPE_DISK_BASE + 0x1000)
 #define HYPE_TX		(HYPE_DISK_BASE + 0x2000)
 
@@ -48,6 +53,8 @@ struct hype_msr {
 
 /* The backing handle survives a cold reset. The transport does not. */
 struct hype_disk {
+	struct domain *server;
+	int remote;
 	uint8_t *image;
 	unsigned long handle;
 	uint64_t sectors;
@@ -115,6 +122,9 @@ struct hype_backend {
 };
 
 extern const struct hype_backend hype_svm, hype_vmx;
+extern const uint8_t hype_service[], hype_service_hlt[], hype_service_end[];
+int hype_disk_request(struct hype_disk *disk, uint64_t sector, void *buf,
+		      uint32_t length, int write);
 void hype_probe_init(void);
 void hype_domains_init(const struct hype_backend *backend);
 void *hype_ram(struct hype_pages *p, uint64_t addr, uint64_t length);

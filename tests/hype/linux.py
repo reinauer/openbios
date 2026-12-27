@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from console import Console, PROMPT
 
 
-def check(c, disk=False, verify=False, network=False, hvc=False):
+def check(c, disk=False, verify=False, network=False, hvc=False, service=False):
     def expect(cmd, result):
         out = c.command(cmd, 60)
         if result not in out:
@@ -37,11 +37,16 @@ def check(c, disk=False, verify=False, network=False, hvc=False):
     expect('d# 256 mb create-domain', 'Created domain 1')
     if network:
         expect('d# 128 mb create-domain', 'Created domain 2')
-        expect('2 0 attach-ramdisk', 'Use 1 to 256')
-        expect('2 d# 256 mb attach-ramdisk', 'Not enough domain RAM')
-        expect('2 d# 16 mb attach-ramdisk', 'Attached RAM disk')
-        expect('2 d# 16 mb attach-ramdisk', 'Disk already assigned')
-        expect('2 reset-domain', 'Domain reset')
+        if service:
+            expect('d# 32 mb create-domain', 'Created domain 3')
+            expect('3 2 serve-disk', 'Disk service connected')
+            expect('3 start-domain', 'Domain started')
+        else:
+            expect('2 0 attach-ramdisk', 'Use 1 to 256')
+            expect('2 d# 256 mb attach-ramdisk', 'Not enough domain RAM')
+            expect('2 d# 16 mb attach-ramdisk', 'Attached RAM disk')
+            expect('2 d# 16 mb attach-ramdisk', 'Disk already assigned')
+            expect('2 reset-domain', 'Domain reset')
         expect('1 1 link-network', 'Need two distinct domains')
         expect('1 2 link-network', 'Network connected')
         expect('2 1 link-network', 'Network already connected')
@@ -140,6 +145,13 @@ def check(c, disk=False, verify=False, network=False, hvc=False):
         c.key('2 console\r', 'Ctrl-]')
         c.key('ping -c 1 -W 2 192.0.2.1\r', '100% packet loss', 30)
         detach(2)
+    if service:
+        out = c.command('3 show-registers')
+        if not re.search(r'requests=[1-9]', out):
+            raise RuntimeError(f'no service requests: {out}')
+        expect('3 stop-domain', 'Domain stopped')
+        expect('3 destroy-domain', 'Domain destroyed')
+        expect('show-domains', 'vda (offline)')
     for i in (1, 2):
         expect(f'{i} stop-domain', 'Domain stopped')
         expect(f'{i} destroy-domain', 'Domain destroyed')
@@ -154,12 +166,16 @@ def main():
     parser.add_argument('--qemu', default='qemu-system-x86_64')
     parser.add_argument('--hvc', action='store_true',
                         help='test Linux on the virtio console in domain 1')
+    parser.add_argument('--service', action='store_true',
+                        help='give the second Linux guest a disk served by a third guest')
     parser.add_argument('--network', action='store_true',
                         help='exercise an isolated pair of Linux guests')
     parser.add_argument('--disk', type=Path,
                         help='writable raw ext2 image (tests modify only a temporary copy)')
     parser.add_argument('kernel', type=Path)
     args = parser.parse_args()
+    if args.service:
+        args.network = True
     build = args.build / 'obj-amd64'
     if not 0 < args.kernel.stat().st_size <= 8 * 1024 * 1024:
         parser.error('the optional boot module must fit in 8 MiB')
@@ -175,7 +191,8 @@ def main():
     def run(verify=False):
         with Console(command) as c:
             try:
-                check(c, bool(args.disk), verify, args.network and not verify, args.hvc)
+                check(c, bool(args.disk), verify, args.network and not verify,
+                      args.hvc, args.service and not verify)
             finally:
                 print(c.text())
 

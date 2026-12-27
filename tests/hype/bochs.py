@@ -72,7 +72,7 @@ def prompt(proc, fd, command=''):
     return out
 
 
-def check(tmp, bochs, fd, port, locked_off, kernel, channels, hvc):
+def check(tmp, bochs, fd, port, locked_off, kernel, channels, hvc, service):
     (tmp / 'bochsrc').write_text(f"""megs: 256
 cpu: model=corei7_skylake_x, count=1, ips=5000000, reset_on_triple_fault=0, ignore_bad_msrs=0
 romimage: file="{bochs}/bios/BIOS-bochs-legacy"
@@ -103,7 +103,15 @@ com1: enabled=1, mode=term, dev={port}
                         raise RuntimeError('expected VMX to be unavailable')
                 elif b'intel-vmx HYPE hypercall, unmapped read trapped ok.' not in out:
                     raise RuntimeError('Intel VMX/EPT test failed')
-            if channels:
+            if service:
+                from service import check_service
+
+                def expect(cmd, text):
+                    if text.encode() not in prompt(proc, fd, cmd):
+                        raise RuntimeError(f'service command failed: {cmd!r}')
+
+                check_service(expect)
+            elif channels:
                 for command, expected in [
                     ('d# 32 mb create-domain', b'Created domain 1'),
                     ('d# 32 mb create-domain', b'Created domain 2'),
@@ -199,7 +207,10 @@ def main():
     parser.add_argument('--linux', type=Path, help='boot a test bzImage with built-in initramfs')
     parser.add_argument('--channels', action='store_true', help='test shared pages on VMX')
     parser.add_argument('--hvc', action='store_true', help='select the Linux virtio console')
+    parser.add_argument('--service', action='store_true', help='test the disk service guest')
     args = parser.parse_args()
+    if args.service and (args.linux or args.channels or args.locked_off):
+        parser.error('--service runs by itself and requires VMX')
     if args.hvc and not args.linux:
         parser.error('--hvc requires --linux')
     if args.channels and (args.linux or args.locked_off):
@@ -214,7 +225,7 @@ def main():
         try:
             tty.setraw(slave)
             check(tmp, args.bochs.resolve(), master, os.ttyname(slave), args.locked_off,
-                  kernel, args.channels, args.hvc)
+                  kernel, args.channels, args.hvc, args.service)
         finally:
             os.close(master)
             os.close(slave)

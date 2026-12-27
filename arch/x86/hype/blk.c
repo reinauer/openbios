@@ -22,6 +22,8 @@ static int transfer(struct hype_disk *disk, uint64_t sector, uint32_t bytes, int
 	if (!count || bytes % SECTOR || sector >= disk->sectors ||
 	    count > disk->sectors - sector)
 		return 0;
+	if (disk->remote)
+		return hype_disk_request(disk, sector, bounce, bytes, out);
 	if (disk->image) {
 		uint8_t *data = disk->image + sector * SECTOR;
 

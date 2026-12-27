@@ -327,6 +327,20 @@ def test_hype_probe(t):
         equal(number(c, 'depth'), 0, 'probe stack depth')
 
 
+@case('hype-service', params=lambda m: (None,) if m.name == 'amd64-q35' else ())
+def test_hype_service(t):
+    """Exercise block I/O with the provider in a different guest."""
+    from hype.service import check_service
+    require_hype(t)
+    with t.boot(['-accel', 'tcg', '-cpu', 'max,+svm,+npt,enforce']) as c:
+        def expect(cmd, text):
+            out = c.command(cmd, 60)
+            assert text in out, (cmd, out)
+
+        check_service(expect)
+        equal(number(c, 'depth'), 0, 'stack depth')
+
+
 @case('hype-domains', params=lambda m: (None,) if m.name == 'amd64-q35' else ())
 def test_hype_domains(t):
     """Keep independent dictionaries alive across console and vCPU changes."""

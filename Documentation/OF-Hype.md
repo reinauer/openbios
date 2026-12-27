@@ -71,6 +71,7 @@ destruction.
 | `show-domains` | List IDs, states, memory sizes and vCPU counts. |
 | `1 d# 16 mb attach-ramdisk` | Allocate a private, initially blank 16 MiB virtio disk. |
 | `1 use-hvc` | Switch the Linux console to virtio on the next boot. |
+| `1 2 serve-disk` | Dedicate domain 1 to serving a 16 MiB RAM disk to domain 2. |
 | `1 attach-disk virtio0` | Give a new or reset domain read/write access to a host block device. |
 | `1 2 link-network` | Connect two cold domains with a private Ethernet link. |
 | `1 unlink-network` | Disconnect both ports. |
@@ -191,6 +192,34 @@ filesystem until you format it. RAM disks use the same pool as domain
 memory and take 1 to 256 whole MiB apiece. Each domain has one disk
 slot. Reset preserves the contents. Destroying the domain or quitting
 the emulator loses them.
+
+## Run the disk backend in a separate domain
+
+Launch the interactive Linux test as above and enter the following on
+the host. Domain 1 is a small flat x86-64 program with its own second-stage
+mapping. It has no console. Domain 2 runs OpenBIOS and Linux as usual.
+
+```forth
+d# 32 mb create-domain
+d# 128 mb create-domain
+1 2 serve-disk
+1 start-domain
+2 start-domain
+2 console
+```
+
+Boot Linux and check `cat /sys/block/vda/size`. The disk has 32768 sectors
+and starts blank. Detach and inspect `1 show-registers` to see how many
+requests the service completed. Each request runs the service vCPU until
+it reports completion or exhausts its budget. The monitor validates the
+request and copies up to 64 KiB through a private staging area. Neither
+guest can address its peer's RAM. This path still copies data through
+the monitor and uses one physical CPU.
+
+Stopping the service produces I/O errors. Resuming preserves the data.
+Resetting or destroying the service permanently disconnects the client
+and discards the disk. Reusing a server ID leaves old clients offline.
+Reset both endpoints before rewiring them. Use disposable data.
 
 ## Give Linux a persistent disk
 
@@ -421,6 +450,7 @@ From the OpenBIOS checkout, supply the path to that subdirectory.
 
 ```sh
 python3 tests/hype/bochs.py -b obj-hype /path/to/Bochs/bochs
+python3 tests/hype/bochs.py -b obj-hype --service /path/to/Bochs/bochs
 python3 tests/hype/bochs.py -b obj-hype --channels /path/to/Bochs/bochs
 python3 tests/hype/bochs.py -b obj-hype --locked-off /path/to/Bochs/bochs
 ```
@@ -439,7 +469,7 @@ After building the test payload, run either Linux test from the checkout.
 
 ```sh
 python3 tests/hype/linux.py obj-hype/linux/bzImage
-python3 tests/hype/linux.py --hvc --network --disk obj-hype/linux/blank.ext2 obj-hype/linux/bzImage
+python3 tests/hype/linux.py --hvc --service --disk obj-hype/linux/blank.ext2 obj-hype/linux/bzImage
 python3 tests/hype/bochs.py -b obj-hype --hvc --linux obj-hype/linux/bzImage /path/to/Bochs/bochs
 ```
 
@@ -448,7 +478,8 @@ OpenBIOS domain, resuming the shell and reclaiming both allocations.
 With a disk, the test also rejects invalid rings, resets the device
 and checks an ext2 file across two separate boots. With `--network` it
 also checks bidirectional ping and disconnection between two Linux guests.
-The `--hvc` option checks the active console and a 500-line transfer in
+Use `--service` to include networking and serve the second guest's disk
+from a third domain. The `--hvc` option checks the active console and a 500-line transfer in
 QEMU. The Bochs test
 exports its temporary IDE boot disk to a 128 MiB guest, checks the
 sector count and runs `uname -a` before returning to the host.

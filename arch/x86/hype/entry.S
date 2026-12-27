@@ -17,6 +17,25 @@
 	guest hype_amd, vmmcall
 	guest hype_intel, vmcall
 
+/* Flat service guest. The client never maps this guest's disk image.
+ * RSI is a validated byte offset, RCX is a byte count, RDI is nonzero
+ * for writes. Only the private staging area crosses the VM boundary. */
+	.globl hype_service, hype_service_hlt, hype_service_end
+hype_service:
+	cld
+1:	addq	$SERVICE_STORE, %rsi
+	testq	%rdi, %rdi
+	movl	$SERVICE_BUFFER, %edi
+	jz	2f
+	xchgq	%rsi, %rdi
+2:	rep movsb
+	movl	$GUEST_MAGIC, %eax
+	movl	$HYPE_DISK_DONE, %edx
+hype_service_hlt:
+	hlt
+	jmp	1b
+hype_service_end:
+
 	.text
 /* Save the host ABI registers and a pointer to struct hype_regs.
  * The processor saves and restores RSP on both backends. */
