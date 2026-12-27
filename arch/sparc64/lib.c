@@ -131,12 +131,32 @@ dtlb_load(void)
     dtlb_load3(vaddr, tte_data, idx);
 }
 
+/* The registers that bug() shows do not tell the address */
+static void
+no_translation(unsigned long va)
+{
+	printk("\nNo translation for 0x%lx\n", va);
+	bug();
+}
+
 extern volatile int sparc64_peek_active;
 extern volatile int sparc64_peek_fault;
 extern int sparc64_probe_read(unsigned long addr, int size, uint64_t *val);
 extern int sparc64_probe_write(unsigned long addr, int size, uint64_t val);
 void sparc64_arch_peek(void);
 void sparc64_arch_poke(void);
+
+/* The operating system can set va>tte-data to a word of its own. It finds the
+   translations then: ( addr cnum -- false | tte-data true ) */
+static unsigned long
+client_tte(unsigned long va)
+{
+	ucell args[2] = { va, 0 };
+	ucell results[2] = { 0, 0 };
+
+	enterforth_trap(*va2ttedata, args, 2, results, 2);
+	return results[0] ? results[1] : 0;
+}
 
 /* MMU D-TLB miss handler */
 void
@@ -149,26 +169,8 @@ dtlb_miss_handler(void)
 	faultva >>= 13;
 	faultva <<= 13;
 
-	/* If a valid va>tte-data routine has been set, invoke that Forth xt instead */
 	if (va2ttedata && *va2ttedata != 0) {
-
-		/* va>tte-data ( addr cnum -- false | tte-data true ) */
-		PUSH(faultva);
-		PUSH(0);
-		enterforth(*va2ttedata);
-
-		/* Check the result first... */
-		tte_data = POP();
-		if (!tte_data) {
-			if (sparc64_peek_active) {
-				sparc64_peek_fault = 1;
-				return;
-			}
-			bug();
-		} else {
-			/* Grab the real data */
-			tte_data = POP();
-		}		
+		tte_data = client_tte(faultva);
 	} else {
 		/* Search the ofmem linked list for this virtual address */
 		tte_data = find_tte(faultva);
@@ -185,7 +187,7 @@ dtlb_miss_handler(void)
 			return;
 		}
 		/* If we got here, there was no translation so fail */
-		bug();
+		no_translation(faultva);
 	}
 
 }
@@ -258,22 +260,8 @@ itlb_miss_handler(void)
 	faultva >>= 13;
 	faultva <<= 13;
 
-	/* If a valid va>tte-data routine has been set, invoke that Forth xt instead */
 	if (va2ttedata && *va2ttedata != 0) {
-
-		/* va>tte-data ( addr cnum -- false | tte-data true ) */
-		PUSH(faultva);
-		PUSH(0);
-		enterforth(*va2ttedata);
-
-		/* Check the result first... */
-		tte_data = POP();
-		if (!tte_data) {
-			bug();
-		} else {
-			/* Grab the real data */
-			tte_data = POP();
-		}		
+		tte_data = client_tte(faultva);
 	} else {
 		/* Search the ofmem linked list for this virtual address */
 		tte_data = find_tte(faultva);
@@ -286,7 +274,7 @@ itlb_miss_handler(void)
 		itlb_load2(faultva, tte_data);
 	} else {
 		/* If we got here, there was no translation so fail */
-		bug();
+		no_translation(faultva);
 	}
 }
 

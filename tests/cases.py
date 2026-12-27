@@ -4342,6 +4342,22 @@ def test_sparc64_cpu(t, cpu):
               100000000, 'stick-frequency')
 
 
+@case('client-tte', params=lambda m: ('trap',)
+      if m.name == 'sparc64-sun4u' else ())
+def test_client_tte(t, _):
+    """Solaris has its own word for TLB misses. It runs in a trap handler and
+    must leave the stacks of the interrupted word alone."""
+    with t.boot([]) as c:
+        c.command('0 value misses')
+        c.command(': my-tte ( va cnum -- 0 | tte true ) misses 1+ to misses '
+                  'drop 1 2 3 3drop pgmap@ dup if true then ;')
+        c.command(': touch ( -- sum ) 11 22 33 44 55 100 0 do '
+                  '200000 i 2000 * + c@ drop loop + + + + ;')
+        c.command("' my-tte to va>tte-data")
+        equal(number(c, 'touch touch +'), 2 * 0xff, 'sum')
+        assert number(c, 'misses') > 0x40, 'no misses'
+
+
 @case('sun-paths', params=lambda m: ('names',)
       if m.name == 'sparc64-sun4u' else ())
 def test_sun_paths(t, _):

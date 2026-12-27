@@ -29,6 +29,8 @@
 extern volatile int 	interruptforth;
 extern ucell 		PC;
 extern int		enterforth( xt_t xt );
+extern int		enterforth_trap( xt_t xt, const ucell *args, int nargs,
+					 ucell *results, int max_results );
 extern void		panic(const char *error) __attribute__ ((noreturn));
 
 extern xt_t		findword(const char *s1);

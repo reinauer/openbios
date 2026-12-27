@@ -53,26 +53,34 @@ static uintptr_t *vtf_latest_ptr = NULL;
 static struct vtf_ctx vtf_ctx;
 static int vtf_ready = 0;
 
+/* Calls from a trap use dstack above this, and their own part of the stacks */
+static int dstackbase = 0;
+static int trap_level = 0;
+
+#define TRAP_LEVELS	4
+#define TRAP_STACK_SIZE	0x10000
+
 /* Sync C dstack[1..dstackcnt] into VTForth's descending stack & TOS */
 static void vtf_sync_in(void)
 {
 	ucell *sp0 = (ucell *)vtf_ctx.sp0;
-	int n = dstackcnt;
+	const cell *stack = dstack + dstackbase;
+	int n = dstackcnt - dstackbase;
 
 	if (n <= 0) {
 		vtf_ctx.dsp = (uintptr_t)sp0;
 		vtf_ctx.tos = 0;
 		return;
 	}
-	if (n >= dstacksize)
-		n = dstacksize - 1;
+	if (n >= dstacksize - dstackbase)
+		n = dstacksize - dstackbase - 1;
 
 	/* VTForth pushes a dummy 0 into sp0[-1] on first push from empty */
 	sp0[-1] = 0;
 	for (int i = 1; i < n; i++)
-		sp0[-(i + 1)] = (ucell)dstack[i];
+		sp0[-(i + 1)] = (ucell)stack[i];
 	vtf_ctx.dsp = (uintptr_t)(sp0 - n);
-	vtf_ctx.tos = (uintptr_t)(ucell)dstack[n];
+	vtf_ctx.tos = (uintptr_t)(ucell)stack[n];
 }
 
 /* Sync VTForth's descending stack & TOS back into C dstack[1..dstackcnt] */
@@ -80,19 +88,20 @@ static void vtf_sync_out(void)
 {
 	ucell *sp0 = (ucell *)vtf_ctx.sp0;
 	ucell *dsp = (ucell *)vtf_ctx.dsp;
+	cell *stack = dstack + dstackbase;
 	intptr_t n = sp0 - dsp;
 
 	if (n <= 0) {
-		dstackcnt = 0;
+		dstackcnt = dstackbase;
 		return;
 	}
-	if (n >= dstacksize)
-		n = dstacksize - 1;
+	if (n >= dstacksize - dstackbase)
+		n = dstacksize - dstackbase - 1;
 
-	dstackcnt = (int)n;
+	dstackcnt = dstackbase + (int)n;
 	for (int i = 1; i < n; i++)
-		dstack[i] = (cell)sp0[-(i + 1)];
-	dstack[n] = (cell)vtf_ctx.tos;
+		stack[i] = (cell)sp0[-(i + 1)];
+	stack[n] = (cell)vtf_ctx.tos;
 }
 
 /*
@@ -492,6 +501,40 @@ int enterforth(xt_t xt)
 	vtf_trampoline(&vtf_ctx, (uintptr_t)xt);
 	vtf_sync_out();
 	return 0;
+}
+
+/*
+ * Run a word from a trap handler. The trap can have interrupted Forth code, whose
+ * stack pointers are in registers that nobody has saved in vtf_ctx: use other
+ * parts of the stacks. The arguments have the top of the stack last, the results
+ * have it first. Returns the number of results.
+ */
+int enterforth_trap(xt_t xt, const ucell *args, int nargs, ucell *results,
+		    int max_results)
+{
+	struct vtf_ctx saved = vtf_ctx;
+	int count = dstackcnt, base = dstackbase, n;
+
+	if (trap_level >= TRAP_LEVELS || count + nargs >= dstacksize)
+		return 0;
+
+	trap_level++;
+	dstackbase = count;
+	vtf_ctx.sp0 -= TRAP_STACK_SIZE;
+	vtf_ctx.rp0 -= TRAP_STACK_SIZE;
+	vtf_ctx.rsp = vtf_ctx.rp0;
+
+	for (n = 0; n < nargs; n++)
+		PUSH(args[n]);
+	enterforth(xt);
+	for (n = 0; n < max_results && dstackcnt > dstackbase; n++)
+		results[n] = POP();
+
+	vtf_ctx = saved;
+	dstackbase = base;
+	dstackcnt = count;
+	trap_level--;
+	return n;
 }
 
 int vtf_eval_buffer(const char *src, uintptr_t len)
