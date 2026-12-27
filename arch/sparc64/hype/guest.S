@@ -15,7 +15,7 @@ _start:
 guest_yield:
 	save %sp, -176, %sp
 	flushw
-	ta 0x80
+	ta 0xfd
 	ret
 	 restore
 	! IRQ 14 arrives with a fresh global bank. Save the return
@@ -44,7 +44,7 @@ tick_save:
 	.endr
 	save %sp, -176, %sp
 	flushw
-	ta 0x81
+	ta 0xfe
 	restore
 	wrpr %g0, 1, %tl
 	ldx [%g0 + 0x100], %g1

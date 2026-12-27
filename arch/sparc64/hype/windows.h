@@ -13,8 +13,11 @@ vectors:
 	ba guest_tick
 	 nop
 #else
+	.org vectors + 0x64*32
+	ba sun4v_imiss
+	 nop
 	.org vectors + 0x68*32
-	ba sun4v_miss
+	ba sun4v_dmiss
 	 nop
 #endif
 	.org vectors + 0x80*32
@@ -35,10 +38,19 @@ vectors:
 	retry
 #ifndef HYPE_GUEST
 	.org vectors + 0x180*32
+	ba sun4v_fast
+	 nop
+	.org vectors + 0x184*32
+	ba sun4v_demap
+	 nop
+	.org vectors + 0x1fd*32
 	ba sun4v_call
 	 nop
-	.org vectors + 0x181*32
+	.org vectors + 0x1fe*32
 	ba sun4v_tick
+	 nop
+	.org vectors + 0x1ff*32
+	ba sun4v_core
 	 nop
 #endif
 	.org vectors + 0x4000

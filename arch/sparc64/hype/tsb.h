@@ -1,0 +1,221 @@
+/* Linux context-zero TSB pair for the 64 MiB Niagara guest.
+ * The kernel uses direct-mapped 8 KiB and 4 MiB tables. Check each
+ * descriptor before replacing the domain's host pointers to the tables.
+ * Trap globals belong to the monitor. Never borrow the guest's stack.
+ */
+	.register %g6, #scratch
+	.register %g7, #scratch
+tsb_ctx0:
+	mov 0x20, %g1
+	ldxa [%g1] 0x4f, %g1
+	brz %o0, clear_tsb
+	 cmp %o0, 2
+	bne %xcc, invalid
+	 andcc %o1, 7, %g0
+	bnz %xcc, bad_align
+	 ldx [%g1 + SLOT(HV_SIZE)], %g2
+	sethi %hi(0x4000000), %g3
+	cmp %g2, %g3
+	bne %xcc, unsupported
+	 sub %g2, 64, %g2
+	cmp %o1, %g2
+	bgu %xcc, bad_addr
+	 ldx [%g1 + SLOT(HV_RAM)], %g3
+	add %g3, %o1, %g3
+	.macro descriptor base, format, mask, size, dest
+	ldx [%g3 + \base], %g2
+	setx \format, %g4, %g5
+	cmp %g2, %g5
+	bne %xcc, bad_tsb
+	 ldx [%g3 + \base + 8], %g2
+	cmp %g2, \mask
+	bne %xcc, bad_tsb
+	 ldx [%g3 + \base + 24], %g2
+	brnz %g2, bad_tsb
+	 ldx [%g3 + \base + 16], \dest
+	set \size-1, %g4
+	btst %g4, \dest
+	bnz %xcc, bad_align
+	 sethi %hi(0x4000000), %g4
+	cmp \dest, %g4
+	bgeu %xcc, bad_addr
+	 nop
+	.endm
+	descriptor 0, 0x0000000100000800, 1, 32768, %g6
+	descriptor 32, 0x0003000100001000, 8, 65536, %g7
+	ldx [%g1 + SLOT(HV_RAM)], %g2
+	add %g6, %g2, %g6
+	add %g7, %g2, %g7
+	ba commit_tsb
+	 nop
+bad_align:
+	mov 8, %o0
+	done
+bad_tsb:
+	mov 5, %o0
+	done
+clear_tsb:
+	clr %g6
+	clr %g7
+commit_tsb:
+	stx %g6, [%g1 + SLOT(HV_TSB_8K)]
+	stx %g7, [%g1 + SLOT(HV_TSB_4M)]
+	.globl sun4v_demap
+sun4v_demap:
+	mov 0x20, %g1
+	ldxa [%g1] 0x4f, %g1
+	ldx [%g1 + SLOT(HV_SIZE)], %g2
+	sethi %hi(0x4000000), %g3
+	cmp %g2, %g3
+	bne %xcc, unsupported
+	 nop
+	! The sole non-permanent slot is 63.
+	mov 0x5f8, %g1
+	stxa %g0, [%g1] 0x55
+	stxa %g0, [%g1] 0x5d
+	membar #Sync
+	ba success
+	 nop
+
+	.globl sun4v_dmiss, sun4v_imiss
+sun4v_dmiss:
+	mov 0x30, %g2
+	ba lookup_tsb
+	 ldxa [%g2] 0x58, %g2
+sun4v_imiss:
+	mov 0x30, %g2
+	ldxa [%g2] 0x50, %g2
+lookup_tsb:
+	mov 0x20, %g1
+	ldxa [%g1] 0x4f, %g1
+	ldx [%g1 + SLOT(HV_TSB_8K)], %g3
+	brz %g3, sun4v_miss
+	 srlx %g2, 22, %g4
+	sllx %g2, 51, %g5
+	brnz %g5, walk_user
+	 srlx %g2, 13, %g5
+	and %g5, 2047, %g5
+	sllx %g5, 4, %g5
+	add %g3, %g5, %g5
+	ldx [%g5], %g6
+	cmp %g6, %g4
+	be %xcc, validate_tte
+	 clr %g7
+	ldx [%g1 + SLOT(HV_TSB_4M)], %g3
+	and %g4, 4095, %g5
+	sllx %g5, 4, %g5
+	add %g3, %g5, %g5
+	ldx [%g5], %g6
+	cmp %g6, %g4
+	bne %xcc, walk_kernel
+	 mov 3, %g7
+validate_tte:
+	ldx [%g5 + 8], %g3
+install_tte:
+	brgez %g3, sun4v_miss
+	 and %g3, 0xf, %g6
+	cmp %g6, %g7
+	bne %xcc, sun4v_miss
+	 sllx %g3, 8, %g5
+	! A real address must fit in the 26-bit domain. Keep TTE flags.
+	srlx %g5, 34, %g5
+	brnz %g5, sun4v_miss
+	 ldx [%g1 + SLOT(HV_RAM)], %g5
+	add %g3, %g5, %g3
+	rdpr %tt, %g6
+	cmp %g6, 0x64
+	be %xcc, 1f
+	 mov 0x5f8, %g1
+	stxa %g3, [%g1] 0x5d
+	membar #Sync
+	retry
+1:	btst 0x80, %g3
+	bz %xcc, sun4v_miss
+	 nop
+	stxa %g3, [%g1] 0x55
+	membar #Sync
+	retry
+
+	! QEMU lacks real TTEs. Walk Linux 6.12's 8 KiB page tables
+	! using domain-relative addresses. Each non-leaf entry must
+	! name a complete aligned page in RAM. Reject huge entries.
+walk_user:
+	! Linux installs trap_block.fault_info in scratchpad zero.
+	! The current address space root is 56 bytes before it.
+	ldxa [%g0] 0x4f, %g3
+	sub %g3, 56, %g3
+	sethi %hi(0x4000000), %g6
+	cmp %g3, %g6
+	bgeu %xcc, sun4v_miss
+	 btst 7, %g3
+	bnz %xcc, sun4v_miss
+	 ldx [%g1 + SLOT(HV_RAM)], %g4
+	ba walk
+	 ldx [%g3 + %g4], %g3
+walk_kernel:
+	! swapper_pg_dir is fixed at KERNBASE + 0x2000.
+	sethi %hi(0x402000), %g3
+walk:
+	ldx [%g1 + SLOT(HV_RAM)], %g4
+	sethi %hi(0x4000000), %g6
+	.macro table_index shift
+	brz %g3, forward_miss
+	 cmp %g3, %g6
+	bgeu %xcc, sun4v_miss
+	 sllx %g3, 51, %g5
+	brnz %g5, sun4v_miss
+	 srlx %g2, \shift, %g5
+	and %g5, 1023, %g5
+	sllx %g5, 3, %g5
+	add %g3, %g4, %g3
+	ldx [%g3 + %g5], %g3
+	.endm
+	table_index 43
+	table_index 33
+	table_index 23
+	table_index 13
+	brgez %g3, forward_miss
+	 nop
+	ba install_tte
+	 clr %g7
+
+	! Reflect a user demand fault into the guest's own TSB miss
+	! vector. Keep the faulting PC and state at TL1, then return
+	! from TL2 into the trap table with GL=1, ASI=0x82, PRIV|PEF.
+forward_miss:
+	rdpr %tl, %g3
+	cmp %g3, 1
+	bne %xcc, sun4v_miss
+	 sllx %g2, 51, %g5
+	brz %g5, sun4v_miss
+	 srlx %g5, 51, %g5
+	ldxa [%g0] 0x4f, %g3
+	sethi %hi(0x4000000), %g6
+	sub %g6, 128, %g6
+	cmp %g3, %g6
+	bgu %xcc, sun4v_miss
+	 ldx [%g1 + SLOT(HV_RAM)], %g4
+	add %g3, %g4, %g3
+	rdpr %tt, %g6
+	cmp %g6, 0x64
+	be %xcc, 1f
+	 mov 9, %g7
+	add %g3, 64, %g3
+	mov 0x31, %g7
+1:	mov 3, %g4
+	stx %g4, [%g3]
+	sub %g2, %g5, %g4
+	stx %g4, [%g3 + 8]
+	stx %g5, [%g3 + 16]
+	wrpr %g7, 0, %tt
+	rdpr %tba, %g6
+	sllx %g7, 5, %g7
+	add %g6, %g7, %g6
+	rdpr %cwp, %g7
+	setx 0x10082001400, %g3, %g4
+	or %g4, %g7, %g4
+	wrpr %g0, 2, %tl
+	wrhpr %g0, 0, %htstate
+	wrpr %g4, 0, %tstate
+	wrpr %g6, 0, %tnpc
+	done

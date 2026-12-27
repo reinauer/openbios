@@ -1,5 +1,12 @@
 /* Hyperprivileged T1, guest instruction and data translations. See COPYING. */
 #include "../../../hypervisor/hype.h"
+#include "state.h"
+
+_Static_assert(__builtin_offsetof(struct hype_pages, arch) == 0,
+	       "native_enter needs the enclosing domain");
+_Static_assert(__builtin_offsetof(struct hype_arch, saved) == 32,
+	       "SPARC64 trap frame layout changed");
+
 const char native_name[] = "sun4v";
 extern int sun4v_enter(struct hype_arch *);
 
@@ -23,6 +30,8 @@ static void map(unsigned long slot, unsigned long va, unsigned long itte,
 
 int native_enter(struct hype_arch *s, unsigned long ram, unsigned long bytes)
 {
+	struct hype_pages *p = (struct hype_pages *)s;
+	struct hype_uart *u = &p->uart;
 	unsigned long count = bytes ? bytes >> 22 : 2;
 	unsigned long valid = (1UL << 63) | 0x100;
 	int result;
@@ -32,6 +41,10 @@ int native_enter(struct hype_arch *s, unsigned long ram, unsigned long bytes)
 			unsigned long tte = valid | (ram + (i << 22)) | 3;
 
 			map(i, i << 22, tte, tte | 0x40);
+			/* Direct map for the 64 MiB sun4v kernel fixture. */
+			if (count == 16)
+				map(i + count, 0xffff800000000000UL + (i << 22),
+				    0, tte | 0x40);
 		}
 	} else {
 		map(0, TEST_PC, valid | ram, 0);
@@ -43,14 +56,25 @@ int native_enter(struct hype_arch *s, unsigned long ram, unsigned long bytes)
 		ticks = (ticks & (~0UL >> 1)) + 1000000;
 		asm volatile("wr %0, 0, %%tick_cmpr" :: "r"(ticks));
 	}
+	/* Fast console calls append to this domain's output buffer.
+	 * Replay the bytes through the common line tracker on exit. */
+	s->saved[HV_OUT] = (uintptr_t)(u->output + u->count);
+	s->saved[HV_OUT_END] = (uintptr_t)(u->output + sizeof(u->output));
+	s->saved[HV_SIZE] = bytes;
+	s->saved[HV_RAM] = ram;
 	result = sun4v_enter(s);
+	for (unsigned int i = u->count; i < sizeof(u->output) &&
+	     (uintptr_t)&u->output[i] < s->saved[HV_OUT]; i++)
+		hype_putc(u, u->output[i]);
 	if (s->timed) {
 		asm volatile("wr %0, 0, %%tick_cmpr; wr %%g0, 1, %%clear_softint"
 			     :: "r"(1UL << 63));
 		if (result == TIMER_EXIT)
 			s->pc += 4; /* Resume the interrupt return stub. */
 	}
-	for (unsigned long i = 0; i < count; i++)
+	for (unsigned long i = 0; i < (count == 16 ? 32 : count); i++)
 		map(i, 0, 0, 0);
+	if (count == 16)
+		map(63, 0, 0, 0);
 	return result;
 }
