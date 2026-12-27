@@ -1059,25 +1059,26 @@ h# 10d constant KEY-TAB                \ click on a tab
   su-sel row-help su-footer
 ;
 
+: su-scroll-rows ( n -- )
+  su-top + #rows pn-rows - min 0 max
+  dup su-top = if drop exit then       \ drawing the same again flickers
+  to su-top su-rows
+;
+
 : su-move ( n -- )
   su-page case
-    PG-LOG of log-move log-footer exit endof
-    PG-SYSTEM of
-      su-top + #rows pn-rows - min 0 max to su-top su-rows exit
-    endof
+    PG-LOG of su-top swap log-move su-top <> if log-footer then exit endof
+    PG-SYSTEM of su-scroll-rows exit endof
   endcase
   su-sel over +                        ( step row )
   begin dup head-row? while over + repeat
-  dup 0< if 2drop 0 to su-top su-rows exit then
+  dup 0< if 2drop su-top negate su-scroll-rows exit then  \ show the heading
   nip su-select
 ;
 
 \ What the wheel and fingers do. The row that is chosen stays the same.
 : su-scroll ( n -- )
-  su-page PG-LOG = if su-move exit then
-  su-top + #rows pn-rows - min 0 max
-  dup su-top = if drop exit then
-  to su-top su-rows
+  su-page PG-LOG = if su-move else su-scroll-rows then
 ;
 
 : su-scroll-h ( -- pixels | 0 )

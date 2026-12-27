@@ -1822,6 +1822,7 @@ d# 128 buffer: status-buf
   scroll-off <> if
     drop draw-picker-screen exit
   then
+  dup cur-sel = if drop exit then      \ drawing the same again flickers
   \ Fast incremental redraw: only old tile, new tile, and footer!
   dup scroll-off >= over scroll-off vis-cnt + < and if
     dup scroll-off - swap draw-tile
@@ -2542,7 +2543,9 @@ false value wn-looking?
 
 : wn-move ( n -- )
   wn-pass? wn-count 0= or if drop exit then
-  wn-sel + 0 max wn-count 1- min to wn-sel wn-draw-list
+  wn-sel + 0 max wn-count 1- min
+  dup wn-sel = if drop exit then
+  to wn-sel wn-draw-list
 ;
 
 \ Characters of a password, and commands while there is no password field

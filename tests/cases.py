@@ -3365,6 +3365,72 @@ def test_setup_screen(t):
         equal(number(c, 'depth'), 0, 'depth')
 
 
+@case('setup-still', 'smbios')
+def test_setup_still(t):
+    """The list of settings is not drawn again when there is nowhere to go:
+    lines over it, which are not from the menu, stay."""
+    path = os.path.join(t.dir, 'mon')
+    # Alarms go off while the menu waits, but not while it asks a mouse
+    with t.boot(['-machine', 'i8042=off', '-monitor',
+                 'unix:%s,server=on,wait=off' % path]) as c, \
+            socket.socket(socket.AF_UNIX) as monitor:
+        monitor.connect(path)
+        serial = c.command('output-device type')
+        serial = re.search(r'(/\S+?|ttya) +ok', serial).group(1)
+
+        def picture(name='screen'):
+            return screendump(monitor, os.path.join(t.dir, name))
+
+        c.command('" screen" open-dev close-dev')
+        # Every instance has a frame-buffer-adr of its own
+        for name, prop_name in ('pixels', 'address'), ('line', 'linebytes'):
+            c.command('dev screen " %s" active-package get-package-property '
+                      'drop decode-int nip nip device-end value %s' %
+                      (prop_name, name))
+        # Draw when we ask for it, through a spare register of the serial port
+        c.command(': mark 3ff ioc@ 5a = if 0 3ff ioc! '
+                  'pixels line d# 200 * + line d# 100 * ff fill then ;')
+
+        def settled():
+            """The picture, when it has not changed for a while"""
+            last, since = picture(), time.monotonic()
+            end = since + 60
+            while time.monotonic() < min(since + 2, end):
+                time.sleep(.3)
+                now = picture()
+                if now != last:
+                    last, since = now, time.monotonic()
+            return last
+
+        def has_lines(shown):
+            width, _, pixels = shown
+            lines = pixels[200 * width * 3:300 * width * 3]
+            return lines == lines[:3] * (100 * width)
+
+        # Up in the first row, and down in the last one
+        for key, moves in ((b'\x1b[A', 1), (b'\x1b[B', 30)):
+            start = len(c.log)
+            c.send("' mark d# 100 alarm \" screen\" output setup \" %s\" "
+                   "output ' mark 0 alarm" % serial)
+            time.sleep(1.5)
+            for i in range(moves):
+                c.proc.stdin.write(key)
+                time.sleep(.1)
+            settled()
+            monitor.sendall(b'o /b 0x3ff 0x5a\n')
+            end = time.monotonic() + 20
+            while not has_lines(picture()):
+                assert time.monotonic() < end, 'no lines drawn'
+                time.sleep(.3)
+            marked = settled()
+            equal(has_lines(marked), True, 'lines drawn')
+            c.proc.stdin.write(key)
+            time.sleep(1)
+            equal(settled() == marked, True, 'the same after %r' % key)
+            c.proc.stdin.write(b'\x1b')
+            c.wait(PROMPT, 20, start)
+
+
 @case('display', params=lambda m: ('normal', '1280x1024', '1600x1200',
                                    '1800x1200', '1920x1080'))
 def test_display(t, size):
