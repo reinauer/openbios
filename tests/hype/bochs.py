@@ -1,0 +1,123 @@
+#!/usr/bin/env python3
+"""Exercise the Intel backend on a VMX-enabled Bochs build, via COM1."""
+
+import argparse
+import os
+from pathlib import Path
+import select
+import struct
+import subprocess
+import tempfile
+import time
+import tty
+
+
+def make_disk(tmp, build, prefix, locked_off):
+    # OpenBIOS has a single ELF32 load segment for Multiboot.
+    elf = (build / 'openbios.multiboot').read_bytes()
+    dictionary = (build / 'openbios-amd64.dict').read_bytes()
+    entry, ph = struct.unpack_from('<II', elf, 24)
+    kind, offset, _, pa, length, memsize = struct.unpack_from('<6I', elf, ph)
+    if (elf[:5] != b'\x7fELF\x01' or kind != 1 or pa != 0x100000 or
+            pa + memsize > 0x800000 or not pa <= entry < pa + length):
+        raise ValueError('unexpected Multiboot image layout')
+    dict_lba = 1 + (length + 511) // 512
+    end = dict_lba + (len(dictionary) + 511) // 512
+    if end > 4 * 16 * 63:
+        raise ValueError('firmware exceeds the size of the test disk')
+
+    feature_control = 1 if locked_off else 5
+    subprocess.run([prefix + 'as', '--32', '--defsym', f'ENTRY={entry}',
+                    '--defsym', f'FEATURE_CONTROL={feature_control}',
+                    '--defsym', f'DICT_SIZE={len(dictionary)}',
+                    '--defsym', f'DICT_LBA={dict_lba}', '--defsym', f'END_LBA={end}',
+                    Path(__file__).resolve().with_name('boot.S'), '-o', 'boot.o'],
+                   cwd=tmp, check=True)
+    subprocess.run([prefix + 'ld', '-m', 'elf_i386', '--oformat', 'binary',
+                    '-Ttext', '0x7c00', '-o', 'boot.img', 'boot.o'], cwd=tmp, check=True)
+    with (tmp / 'boot.img').open('r+b') as disk:
+        disk.seek(512)
+        disk.write(elf[offset:offset + length])
+        disk.seek(dict_lba * 512)
+        disk.write(dictionary)
+        disk.truncate(4 * 16 * 63 * 512)
+
+
+def prompt(proc, fd, command=''):
+    if command:
+        # Do not overrun the emulated UART while the interpreter echoes.
+        for ch in command.encode():
+            os.write(fd, bytes([ch]))
+            time.sleep(0.045)
+        # Drain the PTY immediately once the command starts printing.
+        os.write(fd, b'\r')
+    out = bytearray()
+    deadline = time.monotonic() + 120
+    while not out.endswith(b'\n0 > '):
+        if proc.poll() is not None or time.monotonic() >= deadline:
+            raise RuntimeError(f'no Forth prompt after {command!r}: {out[-512:]!r}')
+        if select.select([fd], [], [], 0.2)[0]:
+            out.extend(os.read(fd, 4096))
+    print(out.decode('latin1'), end='', flush=True)
+    return out
+
+
+def check(tmp, bochs, fd, port, locked_off):
+    (tmp / 'bochsrc').write_text(f"""megs: 256
+cpu: model=corei7_skylake_x, count=1, ips=5000000, reset_on_triple_fault=0, ignore_bad_msrs=0
+romimage: file="{bochs}/bios/BIOS-bochs-legacy"
+vgaromimage: file="{bochs}/bios/VGABIOS-lgpl/VGABIOS-lgpl-latest.bin"
+display_library: nogui
+ata0-master: type=disk, path=boot.img, mode=flat, cylinders=4, heads=16, spt=63
+boot: disk
+log: bochs.log
+panic: action=fatal
+com1: enabled=1, mode=term, dev={port}
+""")
+    with subprocess.Popen([bochs / 'bochs', '-q', '-f', 'bochsrc'], cwd=tmp,
+                          stdin=subprocess.DEVNULL) as proc:
+        try:
+            prompt(proc, fd)
+            props = prompt(proc, fd, 'dev /hypervisor .properties device-end')
+            status = b'"disabled"' if locked_off else b'"okay"'
+            if b'"intel-vmx"' not in props or status not in props:
+                raise RuntimeError('unexpected VMX probe result')
+            for cmd in ('hype-test', 'test /hypervisor'):
+                out = prompt(proc, fd, cmd)
+                if locked_off:
+                    if b'intel-vmx VMX outside SMX' not in out or b'failed.' not in out:
+                        raise RuntimeError('expected VMX to be unavailable')
+                elif b'intel-vmx HYPE hypercall, unmapped read trapped ok.' not in out:
+                    raise RuntimeError('Intel VMX/EPT test failed')
+            if b' 3  ok' not in prompt(proc, fd, '1 2 + .'):
+                raise RuntimeError('Forth calculation failed after VM exit')
+        except Exception:
+            if (tmp / 'bochs.log').exists():
+                print((tmp / 'bochs.log').read_text(errors='replace')[-1200:])
+            raise
+        finally:
+            proc.kill()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('bochs', type=Path, help='directory containing bochs and bios/')
+    parser.add_argument('-b', '--build', type=Path, default=Path('.'))
+    parser.add_argument('--prefix', default='x86_64-elf-', help='GNU binutils prefix')
+    parser.add_argument('--locked-off', action='store_true',
+                        help='model firmware that locks VMX off')
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory() as name:
+        tmp = Path(name)
+        make_disk(tmp, args.build / 'obj-amd64', args.prefix, args.locked_off)
+        master, slave = os.openpty()
+        try:
+            tty.setraw(slave)
+            check(tmp, args.bochs.resolve(), master, os.ttyname(slave), args.locked_off)
+        finally:
+            os.close(master)
+            os.close(slave)
+
+
+if __name__ == '__main__':
+    main()

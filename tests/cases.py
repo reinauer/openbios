@@ -279,6 +279,29 @@ def test_visionfive2_linux(t):
         equal(c.proc.wait(timeout=10), 0, 'shutdown')
 
 
+@case('hype', params=lambda m: ('svm', 'no-npt', 'none')
+      if m.name == 'amd64-q35' else ())
+def test_hype(t, mode):
+    """Two on-demand guest entries, or a clean refusal, at the OF prompt."""
+    with open(os.path.join(t.objdir, '.config')) as f:
+        if 'CONFIG_OF_HYPE=y' not in f.read().splitlines():
+            raise Skip('build with switch-arch hype-amd64')
+    cpu = {'svm': '+svm,+npt', 'no-npt': '+svm,-npt', 'none': '-svm'}[mode]
+    with t.boot(['-accel', 'tcg', '-cpu', 'max,' + cpu + ',enforce']) as c:
+        props = c.command('dev /hypervisor .properties device-end')
+        assert '"openbios,of-hype"' in props, props
+        assert ('"none"' if mode == 'none' else '"amd-svm"') in props, props
+        assert ('"okay"' if mode == 'svm' else '"disabled"') in props, props
+        for cmd in ('hype-test', 'test /hypervisor'):
+            out = c.command(cmd)
+            if mode == 'svm':
+                assert 'HYPE hypercall, unmapped read trapped ok.' in out, out
+            else:
+                assert 'failed.' in out and 'HYPE hypercall' not in out, out
+            equal(number(c, 'depth'), 0, 'stack depth')
+            equal(number(c, '1 2 +'), 3, 'return to Forth')
+
+
 # Nothing answers at these addresses
 NOTHING = {
     'amd64-pc': ('123456789000',),
