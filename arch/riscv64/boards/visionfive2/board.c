@@ -20,6 +20,11 @@
 #define JH7110_UART0	0x10000000UL
 #define JH7110_DRAM	0x40000000UL
 
+/* Memory for the picture. All boards have memory at this address, and the
+ * display controller can reach it. */
+#define FRAME_BASE	0xb0000000UL
+#define FRAME_SIZE	0x01000000UL
+
 const unsigned long board_timebase = 4000000;
 
 #ifdef CONFIG_DEBUG_CONSOLE
@@ -87,6 +92,7 @@ void board_init(struct sys_info *info)
 {
 	const void *dtb = (const void *)(uintptr_t)info->boot_arg;
 	const char *compat;
+	unsigned long frame_size = 0;
 	u32 len;
 
 	/* Keep the entire OpenSBI slot out of client allocations. */
@@ -97,5 +103,15 @@ void board_init(struct sys_info *info)
 	setup_cpus(dtb);
 	riscv64_identify_cpu();
 	riscv64_init_dma();
+#ifdef CONFIG_DRIVER_JH7110_DISPLAY
+	/* The device tree of an emulator without the display has no power
+	 * controller, and accesses to it would be fatal. */
+	if (fdt_get_prop(dtb, "starfive,jh7110-pmu", "compatible", &len)) {
+		frame_size = FRAME_SIZE;
+		memmap_add(info, FRAME_BASE, FRAME_SIZE, MEMRANGE_RESERVED);
+	}
+#endif
+	PUSH(FRAME_BASE);
+	PUSH(frame_size);
 	fword("visionfive2-probe-devices");
 }

@@ -24,10 +24,19 @@ https://github.com/reinauer/qemu. For a checkout built in qemu/build:
 
 QEMU starts with initialized DRAM and supplies OpenSBI and the device
 tree. The default memory size is 8 GiB. Use -m 2G or -m 4G for a smaller
-board. OpenBIOS excludes the 2 MiB OpenSBI reservation from the banner.
+board. OpenBIOS excludes the 2 MiB OpenSBI reservation and 16 MiB for
+the picture from the banner.
 The serial console uses UART0 at 115200 8N1. Try show-devs, .memmap,
 lspci and lsusb at the prompt. Use reset-all to restart or power-off
 to exit.
+
+OpenBIOS uses a monitor at the HDMI connector if it finds one at startup.
+The display and the serial port are then both consoles, and the boot
+menu appears on the display. The size comes from the EDID, up to
+1920x1080. In QEMU, start without -nographic, and set the size with
+-global jh7110-display.xres=1280 and the same for yres. To unplug the
+monitor, use -global jh7110-display.connected=off. The driver was only
+tested in QEMU so far.
 
 To attach two existing raw disks, add these arguments. Writes go into
 temporary snapshots.
@@ -116,8 +125,9 @@ Tests
     python3 tests/run.py visionfive2 --strict
 
 The handoff tests cover 2, 4 and 8 GiB, UART layout, PCIe, reboot and
-shutdown. The alternate boot hart test needs fdtput. Tests requiring
-a display are skipped on this serial-only board.
+shutdown. The hdmi tests need a QEMU with the display. All others run
+without a monitor, because they use the prompt on the serial port. The
+alternate boot hart test needs fdtput.
 
 To boot Linux through OpenBIOS, set VF2_KERNEL to a RISC-V EFI stub
 Image and VF2_ROOTFS to a raw filesystem with /bin/sh and poweroff.

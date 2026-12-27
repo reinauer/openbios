@@ -89,7 +89,10 @@ MACHINES = [
     Machine('riscv64-virt', 'riscv64', 'riscv64', '-M virt -m 256', BIOS,
             'pci usb flash', 64, disks=('virtio', 'nvme', 'sd', 'usb'),
             nics=('virtio-net-pci', 'e1000', 'rtl8139')),
-    Machine('visionfive2', 'visionfive2', 'riscv64', '-M visionfive2',
+    # With a monitor, the board starts with the boot menu. QEMU versions
+    # without the display ignore this.
+    Machine('visionfive2', 'visionfive2', 'riscv64',
+            '-M visionfive2 -global jh7110-display.connected=off',
             '-kernel {}/openbios-sbi.elf', 'pci usb visionfive2 mmio-only', 64,
             disks=('nvme', 'usb')),
     Machine('ppc-mac99', 'ppc', 'ppc', '-M mac99,via=pmu -m 512', PPC,

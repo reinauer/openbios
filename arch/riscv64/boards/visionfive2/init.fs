@@ -7,7 +7,8 @@ include config.fs
 
 s" 42000000" s" load-base" hex-config
 
-: visionfive2-probe-devices ( -- )
+\ The memory is for the picture, and its size is 0 if there is no display
+: visionfive2-probe-devices ( address size -- )
   " /" find-device
   new-device
     " serial" device-name
@@ -29,6 +30,20 @@ s" 42000000" s" load-base" hex-config
   " /serial" encode-string " serial" property
   " /serial" encode-string " ttya" property
 
+[IFDEF] CONFIG_DRIVER_JH7110_DISPLAY
+  ?dup if
+    " /" find-device
+    new-device
+      swap encode-int rot encode-int encode+ " frame-memory" property
+      " jh7110-display" eval-fcode-module
+    finish-device
+  else
+    drop
+  then
+[ELSE]
+  2drop
+[THEN]
+
   set-memory-reg
   init-load-base
 [IFDEF] CONFIG_DRIVER_PCI
@@ -44,6 +59,16 @@ s" 42000000" s" load-base" hex-config
   " memory" " /memory" preopen
   " /serial" " input-device" $set-detected
   " /serial" " output-device" $set-detected
+  \ With a monitor, use it and the serial port
+  " /aliases" find-device
+  0 " display" iterate-device-type ?dup if
+    get-package-path encode-string " screen" property
+    " screen,ttya" " output-device" $set-detected
+    " keyboard" active-package get-package-property 0= if
+      2drop " keyboard,ttya" " input-device" $set-detected
+    then
+  then
+  device-end
 ; SYSTEM-initializer
 
 :noname " /serial" output ; CONSOLE-OUT-initializer

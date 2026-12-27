@@ -55,6 +55,7 @@ drv-fcode-$(CONFIG_DRIVER_SBUS)       += cgthree.fs:QEMU,cgthree
 drv-fcode-$(CONFIG_DRIVER_VGA)        += vga.fs:pci1234,1111:pciclass,030000
 drv-fcode-$(CONFIG_DRIVER_INTEL_BACKLIGHT) += intel-backlight.fs:$(subst $(space),:,$(addprefix pci8086$(comma),$(GFX_IDS)))
 drv-fcode-$(CONFIG_DRIVER_RAMFB)      += ramfb.fs:ramfb
+drv-fcode-$(CONFIG_DRIVER_JH7110_DISPLAY) += display/jh7110-display.fs:jh7110-display
 drv-fcode-$(CONFIG_COREBOOT)          += coreboot.fs:coreboot
 drv-fcode-$(CONFIG_DRIVER_FW_CFG)     += fw_cfg.fs:fw_cfg
 drv-fcode-$(CONFIG_DRIVER_IDE)        += timer.fs:timer
@@ -98,5 +99,7 @@ $(filter $(ODIR)/fcode/hda%.fc,$(FCODE_FILES)): \
 $(filter $(ODIR)/fcode/iwm.fc,$(FCODE_FILES)): \
 	$(SRCDIR)/drivers/wifi.fs $(SRCDIR)/drivers/wifi-methods.fs
 $(filter $(ODIR)/fcode/tpm-%.fc,$(FCODE_FILES)): $(SRCDIR)/drivers/tpm-fifo.fs
-$(filter $(ODIR)/fcode/i2c-designware.fc,$(FCODE_FILES)): \
+$(filter $(addprefix $(ODIR)/fcode/,i2c-designware.fc jh7110-display.fc),$(FCODE_FILES)): \
 	$(SRCDIR)/drivers/i2c/i2c-dw-transfer.fs
+$(filter $(ODIR)/fcode/jh7110-display.fc,$(FCODE_FILES)): \
+	$(SRCDIR)/drivers/display/edid.fs

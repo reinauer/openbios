@@ -119,6 +119,12 @@ def test_forth(t):
         equal(c.command('depth .').split()[0], '0', 'stack depth')
 
 
+def visionfive2_display(c):
+    """Does this version of QEMU have the display of the board?"""
+    return 'yes' in c.command('" /display" find-dev '
+                              '[if] drop ." y" ." es" [then]')
+
+
 @case('handoff', 'visionfive2', params=lambda m: (2, 4, 8))
 def test_visionfive2(t, gib):
     """OpenSBI owns the low 2 MiB and starts a U74, never the S7."""
@@ -133,9 +139,16 @@ def test_visionfive2(t, gib):
         equal(cells(prop(c, '/serial', 'reg-shift')), [2], 'UART spacing')
         equal(cells(prop(c, '/serial', 'reg-io-width')), [4], 'UART width')
         equal(cells(prop(c, '/serial', 'interrupts')), [32], 'UART IRQ')
-        size = (gib << 30) - 0x200000
-        equal(cells(prop(c, '/memory', 'reg')),
-              [0, 0x40200000, size >> 32, size & 0xffffffff], 'memory')
+        # The picture has 16 MiB of its own, if this QEMU has the display
+        end = 0x40000000 + (gib << 30)
+        parts = [(0x40200000, end)]
+        if visionfive2_display(c):
+            parts = [(0x40200000, 0xb0000000), (0xb1000000, end)]
+        want = []
+        for first, last in parts:
+            for n in first, last - first:
+                want += [n >> 32, n & 0xffffffff]
+        equal(cells(prop(c, '/memory', 'reg')), want, 'memory')
         equal(cells(prop(c, '/pci', 'reg')), [9, 0x40000000, 0, 0x1000000],
               'PCI configuration window')
         equal(number(c, 'depth'), 0, 'stack depth')
@@ -155,6 +168,54 @@ def visionfive2_dtb(t):
     subprocess.run([qemu, '-M', 'visionfive2,dumpdtb=' + dtb,
                     '-display', 'none'], check=True)
     return dtb
+
+
+@case('hdmi', 'visionfive2',
+      params=lambda m: ('1280x800', '1920x1080', '2560x1440'))
+def test_visionfive2_hdmi(t, size):
+    """The display uses the size that the monitor asks for, or 1920x1080 if
+    that is too much for it. The board starts with the menu there, and the
+    prompt is on the display and on the serial port."""
+    with t.boot() as c:
+        if not visionfive2_display(c):
+            raise Skip('no display in this version of QEMU')
+    width, height = [int(n) for n in size.split('x')]
+    path = os.path.join(t.dir, 'mon')
+    args = ['-global', 'jh7110-display.connected=on',
+            '-global', 'jh7110-display.xres=%d' % width,
+            '-global', 'jh7110-display.yres=%d' % height,
+            '-chardev', 'socket,id=mon,server=on,wait=off,path=' + path,
+            '-mon', 'chardev=mon']
+    if width > 1920:
+        width, height = 1920, 1080
+    with t.boot(args, prompt=False) as c, \
+            socket.socket(socket.AF_UNIX) as monitor:
+        c.wait(re.compile(rb'MEDELEG'), 20)
+        monitor.connect(path)
+        end = time.monotonic() + 40
+        while True:
+            shown = screendump(monitor, t.path('screen'))
+            # The menu has a gray background, and more than that
+            if (shown[:2] == (width, height) and shown[2][0] not in (0, 255)
+                    and len(set(shown[2])) > 20):
+                break
+            assert time.monotonic() < end, 'no menu, %d x %d' % shown[:2]
+        c.proc.stdin.write(b'\x1b')
+        c.wait(PROMPT, 20)
+        # A red line in the middle, written like a program would do it
+        c.command('dev screen " address" active-package get-package-property '
+                  'drop decode-int >r decode-int nip nip r> 20 << or '
+                  '" linebytes" active-package get-package-property drop '
+                  'decode-int nip nip d# %d * + device-end value line' %
+                  (height // 2))
+        c.command(': red d# %d 0 do ff0000 line i la+ l! loop ; red' % width)
+        c.command('" flush" stdout @ ihandle>phandle find-method '
+                  '[if] drop " flush" stdout @ $call-method [then]')
+        pixels = screendump(monitor, t.path('screen'))[2]
+        row = width * 3
+        equal(pixels[row * (height // 2):][:row] == b'\xff\0\0' * width,
+              True, 'a red line')
+        equal(number(c, 'depth'), 0, 'stack depth')
 
 
 @case('boot-hart', 'visionfive2')
@@ -491,7 +552,8 @@ def test_banner(t):
     with open(os.path.join(ROOT, 'VERSION')) as f:
         version = f.read().strip()
     if t.machine.name == 'visionfive2':
-        size = 8192 - 2  # Default RAM minus the OpenSBI reservation
+        # Default RAM minus what OpenSBI and the display need
+        size = '(?:8190|8174)'
     else:
         size = re.search(r'-m (\d+)', t.machine.args).group(1)
     with t.boot() as c:
