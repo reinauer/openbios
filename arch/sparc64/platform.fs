@@ -164,7 +164,8 @@ h# 3fd8 constant idprom-port           \ in the NVRAM on the EBus
     2drop sparc64-boot-device " boot-device" string-prop
   then
   dup if free-mem else 2drop then
-  " boot-file" string-prop
+  \ Without a command line the setting from the NVRAM counts
+  dup if " boot-file" string-prop else 2drop then
   device-end
 ;
 

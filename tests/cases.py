@@ -2759,7 +2759,11 @@ def test_no_method(t):
             equal('exception' not in out, quiet, name + ' ' + repr(out))
 
 
-@case('nvram-reset', 'newworld')
+def keeps_settings(machine):
+    return [None] if machine.traits & {'newworld', 'sparc'} else []
+
+
+@case('nvram-reset', params=keeps_settings)
 def test_nvram_reset(t):
     """Settings are kept when the machine is reset."""
     with t.boot(reset=True) as c:
@@ -2770,6 +2774,8 @@ def test_nvram_reset(t):
         c.wait(re.compile(rb'(?s)OpenBIOS.*[\r\n]0 > $'), 60, start + 10)
         out = c.command('printenv boot-file')
         assert 'test-setting' in out, out
+        # This one comes from QEMU's command line
+        assert 'false' in c.command('printenv auto-boot?')
 
 
 @case('boot-service')

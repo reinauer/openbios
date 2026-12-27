@@ -237,6 +237,7 @@
     " cdrom:d cdrom" rot
   endcase
   " boot-device" string-prop
-  " boot-file" string-prop
+  \ Without a command line the setting from the NVRAM counts
+  dup if " boot-file" string-prop else 2drop then
   device-end
 ;

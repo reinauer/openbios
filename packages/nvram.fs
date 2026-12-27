@@ -179,6 +179,28 @@ h# 7f  constant nv-sig-free
   nv-cfg@ 0<> and
 ;
 
+\ QEMU makes the partition just large enough for the settings that it gets on
+\ its command line. Take room for all of them from a free partition behind it.
+0 value gr-next
+0 value gr-end
+
+: grow-config ( -- )
+  nv-cfg@ nvpart-size dup def-system-size >= if drop exit then
+  nv-cfg@ + to gr-next
+  gr-next nv-data@ nv-size@ + u>= if exit then
+  gr-next c@ nv-sig-free <> if exit then
+  gr-next dup nvpart-size + to gr-end
+  nv-cfg@ def-system-size + gr-end min ( end )
+  gr-next over gr-next - 0 fill
+  dup gr-end <> if
+    dup gr-end over - create-free-part
+  then
+  nv-cfg@ -                            ( size )
+  dup h# 10 - nv-cfgsz!
+  nv-cfg@ nvpart-set-size
+  nv-cfg@ dup nvpart-checksum swap 1+ c!
+;
+
 : (nvram-update) ( -- )
   nv-cfg@ 0= if exit then
   nv-cfg@ h# 10 + nv-cfgsz@
@@ -211,6 +233,7 @@ h# 7f  constant nv-sig-free
       set-defaults-xt ?dup if execute then
     then
   loop
+  nv-cfg@ if grow-config then
 ;
 
 external
