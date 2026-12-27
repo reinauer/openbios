@@ -24,8 +24,9 @@ x86-y := \
 
 ifeq ($(CONFIG_AMD64),y)
 x86-y += start64.o entry64.o
-x86-$(CONFIG_OF_HYPE) += hype/core.o hype/probe.o hype/virtio.o hype/blk.o hype/net.o \
-	hype/ap.o hype/apboot.o hype/mmio.o hype/pc.o hype/svm.o hype/vmx.o hype/entry.o
+x86-$(CONFIG_OF_HYPE) += hype/core.o hype/probe.o hype/domain.o hype/view.o \
+	hype/virtio.o hype/blk.o hype/net.o hype/mmio.o hype/pc.o \
+	hype/ap.o hype/apboot.o hype/svm.o hype/vmx.o hype/entry.o
 x86-$(CONFIG_EFI) += efi.o efi_entry.o efi_timer.o
 
 # Position independent, see start64.c. Boot loaders only take ELF32 files.
@@ -64,8 +65,8 @@ $(ODIR)/hype-guest.bin: $(ODIR)/hype-guest.elf
 $(ODIR)/target/include/hype-image.h: $(ODIR)/hype-guest.bin $(GEN_FORTH_BUNDLE)
 	$(call quiet-command,$(GEN_FORTH_BUNDLE) --bin-to-c guest_image -o $@ $<,"  GEN   $@")
 
-$(HYPE_DIR)/domain.o: $(ODIR)/target/include/hype-image.h
-X86_OBJS += $(HYPE_DIR)/domain.o
+$(HYPE_DIR)/memory.o: $(ODIR)/target/include/hype-image.h
+X86_OBJS += $(HYPE_DIR)/memory.o
 endif
 
 $(eval $(call add-target-lib,x86,$(X86_OBJS)))

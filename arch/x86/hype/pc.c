@@ -226,3 +226,52 @@ enum hype_io hype_io(struct hype_pages *p, uint16_t port, int read)
 		p->regs.rax = (p->regs.rax & ~0xffUL) | ch;
 	return IO_DONE;
 }
+
+/* Expose a single processor without another virtualization layer. */
+void hype_cpuid(struct hype_pages *p)
+{
+	struct hype_regs *r = &p->regs;
+	uint32_t a = r->rax, b, c = r->rcx, d;
+
+	asm volatile("cpuid" : "+a"(a), "=b"(b), "+c"(c), "=d"(d));
+	switch ((uint32_t)r->rax) {
+	case 1:
+		/* Only advertise extensions that fit the x87/SSE save area.
+		 * Hide VMX, local APIC, MTRRs, PAT and multithreading. */
+		c &= 0x40d82203;
+		b = (b & 0xffff) | (1U << 16);
+		d &= ~((1U << 28) | (1U << 9) | (1U << 12) | (1U << 16));
+		break;
+	case 7:
+		b &= r->rcx ? 0 : 1U << 18; /* RDSEED */
+		a = c = d = 0;
+		break;
+	case 0x15:
+		/* Use the measured TSC, not the emulator CPU model's clock. */
+		a = b = 1;
+		c = p->khz * 1000;
+		d = 0;
+		break;
+	case 0x16:
+		a = b = p->khz / 1000;
+		c = d = 0;
+		break;
+	case 0xa: /* no performance counters */
+	case 0xb:
+	case 0xd:
+	case 0x1f:
+		a = b = c = d = 0;
+		break;
+	case 0x80000001:
+		c &= 1;
+		d &= ~((1U << 27) | (1U << 9) | (1U << 12) | (1U << 16));
+		break;
+	case 0x8000000a:
+		a = b = c = d = 0;
+		break;
+	}
+	r->rax = a;
+	r->rbx = b;
+	r->rcx = c;
+	r->rdx = d;
+}

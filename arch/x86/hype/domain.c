@@ -1,144 +1,17 @@
 /* OpenBIOS domains with serialized VM entry. See COPYING for license details. */
-#include "hype.h"
+#include "domain.h"
 #include "kernel/stack.h"
 #include "kernel/kernel.h"
 #include "libopenbios/bindings.h"
 #include "libopenbios/sys_info.h"
-#include "libc/byteorder.h"
 #include "libc/string.h"
 #include "libc/vsprintf.h"
-#include "hype-image.h"
-
-#define MIB (1UL << 20)
-#define MAX_MB 256
-#define DOMAINS 4
-
-enum state { FREE, STOPPED, RUNNING, FAULTED };
-
-struct domain {
-	struct hype_pages cpu;
-	struct hype_disk disk;
-	struct domain *peer, *owner;
-	unsigned long budget;
-	int service, pinned;
-	uint64_t requests;
-	uint8_t tx[PAGE_SIZE] __attribute__((aligned(PAGE_SIZE)));
-	unsigned int pending;
-	uint64_t sent;
-	uint64_t leaves[MAX_MB / 2][512] __attribute__((aligned(PAGE_SIZE)));
-	uint8_t *ram;
-	unsigned long size;
-	enum state state;
-	uint64_t turns, dropped;
-	const char *fault;
-};
 
 static struct domain domains[DOMAINS];
 static uint8_t disconnected[PAGE_SIZE] __attribute__((aligned(PAGE_SIZE)));
 static const struct hype_backend *backend;
 static uintptr_t pool, limit;
-static char message[768];
-
-/* The device tree is a view. Never read a property to resolve a peer
- * or determine a domain's privileges. Storage outlives slot reuse. */
-static const char *const names[] = { "free", "stopped", "running", "faulted" };
-static struct snapshot {
-	char state[8], role[8];
-	uint32_t memory, cpus, disk, network, peer, pending, sent, owner, budget;
-} views[DOMAINS];
-
-static void publish(void)
-{
-	unsigned int i, j;
-
-	for (i = 0; i < DOMAINS; i++) {
-		struct domain *d = &domains[i];
-		struct snapshot *v = &views[i];
-
-		memset(v, 0, sizeof(*v));
-		/* Fixed-width, NUL-terminated properties stay valid across reuse. */
-		strcpy(v->state, d->state ? names[d->state] : "unbound");
-		strcpy(v->role, !d->state ? "unbound" : d->service ? "service" :
-		       d->budget ? "control" : "general");
-		if (!d->state)
-			continue;
-		v->memory = __cpu_to_be32(d->size / MIB);
-		v->cpus = __cpu_to_be32(1);
-		v->budget = __cpu_to_be32(d->budget / MIB);
-		if (d->owner)
-			v->owner = __cpu_to_be32(d->owner - domains + 1);
-		v->pending = __cpu_to_be32(d->pending);
-		v->sent = __cpu_to_be32((uint32_t)d->sent);
-		for (j = 0; j < DOMAINS; j++) {
-			if (d->disk.server == &domains[j])
-				v->disk = __cpu_to_be32(j + 1);
-			if (d->cpu.net_peer == &domains[j].cpu)
-				v->network = __cpu_to_be32(j + 1);
-			if (d->peer == &domains[j])
-				v->peer = __cpu_to_be32(j + 1);
-		}
-	}
-}
-
-/* Like ofmem, bind property buffers once instead of consuming dictionary
- * space on every update. Only these copies are visible to the tree. */
-static void field(const char *name, void *address, unsigned int size)
-{
-	PUSH(pointer2cell(address));
-	PUSH(size);
-	push_str(name);
-	PUSH_ph(get_cur_dev());
-	fword("encode-property");
-}
-
-static void child(const char *name)
-{
-	fword("new-device");
-	push_str(name);
-	fword("device-name");
-}
-
-static void init_tree(void)
-{
-	unsigned int i;
-	char name[16];
-
-	push_str("/hypervisor");
-	fword("find-device");
-	child("domains");
-	for (i = 0; i < DOMAINS; i++) {
-		struct snapshot *v = &views[i];
-
-		snprintf(name, sizeof(name), "dom%u", i + 1);
-		child(name);
-		set_int_property(get_cur_dev(), "domain-id", i + 1);
-		field("state", v->state, sizeof(v->state));
-		field("role", v->role, sizeof(v->role));
-		field("memory-mib", &v->memory, sizeof(v->memory));
-		field("vcpus", &v->cpus, sizeof(v->cpus));
-		field("managed-by", &v->owner, sizeof(v->owner));
-		field("control-budget-mib", &v->budget, sizeof(v->budget));
-		field("disk-server", &v->disk, sizeof(v->disk));
-		field("network-peer", &v->network, sizeof(v->network));
-		fword("finish-device");
-	}
-	fword("finish-device");
-	child("channels");
-	for (i = 0; i < DOMAINS; i++) {
-		struct snapshot *v = &views[i];
-
-		snprintf(name, sizeof(name), "ch%u", i + 1);
-		child(name);
-		set_int_property(get_cur_dev(), "domain-id", i + 1);
-		field("peer-id", &v->peer, sizeof(v->peer));
-		field("pending-bytes", &v->pending, sizeof(v->pending));
-		field("messages-sent", &v->sent, sizeof(v->sent));
-		fword("finish-device");
-	}
-	fword("finish-device");
-	device_end();
-	publish();
-}
+static char message[96];
 
 /* Keep boot images, firmware and the low part of RAM out of the pool.
  * Reserve once in the physical map before Open Firmware publishes it. */
@@ -201,148 +74,6 @@ static uint8_t *allocate(unsigned long size)
 			return (uint8_t *)base;
 	}
 	return NULL;
-}
-
-static void clear_range(uint8_t *ram, unsigned long bytes)
-{
-	unsigned long count = bytes / 8;
-
-	asm volatile("rep stosq" : "+D"(ram), "+c"(count) : "a"(0UL) : "memory");
-}
-
-/* Calibrate the virtual board clock against the host firmware timer.
- * Some virtual CPUs lack a TSC frequency leaf. */
-static uint32_t ticks_per_ms(void)
-{
-	static uint32_t khz;
-	uint64_t before;
-
-	if (!khz) {
-		before = hype_ticks();
-		PUSH(20);
-		fword("ms");
-		khz = (hype_ticks() - before) / 20;
-	}
-	return khz ? khz : 1;
-}
-
-/* Three guest tables identity-map RAM with 2 MiB pages. The monitor
- * uses 4 KiB leaves to confine the guest to its exact allocation. */
-static void prepare(struct domain *d)
-{
-	struct hype_pages *p = &d->cpu;
-	uint64_t *guest = (uint64_t *)(d->ram + GUEST_CR3_PA);
-	uint64_t flags = backend == &hype_vmx ? 0x37 : 7;
-	unsigned int i;
-
-	clear_range(d->ram, d->size);
-	p->root[0] = (uintptr_t)p->pdpt | 7;
-	p->pdpt[0] = (uintptr_t)p->pd | 7;
-	guest[0] = 0x2003;
-	guest[512] = 0x3003;
-	for (i = 0; i < d->size / PAGE_SIZE; i++) {
-		if (!(i % 512)) {
-			p->pd[i / 512] = (uintptr_t)d->leaves[i / 512] | 7;
-			guest[1024 + i / 512] = (i * PAGE_SIZE) | 0x83;
-		}
-		d->leaves[i / 512][i % 512] = (uintptr_t)(d->ram + i * PAGE_SIZE) | flags;
-	}
-	p->ram = d->ram;
-	p->size = d->size;
-	if (d->service) {
-		p->khz = ticks_per_ms();
-		p->entry = GUEST_CODE;
-		memcpy(d->ram + p->entry, hype_service, hype_service_end - hype_service);
-		return;
-	}
-	p->entry = d->size - 2 * MIB;
-	memcpy(d->ram + p->entry, guest_image, guest_image_len);
-	/* Keep the optional boot module below the 16 MiB load-base. */
-	if (d->size >= 64 * MIB && sys_info.module_size &&
-	    sys_info.module_size <= 8 * MIB) {
-		memcpy(d->ram + GUEST_IMAGE, (void *)sys_info.module_base,
-		       sys_info.module_size);
-		p->regs.rcx = sys_info.module_size;
-		p->legacy = 1;
-	}
-	/* A private guest page table covers just the device window.
-	 * Leave MMIO absent in the second stage to intercept accesses. */
-	if (d->disk.sectors || d->peer || p->ethernet || p->use_hvc)
-		guest[1024 + (HYPE_DISK_BASE >> 21)] = 0x4003;
-	if (d->peer) {
-		guest[1537] = HYPE_RX | 1;
-		guest[1538] = HYPE_TX | 3;
-		p->pd[HYPE_RX >> 21] = (uintptr_t)p->pt | 7;
-		/* NPT needs user permission. EPT uses WB and no execute. */
-		p->pt[1] = (uintptr_t)d->peer->tx | (backend == &hype_vmx ? 0x31 : 5);
-		p->pt[2] = (uintptr_t)d->tx | (backend == &hype_vmx ? 0x33 : 7);
-	}
-	if (p->use_hvc) {
-		guest[1540] = HYPE_HVC_BASE | 0x1b;
-		p->regs.r10 = HYPE_HVC_BASE;
-	}
-	if (p->ethernet) {
-		guest[1539] = HYPE_NET_BASE | 0x1b;
-		p->regs.r9 = HYPE_NET_BASE;
-	}
-	if (d->disk.sectors) {
-		guest[1536] = HYPE_DISK_BASE | 0x1b;
-		p->disk = &d->disk;
-		p->legacy = 1;
-		p->regs.r8 = HYPE_DISK_BASE;
-	}
-	p->regs.rdi = d->size;
-	p->regs.rsi = d - domains + 1;
-	p->regs.rdx = p->khz = ticks_per_ms();
-}
-
-/* Expose a single processor without another virtualization layer. */
-void hype_cpuid(struct hype_pages *p)
-{
-	struct hype_regs *r = &p->regs;
-	uint32_t a = r->rax, b, c = r->rcx, d;
-
-	asm volatile("cpuid" : "+a"(a), "=b"(b), "+c"(c), "=d"(d));
-	switch ((uint32_t)r->rax) {
-	case 1:
-		/* Only advertise extensions that fit the x87/SSE save area.
-		 * Hide VMX, local APIC, MTRRs, PAT and multithreading. */
-		c &= 0x40d82203;
-		b = (b & 0xffff) | (1U << 16);
-		d &= ~((1U << 28) | (1U << 9) | (1U << 12) | (1U << 16));
-		break;
-	case 7:
-		b &= r->rcx ? 0 : 1U << 18; /* RDSEED */
-		a = c = d = 0;
-		break;
-	case 0x15:
-		/* Use the measured TSC, not the emulator CPU model's clock. */
-		a = b = 1;
-		c = p->khz * 1000;
-		d = 0;
-		break;
-	case 0x16:
-		a = b = p->khz / 1000;
-		c = d = 0;
-		break;
-	case 0xa: /* no performance counters */
-	case 0xb:
-	case 0xd:
-	case 0x1f:
-		a = b = c = d = 0;
-		break;
-	case 0x80000001:
-		c &= 1;
-		d &= ~((1U << 27) | (1U << 9) | (1U << 12) | (1U << 16));
-		break;
-	case 0x8000000a:
-		a = b = c = d = 0;
-		break;
-	}
-	r->rax = a;
-	r->rbx = b;
-	r->rcx = c;
-	r->rdx = d;
 }
 
 static struct domain *lookup(ucell id)
@@ -408,23 +139,6 @@ static void unlink_domain(void)
 		return push_str("No channel");
 	disconnect(d);
 	push_str("Channel disconnected");
-}
-
-static void show_channels(void)
-{
-	int n = snprintf(message, sizeof(message), "ID  PEER  SENT  PENDING\n");
-	unsigned int i;
-
-	for (i = 0; i < DOMAINS; i++) {
-		struct domain *d = &domains[i];
-
-		if (d->peer)
-			n += snprintf(message + n, sizeof(message) - n,
-				      "%u   %lu     %lu     %u\n", i + 1,
-				      (unsigned long)(d->peer - domains + 1),
-				      d->sent, d->pending);
-	}
-	push_str(message);
 }
 
 /* The sender writes its own page. Only the length and doorbell pass
@@ -596,7 +310,7 @@ int hype_disk_request(struct hype_disk *disk, uint64_t sector, void *buf,
 		d->fault = error ?: "Disk service failed to complete";
 		d->state = FAULTED;
 		p->online = 0;
-		publish();
+		hype_publish();
 		return 0;
 	}
 	if (!write)
@@ -663,7 +377,7 @@ static const char *run(struct domain *d)
 		} else {
 			channel_call(d);
 		}
-		publish();
+		hype_publish();
 	}
 	if (error) {
 		disconnect(d);
@@ -672,7 +386,7 @@ static const char *run(struct domain *d)
 		d->state = FAULTED;
 		d->fault = error;
 		revoke_control(d);
-		publish();
+		hype_publish();
 	}
 	in_run = 0;
 	return error;
@@ -796,7 +510,7 @@ static void attach_ramdisk(void)
 	d->disk.image = allocate(size);
 	if (!d->disk.image)
 		return push_str("Not enough domain RAM");
-	clear_range(d->disk.image, size);
+	hype_clear_range(d->disk.image, size);
 	d->disk.sectors = size / 512;
 	push_str("Attached RAM disk");
 }
@@ -838,29 +552,10 @@ static void attach_disk(void)
 	push_str(message);
 }
 
-static void show_domains(void)
-{
-	unsigned int i;
-	int n = snprintf(message, sizeof(message), "ID  STATE      MEMORY  VCPUS  DISK\n");
-
-	for (i = 0; i < DOMAINS; i++) {
-		struct domain *d = &domains[i];
-
-		if (d->state != FREE)
-			n += snprintf(message + n, sizeof(message) - n,
-				      "%u   %-9s  %3lu MB  1      %s\n",
-				      i + 1, names[d->state], d->size / MIB,
-				      d->service ? "server" : d->disk.remote ?
-				      (d->disk.server ? "vda (peer)" : "vda (offline)") :
-				      d->disk.image ? "vda (RAM)" : d->disk.handle ? "vda" : "-");
-	}
-	push_str(message);
-}
-
 static void start(struct domain *d)
 {
 	if (!d->cpu.initialized)
-		prepare(d);
+		hype_prepare(d, d - domains + 1, backend == &hype_vmx);
 	d->state = RUNNING;
 	d->cpu.online = 1;
 }
@@ -906,7 +601,7 @@ static void cold_reset(struct domain *d)
 	d->service = d->pinned = 0;
 	d->requests = 0;
 	d->sent = 0;
-	clear_range(d->ram, d->size);
+	hype_clear_range(d->ram, d->size);
 	memset(&d->cpu, 0, sizeof(d->cpu));
 	d->turns = d->dropped = 0;
 	d->fault = NULL;
@@ -923,34 +618,6 @@ static void reset_domain(void)
 	push_str("Domain reset");
 }
 
-static void show_registers(void)
-{
-	struct domain *d = lookup(POP());
-	struct hype_pages *p;
-	struct hype_regs *r;
-
-	if (!d || !d->cpu.exits)
-		return push_str(d ? "No VM exits" : "No such domain");
-	p = &d->cpu;
-	r = &p->regs;
-	snprintf(message, sizeof(message),
-		 "%s exit=%lx info=%lx exits=%lu preemptions=%lu\n"
-		 "background=%lu dropped=%lu %s\n"
-		 "packets=%lu drops=%lu requests=%lu cpu=%u\n"
-		 "rip=%016lx rsp=%016lx flags=%lx cr3=%lx\n"
-		 "rax=%016lx rbx=%016lx rcx=%016lx rdx=%016lx\n"
-		 "rsi=%016lx rdi=%016lx rbp=%016lx\n"
-		 "r8 =%016lx r9 =%016lx r10=%016lx r11=%016lx\n"
-		 "r12=%016lx r13=%016lx r14=%016lx r15=%016lx\n",
-		 backend->name, p->reason, p->info, p->exits, p->slices,
-		 d->turns, d->dropped, d->fault ?: "",
-		 p->packets, p->drops, d->requests, d->pinned,
-		 p->rip, p->rsp, p->flags, p->cr3,
-		 r->rax, r->rbx, r->rcx, r->rdx, r->rsi, r->rdi, r->rbp,
-		 r->r8, r->r9, r->r10, r->r11, r->r12, r->r13, r->r14, r->r15);
-	push_str(message);
-}
-
 static void destroy(struct domain *d)
 {
 	revoke_control(d);
@@ -960,8 +627,8 @@ static void destroy(struct domain *d)
 	if (d->disk.handle)
 		close_dev(d->disk.handle);
 	if (d->disk.image)
-		clear_range(d->disk.image, d->disk.sectors * 512);
-	clear_range(d->ram, d->size);
+		hype_clear_range(d->disk.image, d->disk.sectors * 512);
+	hype_clear_range(d->ram, d->size);
 	memset(d, 0, sizeof(*d));
 }
 
@@ -1118,28 +785,24 @@ void hype_domains_init(const struct hype_backend *b)
 		if (ph) {
 			set_int_property(ph, "domain-memory-mib", (limit - pool) / MIB);
 			set_int_property(ph, "max-domains", DOMAINS);
-			init_tree();
 		}
 	}
+	hype_view_init(domains, backend ? backend->name : NULL);
 	bind_func("(hype-idle)", idle);
-	bind_func("(hype-publish)", publish);
 	bind_func("(create-domain)", create_domain);
 	bind_func("(link-network)", link_network);
 	bind_func("(unlink-network)", unlink_network);
 	bind_func("(link-domains)", link_domains);
 	bind_func("(unlink-domain)", unlink_domain);
-	bind_func("(show-channels)", show_channels);
 	bind_func("(use-hvc)", use_hvc);
 	bind_func("(grant-control)", grant_control);
 	bind_func("(pin-service)", pin_service);
 	bind_func("(serve-disk)", serve_disk);
 	bind_func("(attach-ramdisk)", attach_ramdisk);
 	bind_func("(attach-disk)", attach_disk);
-	bind_func("(show-domains)", show_domains);
 	bind_func("(start-domain)", start_domain);
 	bind_func("(stop-domain)", stop_domain);
 	bind_func("(reset-domain)", reset_domain);
-	bind_func("(show-registers)", show_registers);
 	bind_func("(destroy-domain)", destroy_domain);
 	bind_func("(domain-console)", console);
 }
