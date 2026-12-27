@@ -922,6 +922,17 @@ false value pio-write?
   " : encode-unit base @ >r hex <# u#s u#> r> base ! ;" ide-eval
 ;
 
+\ Sun has the drives of both channels below the controller, at target,lun.
+: ide-bind-controller ( -- )
+  2 encode-int " #address-cells" property
+  0 encode-int " #size-cells" property
+  " external" ide-eval
+  " : open true ;" ide-eval
+  " : close ;" ide-eval
+  " : decode-unit 2 parse-nhex ;" ide-eval
+  " : encode-unit base @ >r hex swap <# u#s drop h# 2c hold u#s u#> r> base ! ;" ide-eval
+;
+
 : ide-bind-drive ( drv -- )
   " value ide-drv" ide-eval
   " 0 instance value deblk-ih" ide-eval
@@ -1083,11 +1094,9 @@ false value pio-write?
   then
 ;
 
-: (ide-probe-chan) ( -- )
-  ide-install-dma-relays
-  ide-bind-channel
-  ide-read-channel-cfg
+-1 value ch-target                      \ target of drive 0, or -1
 
+: ide-probe-drives ( -- )
   1 cells alloc-mem dup to ch-sel
   -1 swap !
 
@@ -1109,7 +1118,12 @@ false value pio-write?
     ide-probe-drive
     drv-present? if
       new-device
-      i encode-int " reg" property
+      ch-target -1 = if
+        i encode-int
+      else
+        ch-target i + encode-int 0 encode-int encode+
+      then
+      " reg" property
       drv-type type-atapi = if " cdrom" else " disk" then device-name
       \ Solaris finds its driver by this
       drv-type type-atapi = if " ide-cdrom" else " ide-disk" then
@@ -1129,6 +1143,14 @@ false value pio-write?
       cur-drv drv-rec-size free-mem
     then
   loop
+;
+
+: (ide-probe-chan) ( -- )
+  ide-install-dma-relays
+  ide-bind-channel
+  ide-read-channel-cfg
+  -1 to ch-target
+  ide-probe-drives
 ;
 
 0 value pb-io0
@@ -1186,6 +1208,22 @@ false value pio-write?
         finish-device
       then
     then
+  loop
+;
+
+\ Without nodes for the channels
+: ide-probe-targets ( io0 ctl0 io1 ctl1 -- )
+  ide-install-dma-relays
+  ide-bind-controller
+  false to ch-mmio?
+  0 to ch-shift
+  0 to ch-target
+  2swap 2 0 do
+    to ch-ctl to ch-io
+    ch-io 0<> if
+      ch-io ide-reg-status + do-ioc@ h# ff <> if ide-probe-drives then
+    then
+    2 to ch-target
   loop
 ;
 
@@ -1255,12 +1293,14 @@ false value pio-write?
   h# 14 pci-io-bar@ 2+
   h# 18 pci-io-bar@
   h# 1c pci-io-bar@ 2+
+  " sun4u" " compatible" " /" node-prop-has? if
+    ide-probe-targets exit
+  then
   " device-tree" " name" " /" node-prop-has? if
     " ata" " ata" 1 0
   else
     " ide" " ide" 0
-    " sun4u" " compatible" " /" node-prop-has?
-    " pci-host-ecam-generic" " compatible" " /pci" node-prop-has? or if
+    " pci-host-ecam-generic" " compatible" " /pci" node-prop-has? if
       0
     else
       1

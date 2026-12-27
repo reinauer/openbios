@@ -4337,6 +4337,32 @@ def test_sparc64_cpu(t, cpu):
               100000000, 'stick-frequency')
 
 
+@case('sun-paths', params=lambda m: ('names',)
+      if m.name == 'sparc64-sun4u' else ())
+def test_sun_paths(t, _):
+    """Solaris wants the device paths of a real Ultra 5."""
+    ide = '/pci@1f,0/pci@1,1/ide@3/'
+    args = []
+    for index, media in (0, 'disk'), (1, 'disk'), (2, 'cdrom'):
+        name = t.path('d%d.img' % index)
+        with open(name, 'wb') as f:
+            f.write(image.pattern(1 << 20, index + 1))
+        args += ['-drive', 'file=%s,if=ide,index=%d,media=%s,format=raw' %
+                 (name, index, media)]
+    with t.boot(args) as c:
+        out = c.command('show-devs')
+        got = re.findall(re.escape(ide) + r'(\S+)', out)
+        equal(got, ['disk@0,0', 'disk@1,0', 'cdrom@2,0'], 'drives')
+        out = c.command('devalias')
+        assert re.search(r'disk +%sdisk@0,0\s' % ide, out), out
+        assert re.search(r'cdrom +%scdrom@2,0\s' % ide, out), out
+        # The unit address that older versions had in saved paths, too
+        for path in ide + 'disk@1,0', ide.replace('1f', '1fe') + 'disk@1':
+            equal(number(c, '" %s" find-package drop " %sdisk@1,0" '
+                            'find-package drop = 1 and' % (path, ide)), 1,
+                  path)
+
+
 @case('pci-binding', 'pci')
 def test_pci_binding(t):
     """The nodes of PCI devices describe what is in their registers."""

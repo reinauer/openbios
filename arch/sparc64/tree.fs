@@ -4,11 +4,18 @@ include config.fs
 \ UPA encode/decode unit
 \ -------------------------------------------------------------------------
 
-: decode-unit-upa ( str len -- id lun )
+\ The unit address of a UPA device is its port and the offset there. Port n
+\ starts at 1c0.00000000 + n * 2.00000000. Take the upper half of the address
+\ itself, too: older versions used it in device paths.
+: decode-unit-upa ( str len -- lo hi )
   2 parse-nhex
+  dup 1 h# 1f between if 2* h# 1c0 or then
 ;
 
-: encode-unit-upa ( id lun -- str len)
+: encode-unit-upa ( lo hi -- str len )
+  dup h# 1c1 h# 1ff between if
+    dup 1 and 0= if h# 1c0 - 2/ then
+  then
   swap
   pocket tohexstr
   " ," pocket tmpstrcat >r
