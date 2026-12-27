@@ -39,13 +39,15 @@ headerless
 \ These come from C code that starts after the packages
 0 value init-program-xt
 0 value initrd-xt
+0 value dtb-xt
 0 value sha256-xt
 
 : find-efi ( -- ok? )
   " (efi-init-program)" find-xt to init-program-xt
   " (efi-initrd)" find-xt to initrd-xt
+  " (efi-dtb)" find-xt to dtb-xt
   " (sha256)" find-xt dup to sha256-xt
-  0<> initrd-xt 0<> and init-program-xt 0<> and
+  0<> initrd-xt 0<> and dtb-xt 0<> and init-program-xt 0<> and
 ;
 
 d# 4096 constant /page                 \ of a boot image
@@ -596,6 +598,8 @@ create uuid-order 3 c, 2 c, 1 c, 0 c, 5 c, 4 c, 7 c, 6 c,
   initrd initrd-end over - initrd-xt execute 0= if
     ." Android: no memory for the RAM disk" cr exit
   then
+  \ Google's kernels for ARM do not know ACPI
+  dtb-xt execute
   /kernel set-size-xt execute
   init-program-xt execute
   go-xt execute

@@ -1304,10 +1304,28 @@ static void install_table(const efi_guid_t *guid, const void *table)
 		efi_install_config_table(guid, (void *)table);
 }
 
-void efi_boottime_init(void)
+/* An operating system that gets both the ACPI tables and the device tree would
+ * have to choose. It gets the device tree if there is no ACPI, or if it cannot
+ * do without. */
+void efi_use_dtb(int on)
 {
 	const struct efi_platform *p = &efi_rt->platform;
 	const uint8_t *rsdp = p->acpi;
+	/* Byte 15 is the revision */
+	const efi_guid_t *guid = rsdp && rsdp[15] >= 2 ?
+		&guid_acpi20 : &guid_acpi10;
+
+	if (!p->dtb)
+		on = 0;
+	else if (!rsdp)
+		on = 1;
+	efi_install_config_table(guid, on ? NULL : (void *)rsdp);
+	efi_install_config_table(&guid_dtb, on ? (void *)p->dtb : NULL);
+}
+
+void efi_boottime_init(void)
+{
+	const struct efi_platform *p = &efi_rt->platform;
 	efi_runtime_services_t *rt = efi_st.runtime_services;
 
 	efi_st.boot_services = &efi_bs;
@@ -1315,9 +1333,7 @@ void efi_boottime_init(void)
 	efi_update_crc(&rt->hdr);
 	efi_update_crc(&efi_st.hdr);
 
-	/* Byte 15 is the revision */
-	install_table(rsdp && rsdp[15] >= 2 ? &guid_acpi20 : &guid_acpi10, rsdp);
+	efi_use_dtb(0);
 	install_table(&guid_smbios, p->smbios);
 	install_table(&guid_smbios3, p->smbios3);
-	install_table(&guid_dtb, p->dtb);
 }

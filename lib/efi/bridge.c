@@ -602,6 +602,20 @@ static void set_initrd(void)
 	PUSH(init_once() && !efi_set_initrd(addr, size) ? -1 : 0);
 }
 
+/* The program that go starts next needs the device tree, not ACPI */
+static void set_dtb(void)
+{
+	if (init_once())
+		efi_use_dtb(1);
+}
+
+/* The next program may be another one */
+static void clear_settings(void)
+{
+	efi_clear_initrd();
+	efi_use_dtb(0);
+}
+
 /* The rest of the boot command is for the program */
 static void set_options(efi_handle_t handle)
 {
@@ -651,13 +665,13 @@ unsigned int efi_go(void)
 			       EFI_PAGES((base & (EFI_PAGE_SIZE - 1)) + size));
 	}
 	if (status != EFI_SUCCESS) {
-		efi_clear_initrd();
+		clear_settings();
 		printk("Cannot load the EFI program, status %lx\n", status);
 		return status;
 	}
 	set_options(handle);
 	status = efi_start_image(handle, NULL, NULL);
-	efi_clear_initrd();
+	clear_settings();
 	if (status != EFI_SUCCESS)
 		printk("\nThe EFI program returned status %lx\n", status);
 	return status;
@@ -727,6 +741,7 @@ void efi_bind_forth(void)
 	feval("to (efi-boot)");
 	bind_func("(efi-init-program)", init_program);
 	bind_func("(efi-initrd)", set_initrd);
+	bind_func("(efi-dtb)", set_dtb);
 	bind_func("(efi-secure?)", secure);
 	bind_func("(secure-state)", secure_state);
 	bind_func("(secure-restore)", secure_restore);

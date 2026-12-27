@@ -569,6 +569,7 @@ extern const efi_guid_t efi_guid_file_system;
 extern const efi_guid_t efi_guid_network;
 
 void efi_boottime_init(void);
+void efi_use_dtb(int on);
 
 /* riscv.c */
 void efi_riscv_init(void);

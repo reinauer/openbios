@@ -1276,15 +1276,15 @@ class Android:
                       for name, contents in parts]
         self.disk = image.gpt(self.parts)
 
-    @staticmethod
-    def start(c, line='boot-android disk'):
+    def start(self, c, line='boot-android disk'):
         """The slot, the command line and the RAM disk of what has started"""
         out = c.command(line)
         m = re.search(r'Loading Android(?: recovery)? from slot (.)\s+'
-                      r'(.*?)\|(.*)\|', out, re.S)
+                      r'(.*?)\|([AD]*)\|(.*)\|', out, re.S)
         assert m, out
         equal(c.command('depth .').split()[0], '0', 'depth')
-        return m.groups()
+        slot, line, self.tables, disk = m.groups()
+        return slot, line, disk
 
 
 def boot_config(disk):
@@ -1307,12 +1307,17 @@ def test_android(t, kind):
     """Android starts from its boot partitions, with everything that it wants
     to know."""
     android = Android(t)
-    with t.boot(t.disk(kind, android.disk)) as c:
+    android.parts.append((image.ESP, image.fat16({
+        'KERNEL.EFI': image.efi_kernel(
+            'x86_64' if t.machine.target == 'amd64' else 'aarch64')})))
+    with t.boot(t.disk(kind, image.gpt(android.parts))) as c:
         for _ in range(2):
             slot, line, disk = android.start(
                 c, 'boot-android disk quiet androidboot.mine=1 last')
             equal(slot, 'a', 'slot')
             equal(line, 'vendor bootconfig generic-a quiet last', 'command line')
+            equal(android.tables, 'D' if t.machine.target == 'arm64' else 'A',
+                  'tables')
             disks, params = boot_config(disk)
             # Without what is only for the recovery system
             equal(disks, '(platform)(dlkm)(generic a)', 'RAM disks')
@@ -1331,6 +1336,9 @@ def test_android(t, kind):
                 'androidboot.vbmeta.hash_alg': 'sha256',
                 'androidboot.vbmeta.digest': digest.hexdigest(),
                 'androidboot.mine': '1'}, 'boot configuration')
+        # Another system gets the ACPI tables again
+        out = c.command('boot disk:%d,\\KERNEL.EFI' % len(android.parts))
+        assert '|A|' in out, out
         out = c.command('boot-android nothing')
         assert 'Android: Cannot open the disk' in out, out
 

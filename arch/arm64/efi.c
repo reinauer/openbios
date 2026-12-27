@@ -30,8 +30,7 @@ void arch_efi_platform(struct efi_platform *p)
 	/* QEMU does not know about the PSCI of secure firmware */
 	p->acpi = efi_qemu_acpi(arm64_below_el3() ? FADT_PSCI_COMPLIANT : 0);
 	p->smbios3 = efi_qemu_smbios3();
-	/* An operating system that gets both would have to choose */
-	if (!p->acpi && fdt_valid(dtb))
+	if (fdt_valid(dtb))
 		p->dtb = dtb;
 }
 
