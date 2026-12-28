@@ -49,7 +49,6 @@ jobs:
         with:
           name: "openbios-multiarch-${{ github.ref_name }}"
           path: |
-            */obj-*/*.dict
             */obj-*/openbios-builtin*
             */obj-*/openbios-qemu*
             */obj-*/QEMU,*.bin

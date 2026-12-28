@@ -41,33 +41,21 @@ OpenBIOS build options
 How OpenBIOS works
 ------------------
 
- The OpenBIOS forth core is split into a forth kernel written in portable 
- C and a forth dictionary which operated on by the kernel.
+ OpenBIOS consists of C code for the machine, a forth kernel and forth
+ sources. The kernel (kernel/vtforth) is a compiler that generates machine
+ code for the CPU. The sources are the same for all architectures, apart from
+ those in arch/. They are compiled when OpenBIOS starts. The build loads them
+ once as well, to find unknown words.
 
- When building the forth core, you get different versions of
- the forth kernel: 
+ Kernel and sources are in one file, openbios-<platform>.vtf, which is built
+ into every program:
 
- * a unix executable program
+ * "openbios-unix" is a unix executable program for easily testing and
+   developing OpenBIOS on a unix host.
 
-   - to execute a forth dictionary from a file. This can be used for
-     easily testing and developing OpenBIOS on a unix host.
-
-   - to create a dictionary file. Such a dictionary file sets up
-     all of the forth language. Primitives are indexed to save relocations.
-
-     The default is to create a forth dictionary forth.dict from
-     forth/start.fs. This file includes all of the basic forth language
-     constructs from forth/bootstrap.fs and starts the interpreter.
-
-     To achieve this, the hosted unix version contains a basic set of
-     forth words coded in C that allow creating a full dictionary.
-
- * a varying number of target specific binaries. On x86 you can start 
-   openbios for example from GRUB or LinuxBIOS. They are all based on
-   the same forth engine consisting of a dictionary scheduler, primitive 
-   words needed to build the forth environment, 2 stacks and a simple 
-   set of console functions. These binaries can not be started directly
-   in the unix host environment.
+ * "openbios-builtin.elf", or "openbios-qemu.elf" on PowerPC, is the firmware
+   for the target. It can not be started directly in the unix host
+   environment.
 
 Requirements
 ------------

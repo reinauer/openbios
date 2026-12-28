@@ -52,7 +52,7 @@ HYPE_DIR := $(ODIR)/target/arch/x86/hype
 HYPE_GUEST := $(ODIR)/target/hypervisor/client.o $(HYPE_DIR)/boot.o $(HYPE_DIR)/guest.o \
 	$(filter-out $(HYPE_DIR)/% %/multiboot.o %/sys_info.o,$(X86_OBJS))
 
-$(ODIR)/target/include/hype-dict.h: $(ODIR)/hype-guest.dict $(GEN_FORTH_BUNDLE)
+$(ODIR)/target/include/hype-dict.h: $(ODIR)/hype-guest.vtf $(GEN_FORTH_BUNDLE)
 	$(call quiet-command,$(GEN_FORTH_BUNDLE) --bin-to-c guest_dict --compress -o $@ $<,"  GEN   $@")
 
 $(HYPE_DIR)/guest.o: $(ODIR)/target/include/hype-dict.h
@@ -79,7 +79,7 @@ X86_LIBS := \
 	$(ODIR)/libopenbios.a
 
 ifeq ($(CONFIG_IMAGE_ELF_EMBEDDED),y)
-$(ODIR)/target/include/static-dict.h: $(ODIR)/openbios-$(ARCH).dict $(GEN_FORTH_BUNDLE)
+$(ODIR)/target/include/static-dict.h: $(ODIR)/openbios-$(ARCH).vtf $(GEN_FORTH_BUNDLE)
 	$(call quiet-command,$(GEN_FORTH_BUNDLE) --bin-to-c openbios_dict_data --compress -o $@ $<,"  GEN   $(TARGET_DIR)$@")
 
 $(ODIR)/target/lib/builtin_dict.o: $(ODIR)/target/include/static-dict.h

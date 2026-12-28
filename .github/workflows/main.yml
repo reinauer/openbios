@@ -49,7 +49,6 @@ jobs:
         with:
           name: openbios-multiarch-latest
           path: |
-            */obj-*/*.dict
             */obj-*/openbios-builtin*
             */obj-*/openbios-qemu*
             */obj-*/QEMU,*.bin

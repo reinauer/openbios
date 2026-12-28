@@ -39,7 +39,7 @@ RISCV64_LIBS := \
 	$(ODIR)/libbootstrap.a \
 	$(ODIR)/libopenbios.a
 
-$(ODIR)/target/include/static-dict.h: $(ODIR)/openbios-riscv64.dict $(GEN_FORTH_BUNDLE)
+$(ODIR)/target/include/static-dict.h: $(ODIR)/openbios-riscv64.vtf $(GEN_FORTH_BUNDLE)
 	$(call quiet-command,$(GEN_FORTH_BUNDLE) --bin-to-c openbios_dict_data --compress -o $@ $<,"  GEN   $(TARGET_DIR)$@")
 
 $(ODIR)/target/lib/builtin_dict.o: $(ODIR)/target/include/static-dict.h

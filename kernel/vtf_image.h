@@ -33,7 +33,7 @@
 #define VTF_RP0_OFFSET       0x000FF000UL
 
 /*
- * 80-byte header at offset 0 of every .vtf / .dict image (target byte order).
+ * 80-byte header at offset 0 of every .vtf image (target byte order).
  */
 struct vtf_image_header {
 	uint32_t magic;

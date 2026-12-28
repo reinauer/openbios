@@ -1,7 +1,7 @@
 # PowerNV and Niagara start at reset in hypervisor mode.
 $(eval $(call add-dict,openbios-$(ARCH),openbios,hypervisor/serial.fs $(HYPE_FS)))
 
-$(ODIR)/target/include/static-dict.h: $(ODIR)/openbios-$(ARCH).dict $(GEN_FORTH_BUNDLE)
+$(ODIR)/target/include/static-dict.h: $(ODIR)/openbios-$(ARCH).vtf $(GEN_FORTH_BUNDLE)
 	$(call quiet-command,$(GEN_FORTH_BUNDLE) --bin-to-c openbios_dict_data --compress -o $@ $<,"  GEN   $@")
 
 $(ODIR)/target/lib/builtin_dict.o: $(ODIR)/target/include/static-dict.h

@@ -1,6 +1,6 @@
 # A second firmware with a private dictionary and a hypercall console.
 $(eval $(call add-dict,hype-guest,openbios,hypervisor/serial.fs hypervisor/guest.fs))
-$(ODIR)/target/include/hype-dict.h: $(ODIR)/hype-guest.dict $(GEN_FORTH_BUNDLE)
+$(ODIR)/target/include/hype-dict.h: $(ODIR)/hype-guest.vtf $(GEN_FORTH_BUNDLE)
 	$(call quiet-command,$(GEN_FORTH_BUNDLE) --bin-to-c guest_dict --compress -o $@ $<,"  GEN   $@")
 
 $(ODIR)/target/hypervisor/guest.o: $(ODIR)/target/include/hype-dict.h

@@ -6,7 +6,7 @@ OPENBIOS_UNIX_DICT_SRCS := arch/unix/tree.fs
 
 $(eval $(call add-dict,openbios-unix,openbios,$(OPENBIOS_UNIX_DICT_SRCS)))
 
-$(ODIR)/target/include/unix-dict.h: $(ODIR)/openbios-unix.dict $(GEN_FORTH_BUNDLE)
+$(ODIR)/target/include/unix-dict.h: $(ODIR)/openbios-unix.vtf $(GEN_FORTH_BUNDLE)
 	$(call quiet-command,$(GEN_FORTH_BUNDLE) --bin-to-c openbios_dict_data --compress -o $@ $<,"  GEN   $(TARGET_DIR)$@")
 
 $(ODIR)/target/arch/unix/unix.o: $(ODIR)/target/include/unix-dict.h
