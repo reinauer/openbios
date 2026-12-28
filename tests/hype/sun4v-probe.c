@@ -107,6 +107,18 @@ static cell fast(cell fn, cell a, cell b, cell c)
 	return arg0;
 }
 
+static cell map_addr(cell va, cell ctx, cell tte, cell flags)
+{
+	register cell arg0 asm("o0") = va;
+	register cell arg1 asm("o1") = ctx;
+	register cell arg2 asm("o2") = tte;
+	register cell arg3 asm("o3") = flags;
+
+	asm volatile("ta 0x83" : "+r"(arg0)
+		     : "r"(arg1), "r"(arg2), "r"(arg3) : "memory", "cc");
+	return arg0;
+}
+
 /* Use scratch RAM below the loader for a pair of translation buffers.
  * The second VA falls through the small-page table to the 4 MiB TSB. */
 void check_hcalls(void)
@@ -130,6 +142,13 @@ void check_hcalls(void)
 	    fast(0x20, 2, 0x4000000 - 32, 0) != 2 ||
 	    fast(0x20, 2, (cell)desc, 0) ||
 	    alias[0] != first || alias[0x400000 / sizeof(cell)] != first ||
+	    map_addr((cell)alias, 0x2000, small[1], 1) != 6 ||
+	    map_addr((cell)alias, 0, small[1], 0) != 6 ||
+	    map_addr((cell)alias, 0, small[1] | 1, 1) != 4 ||
+	    map_addr((cell)alias, 0, small[1] | 0x4000000, 1) != 2 ||
+	    map_addr((cell)alias, 0, small[1], 2) != 6 ||
+	    map_addr((cell)alias + 0x2000, 0, small[1], 1) ||
+	    alias[0x2000 / sizeof(cell)] != first ||
 	    fast(0x20, 0, 0, 0)) {
 		log_string("sun4v hypercall check failed\n");
 		stop();

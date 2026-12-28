@@ -115,9 +115,9 @@ int native_enter(struct hype_arch *s, unsigned long ram, unsigned long bytes)
 		if (result == TIMER_EXIT)
 			s->pc += 4; /* Resume the interrupt return stub. */
 	}
-	for (unsigned long i = 0; i < (count == 16 ? 32 : count); i++)
+	for (unsigned long i = 0; i < (count == 16 ? 48 : count); i++)
 		map(i, 0, 0, 0);
-	if (count <= 62)
+	if (count != 16 && count <= 62)
 		map(62, 0, 0, 0);
 	if (count == 16)
 		map(63, 0, 0, 0);

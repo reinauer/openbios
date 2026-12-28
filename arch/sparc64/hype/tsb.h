@@ -77,8 +77,9 @@ sun4v_demap:
 	ba success
 	 nop
 
-	! Refill a guest real translation in slot 62. Guest RAM consists
-	! entirely of aligned 4 MiB pages. No mapping covers a partial page.
+	! Guest RAM consists of aligned 4 MiB pages. Keep one real slot
+	! per page for Linux so a page table walk can touch several pages
+	! without repeatedly evicting the TSB. Other domains share slot 62.
 	.globl sun4v_ireal, sun4v_dreal
 sun4v_ireal:
 	ba real_miss
@@ -96,6 +97,10 @@ real_miss:
 	bgu %xcc, sun4v_miss
 	 ldx [%g1 + SLOT(HV_RAM)], %g5
 	srlx %g2, 22, %g2
+	sllx %g2, 3, %g6
+	add %g6, 0x700, %g6	! 0x600 (sun4v real) + slot 32 * 8
+	cmp %g4, 16
+	movne %xcc, 0x7f0, %g6
 	sllx %g2, 22, %g2
 	add %g2, %g5, %g5
 	mov 1, %g4
@@ -106,7 +111,7 @@ real_miss:
 	rdpr %tt, %g3
 	cmp %g3, 0x3e
 	be %xcc, 1f
-	 mov 0x7f0, %g6
+	 nop
 	stxa %g2, [%g4] 0x58
 	stxa %g5, [%g6] 0x5d
 	membar #Sync
@@ -131,7 +136,7 @@ lookup_tsb:
 	brz %g3, sun4v_miss
 	 srlx %g2, 22, %g4
 	sllx %g2, 51, %g5
-	brnz %g5, walk_user
+	brnz %g5, forward_miss
 	 srlx %g2, 13, %g5
 	and %g5, 2047, %g5
 	sllx %g5, 4, %g5
@@ -146,11 +151,10 @@ lookup_tsb:
 	add %g3, %g5, %g5
 	ldx [%g5], %g6
 	cmp %g6, %g4
-	bne %xcc, walk_kernel
+	bne %xcc, forward_miss
 	 mov 3, %g7
 validate_tte:
 	ldx [%g5 + 8], %g3
-install_tte:
 	brgez %g3, sun4v_miss
 	 and %g3, 0xf, %g6
 	cmp %g6, %g7
@@ -175,48 +179,56 @@ install_tte:
 	membar #Sync
 	retry
 
-	! Walk Linux 6.12's 8 KiB page tables on a cold virtual miss
-	! using domain-relative addresses. Each non-leaf entry must
-	! name a complete aligned page in RAM. Reject huge entries.
-walk_user:
-	! Linux installs trap_block.fault_info in scratchpad zero.
-	! The current address space root is 56 bytes before it.
-	ldxa [%g0] 0x4f, %g3
-	sub %g3, 56, %g3
-	sethi %hi(0x4000000), %g6
-	cmp %g3, %g6
-	bgeu %xcc, sun4v_miss
-	 btst 7, %g3
-	bnz %xcc, sun4v_miss
-	 ldx [%g1 + SLOT(HV_RAM)], %g4
-	ba walk
-	 ldx [%g3 + %g4], %g3
-walk_kernel:
-	! swapper_pg_dir is fixed at KERNBASE + 0x2000.
-	sethi %hi(0x402000), %g3
-walk:
-	ldx [%g1 + SLOT(HV_RAM)], %g4
-	sethi %hi(0x4000000), %g6
-	.macro table_index shift
-	brz %g3, forward_miss
-	 cmp %g3, %g6
-	bgeu %xcc, sun4v_miss
-	 sllx %g3, 51, %g5
-	brnz %g5, sun4v_miss
-	 srlx %g2, \shift, %g5
-	and %g5, 1023, %g5
-	sllx %g5, 3, %g5
-	add %g3, %g4, %g3
-	ldx [%g3 + %g5], %g3
-	.endm
-	table_index 43
-	table_index 33
-	table_index 23
-	table_index 13
-	brgez %g3, forward_miss
+	! mmu_map_addr(va, context, tte, flags). Linux resolves cold
+	! misses with its own page tables and returns the translation
+	! here. Only the live guest may populate this transient slot.
+	.globl sun4v_map
+sun4v_map:
+	mov 0x20, %g1
+	ldxa [%g1] 0x4f, %g1
+	ldx [%g1 + SLOT(HV_TSB_8K)], %g3
+	brz %g3, invalid
+	 srlx %o1, 13, %g2
+	brnz %g2, invalid
+	 sub %o3, 1, %g2
+	cmp %g2, 2
+	bgu %xcc, invalid
+	 and %o2, 0xf, %g3
+	brgez %o2, invalid
+	 sllx %o2, 8, %g5
+	srlx %g5, 34, %g5
+	brnz %g5, bad_addr
+	 cmp %g3, 3
+	be %xcc, 1f
 	 nop
-	ba install_tte
-	 clr %g7
+	brnz,a %g3, 2f
+	 mov 4, %o0		! EBADPGSZ
+1:	btst 2, %o3
+	bz %xcc, 3f
+	 nop
+	btst 0x80, %o2
+	bz %xcc, invalid
+	 nop
+3:	srlx %o0, 13, %g2
+	sllx %g2, 13, %g2
+	or %g2, %o1, %g2
+	ldx [%g1 + SLOT(HV_RAM)], %g5
+	add %o2, %g5, %g3
+	mov 0x30, %g4
+	mov 0x5f8, %g5
+	btst 1, %o3
+	bz %xcc, 4f
+	 nop
+	stxa %g2, [%g4] 0x58
+	stxa %g3, [%g5] 0x5d
+4:	btst 2, %o3
+	bz %xcc, 5f
+	 nop
+	stxa %g2, [%g4] 0x50
+	stxa %g3, [%g5] 0x55
+5:	membar #Sync
+	clr %o0
+2:	done
 
 	! Drop the transient mapping before Linux handles a copy-on-write
 	! fault. A retry must consult the updated page table.
@@ -239,8 +251,7 @@ forward_miss:
 	cmp %g3, 2
 	bgu %xcc, sun4v_miss
 	 sllx %g2, 51, %g5
-	brz %g5, sun4v_miss
-	 srlx %g5, 51, %g5
+	srlx %g5, 51, %g5
 	ldxa [%g0] 0x4f, %g3
 	btst 63, %g3
 	bnz %xcc, sun4v_miss

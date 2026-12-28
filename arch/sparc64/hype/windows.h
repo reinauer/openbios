@@ -52,6 +52,9 @@ vectors:
 	.org vectors + 0x180*32
 	ba sun4v_fast
 	 nop
+	.org vectors + 0x183*32
+	ba sun4v_map
+	 nop
 	.org vectors + 0x184*32
 	ba sun4v_demap
 	 nop
