@@ -244,10 +244,6 @@ arch_init( void )
 	arch = &default_pci_host;
 #endif
 	fword("x86-probe-devices");
-#ifdef CONFIG_XBOX
-	/* Force video to 32-bit depth */
-	feval("setup-video d# 32 to depth-bits openbios-video-width 4 * to line-bytes");
-#endif
 	device_end();
 
 	/* Set load-base to a safe virtual address mapping physical RAM below the heap */
