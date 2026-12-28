@@ -20,8 +20,8 @@ ARENA_DATA_OFF = 0x200000
 ARENA_DATA_MAX = {4: 0x100000, 8: 0x200000}
 
 # The registers of kernel/vtforth/backend_*.fs: top of the stack, data stack
-# pointer, return stack pointer, CPU stack pointer, link register, and what to
-# add to the CPU stack pointer
+# pointer, return stack pointer, CPU stack pointer, link register if there is
+# one, and what to add to the CPU stack pointer
 REGISTERS = (
     ('aarch64',     ('x19', 'x20', 'x21', 'sp', 'x30', 0)),
     ('arm',         ('r10', 'r8', 'r9', 'sp', 'lr', 0)),
@@ -30,9 +30,52 @@ REGISTERS = (
     ('riscv',       ('s2', 's3', 's4', 'sp', 'ra', 0)),
     ('sparc:v9',    ('l2', 'l0', 'l1', 'sp', 'o7', 2047)),
     ('sparc',       ('l2', 'l0', 'l1', 'sp', 'o7', 0)),
+    ('i386:x86-64', ('rbx', 'rbp', 'r13', 'rsp', None, 0)),
+    ('i386',        ('ebx', 'ebp', 'esi', 'esp', None, 0)),
 )
 
+# The table of the exceptions on x86, and the code for the first one
+X86_TABLES = {4: ('_idt', 'vec0'), 8: ('idt', 'exception_vectors')}
+
 PAGE = 1024
+
+
+class Image:
+    """OpenBIOS on x86 moves itself to the end of the memory. The symbols have
+    to follow it, and go back when the machine is restarted."""
+
+    offset = 0
+
+    @classmethod
+    def move(cls, offset):
+        if offset == cls.offset:
+            return
+        name = gdb.current_progspace().filename
+        gdb.execute('symbol-file -o %#x "%s"' % (offset, name),
+                    to_string=True)
+        cls.offset = offset
+
+    @classmethod
+    def follow(cls):
+        """Compare the table of the exceptions that the CPU uses with the
+        symbols. An operating system has its own, then nothing changes."""
+        target = Target()
+        if not target.x86():
+            return
+        text = gdb.execute('monitor info registers', to_string=True)
+        table = re.search(r'IDT= *([0-9a-f]+)', text)
+        if not table:
+            return
+        table = int(table.group(1), 16)
+        symbol, handler = [target.symbol(name) - cls.offset
+                           for name in X86_TABLES[target.cell]]
+        try:
+            gate = target.read(table, 8)
+        except gdb.MemoryError:
+            return
+        code = int.from_bytes(gate[:2] + gate[6:], 'little')
+        if table - symbol == code - handler >= 0:
+            cls.move(table - symbol)
 
 
 class Target:
@@ -84,6 +127,9 @@ class Target:
             if arch.startswith(prefix):
                 return names
         raise gdb.GdbError('No support for the architecture ' + arch)
+
+    def x86(self):
+        return gdb.selected_frame().architecture().name().startswith('i386')
 
     def pc(self):
         return self.register('pc')
@@ -274,6 +320,7 @@ class ForthCommand(gdb.Command):
     def invoke(self, argument, from_tty):
         self.dont_repeat()
         try:
+            Image.follow()
             self.run(argument.strip())
         except gdb.MemoryError as error:
             raise gdb.GdbError('%s. Is OpenBIOS running?' % error)
@@ -340,6 +387,8 @@ words get the same addresses again."""
     kind = gdb.COMMAND_RUNNING
 
     def run(self, argument):
+        if Target().x86():
+            self.wait_for_move()
         loaded = Loaded()
         try:
             gdb.execute('continue', to_string=True)
@@ -347,6 +396,31 @@ words get the same addresses again."""
             loaded.delete()
         if 'initialize-of' in Dictionary(Target()).names:
             print('The built-in words have been loaded.')
+
+    def wait_for_move(self):
+        try:
+            if 'initialize-of' in Dictionary(Target()).names:
+                return
+        except (gdb.error, gdb.GdbError):
+            pass
+        # There is one call on amd64 before the image has been copied
+        Image.move(0)
+        stop = gdb.Breakpoint('*apply_relocations', internal=True)
+        stop.silent = True
+        try:
+            for i in range(2):
+                gdb.execute('continue', to_string=True)
+                target = Target()
+                if target.cell == 8:
+                    base = target.register('rdi')
+                else:
+                    base = target.fetch(target.register('esp') + 4)
+                offset = base - target.symbol('_image_base')
+                if offset:
+                    break
+        finally:
+            stop.delete()
+        Image.move(offset)
 
 
 class ForthWords(ForthCommand):
@@ -400,7 +474,7 @@ of the kernel are not shown, except for the current one."""
         t = Target()
         dictionary = Dictionary(t)
         sp, link, bias = t.registers()[3:]
-        here = [t.pc(), t.register(link)]
+        here = [t.pc()] + ([t.register(link)] if link else [])
         addr = (t.register(sp) + bias) & -t.cell
         for i in range(512):
             try:

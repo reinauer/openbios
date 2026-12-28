@@ -73,9 +73,15 @@ the symbols. For PowerPC:
    (gdb) source utils/forth-gdb.py
    (gdb) target remote :1234
 
-On the other architectures, the file is openbios-builtin.elf.nostrip. There
-is no support for x86 yet, where OpenBIOS moves itself to another address when
-it starts. The script adds these commands:
+On the other architectures, the file is openbios-builtin.elf.nostrip, or
+openbios.multiboot.nostrip if QEMU has started that one. For 32-bit x86, use
+qemu-system-i386, as gdb expects the registers of a 64-bit CPU otherwise.
+
+OpenBIOS moves itself to the end of the memory on x86. The commands of the
+script notice that and load the symbols again for the new address. So use one
+of them, for example forth-where, before you set breakpoints in C code.
+
+The script adds these commands:
 
    forth-break [-a] <name> - Set a breakpoint at a word
    forth-words [<regexp>]  - List words with their address and code size
