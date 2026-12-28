@@ -1230,6 +1230,22 @@ def test_boot_block_fs(t, kind):
         c.command('ih close-dev')
 
 
+@case('sun-cdrom', params=lambda m: ('slice',)
+      if m.name == 'sparc64-sun4u' else ())
+def test_sun_cdrom(t, _):
+    """The alias has the slice, as boot blocks add a file name to the path."""
+    with open(t.path('cd.iso'), 'wb') as f:
+        f.write(image.sun([(2, FILES[0])] + [None] * 4 + [(4, FILES[1])]))
+    with t.boot(['-drive', 'file=%s,format=raw,if=ide,index=2,media=cdrom' %
+                 t.path('cd.iso')]) as c:
+        assert re.search(r'cdrom +/\S+:f\s', c.command('devalias')), 'alias'
+        for part, name in ('a', 'PART1'), ('f', 'PART2'):
+            out = c.command('dir cdrom:%s,\\' % part)
+            assert name in out, out
+        c.command('0 value dk 200 alloc-mem value bb')
+        assert number(c, '" cdrom:" open-dev to dk dk'), 'cannot open cdrom:'
+        number(c, 'bb 200 " read" dk $call-method')
+        equal(number(c, 'bb 1fc + c@ 8 lshift bb 1fd + c@ +'), 0xdabe, 'label')
 
 
 @case('gpt', params=first_disk)
@@ -4833,7 +4849,7 @@ def test_sun_paths(t, _):
         assert re.search(r'/fdthree@14,3f0\s', out), out
         out = c.command('devalias')
         assert re.search(r'disk +%sdisk@0,0\s' % ide, out), out
-        assert re.search(r'cdrom +%scdrom@2,0\s' % ide, out), out
+        assert re.search(r'cdrom +%scdrom@2,0:f\s' % ide, out), out
         # The unit address that older versions had in saved paths, too
         for path in ide + 'disk@1,0', ide.replace('1f', '1fe') + 'disk@1':
             equal(number(c, '" %s" find-package drop " %sdisk@1,0" '

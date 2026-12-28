@@ -169,7 +169,7 @@ h# 3fd8 constant idprom-port           \ in the NVRAM on the EBus
     ascii a of " /obio/SUNW,fdtwo" endof
     ascii c of " disk:a" endof
     ascii n of " net" endof
-    " cdrom:f cdrom" rot
+    " cdrom:f cdrom:" rot
   endcase
 ;
 
