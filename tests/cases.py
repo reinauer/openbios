@@ -4528,6 +4528,29 @@ def test_password_prompt(t, where):
             equal(number(c, 'depth'), 0, 'depth')
 
 
+@case('password-first', 'efi')
+def test_password_first(t):
+    """The system starts after the first question for the password."""
+    if 'virt' in t.machine.name:
+        raise Skip('no display')
+    app = image.efi_app('x86_64', 'ONE has started\r\n')
+    esp = image.fat16({'EFI/BOOT/BOOTX64.EFI': app}, label='ONE')
+    disk = image.gpt([(image.ESP, esp)])
+    with t.boot(t.disk(first_disk(t.machine)[0], disk)) as c:
+        # Without the alias, it is not the system that needs no password
+        c.command('dev /aliases " disk" delete-property device-end')
+        c.command('s" secret" s" security-password" $setenv')
+        c.command(': menu ( -- ) false to security-verified? boot-menu ;')
+        c.command('s" command" s" security-mode" $setenv '
+                  'true to security-verified?')
+        for keys, wanted in ((b'menu\r', rb'Select \[1-'),
+                             (b'1', rb'Password: $'),
+                             (b'secret\r', rb'ONE has started[^!]*any key')):
+            start = len(c.log)
+            c.proc.stdin.write(keys)
+            c.wait(re.compile(wanted), 30, start)
+
+
 @case('setup-list')
 def test_setup_list(t):
     """Without a display, setup is a list with numbers. A setting is changed

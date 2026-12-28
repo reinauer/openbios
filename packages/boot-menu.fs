@@ -3157,17 +3157,26 @@ fload boot-setup.fs
 \ External Package Methods & Global Forth Hook Registration
 \ ---------------------------------------------------------------------------
 
+\ All instances share the list of systems. The question for the password opens
+\ another one while the menu is there.
+0 value #open
+
+: alloc-entries ( -- ok? )
+  entries-buf 0= if
+    MAX-ENTRIES ENT-STRIDE * alloc-mem to entries-buf
+  then
+  entries-buf 0<>
+;
+
 external
 
 : open ( -- flag )
-  entries-buf 0= if
-    MAX-ENTRIES ENT-STRIDE * alloc-mem dup 0= if exit then
-    to entries-buf
-  then
-  true
+  alloc-entries dup if #open 1+ to #open then
 ;
 
 : close ( -- )
+  #open 1- 0 max to #open
+  #open if exit then
   entries-buf ?dup if
     MAX-ENTRIES ENT-STRIDE * free-mem
     0 to entries-buf
@@ -3175,10 +3184,7 @@ external
 ;
 
 : boot-menu ( -- )
-  entries-buf 0= if
-    MAX-ENTRIES ENT-STRIDE * alloc-mem dup 0= if drop exit then
-    to entries-buf
-  then
+  alloc-entries 0= if exit then
   gui-ready? if
     run-gui-picker
   else
@@ -3196,7 +3202,7 @@ external
 \ Start the system on the disk. Returns if the user prefers something else;
 \ the flag tells whether that is the boot menu.
 : start-os ( -- menu? )
-  open 0= if true exit then
+  alloc-entries 0= if true exit then
   (start-os)
 ;
 
