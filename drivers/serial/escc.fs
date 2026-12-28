@@ -282,6 +282,8 @@ false value pb-any?
 
   wr3-rx-enab wr3-rx-8 or 3 wr!
   wr5-rts wr5-tx-enab or wr5-tx-8 or wr5-dtr or 5 wr!
+  \ Empty the receiver. QEMU may not look for input before this is done.
+  data-c@ drop
 ;
 
 \ -------------------------------------------------------------------------
