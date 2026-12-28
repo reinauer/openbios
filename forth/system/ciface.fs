@@ -500,6 +500,10 @@ defer (start-cpu) ' no-start-cpu to (start-cpu)
   power-off
 ;
 
+\ The list of parts that are disabled after a failure. We do not have one.
+: SUNW,asr-list-keys-len ( -- len|-1 )  -1 ;
+: SUNW,asr-export-len ( -- len|-1 )  -1 ;
+
 [THEN]
 
 finish-device

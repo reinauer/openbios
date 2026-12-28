@@ -1251,6 +1251,16 @@ def test_sun_boot(t, kind):
         equal(number(c, 'bb 1fc + c@ 8 lshift bb 1fd + c@ +'), 0xdabe, 'label')
 
 
+@case('asr', params=lambda m: ('none',)
+      if m.name == 'sparc64-sun4u' else ())
+def test_asr(t, _):
+    """Solaris asks for the list of disabled parts."""
+    with t.boot() as c:
+        client_service(c)
+        for name in 'export-len', 'list-keys-len':
+            equal(number(c, '" SUNW,asr-%s" cs 1+' % name), 0, name)
+
+
 @case('sun-cdrom', params=lambda m: ('slice',)
       if m.name == 'sparc64-sun4u' else ())
 def test_sun_cdrom(t, _):
