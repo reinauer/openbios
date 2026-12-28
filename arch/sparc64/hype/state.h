@@ -36,6 +36,10 @@
 #define HV_GSR        218
 #define HV_FLOAT      219  /* 32 double registers */
 
+#define HV_INPUT      251
+#define HV_HEAD       252
+#define HV_TAIL       253
+
 #ifdef __ASSEMBLER__
 #define SLOT(n) (32 + 8 * (n))
 #endif

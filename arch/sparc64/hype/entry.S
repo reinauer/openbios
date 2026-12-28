@@ -118,9 +118,41 @@ sun4v_fast:
 	cmp %o5, 0x25		! mmu_map_perm_addr
 	be %xcc, map_perm
 	 nop
-	cmp %o5, 0x61		! cons_putchar
-	bne %xcc, bad_trap
+	cmp %o5, 0x50		! tod_get
+	be %xcc, tod_get
+	 cmp %o5, 0x60		! cons_getchar
+	be %xcc, cons_getchar
 	 nop
+	cmp %o5, 0x61		! cons_putchar
+	be %xcc, putchar
+	 nop
+	ba bad_trap
+	 nop
+tod_get:
+	! QEMU Niagara exposes seconds since the epoch as two BE words.
+	setx 0xfff0c1fff8, %g2, %g1
+1:	lduw [%g1], %g2
+	lduw [%g1 + 4], %o1
+	lduw [%g1], %g3
+	cmp %g2, %g3
+	bne %xcc, 1b
+	 sllx %g2, 32, %g2
+	ba success
+	 or %g2, %o1, %o1
+cons_getchar:
+	mov 0x20, %g1
+	ldxa [%g1] 0x4f, %g1
+	ldx [%g1 + SLOT(HV_HEAD)], %g2
+	ldx [%g1 + SLOT(HV_TAIL)], %g3
+	cmp %g2, %g3
+	be,a %xcc, 1f
+	 mov 9, %o0		! EWOULDBLOCK
+	ldx [%g1 + SLOT(HV_INPUT)], %g3
+	ldub [%g3 + %g2], %o1
+	inc %g2
+	and %g2, 255, %g2
+	ba success
+	 stx %g2, [%g1 + SLOT(HV_HEAD)]
 putchar:
 	cmp %o0, 255
 	bgu,a %xcc, 1f

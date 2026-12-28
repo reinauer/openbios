@@ -64,6 +64,10 @@ mount -t devtmpfs devtmpfs /dev
 echo 'OF Hype Linux ready'
 exec /bin/sh -i
 INIT
+if [ "$arch" = sparc64 ]; then
+    # Give the interactive shell a controlling terminal on hvc0.
+    sed -i 's|^exec /bin/sh -i$|exec /bin/setsid -c /bin/sh -i </dev/hvc0 >/dev/hvc0 2>\&1|' "$dir/guest-init"
+fi
 cat >"$dir/files" <<FILES
 dir /root 755 0 0
 dir /bin 755 0 0
@@ -104,7 +108,7 @@ config OF_HYPE
     select HVC_DRIVER
     select VIRTIO
 KCONFIG
-    opts="-d SMP -d VT -d VIRTIO_MMIO" ;;
+    opts="-d SMP -d VT -d VIRTIO_MMIO -e RTC_HCTOSYS" ;;
 ppc64el)
     cp /src/ppc64-virtio.c arch/powerpc/platforms/pseries/
     echo 'obj-y += ppc64-virtio.o' >>arch/powerpc/platforms/pseries/Makefile

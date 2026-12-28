@@ -99,11 +99,15 @@ int native_enter(struct hype_arch *s, unsigned long ram, unsigned long bytes)
 	}
 	/* Fast console calls append to this domain's output buffer.
 	 * Replay the bytes through the common line tracker on exit. */
+	s->saved[HV_INPUT] = (uintptr_t)u->input;
+	s->saved[HV_HEAD] = u->head;
+	s->saved[HV_TAIL] = u->tail;
 	s->saved[HV_OUT] = (uintptr_t)(u->output + u->count);
 	s->saved[HV_OUT_END] = (uintptr_t)(u->output + sizeof(u->output));
 	s->saved[HV_SIZE] = bytes;
 	s->saved[HV_RAM] = ram;
 	result = sun4v_enter(s);
+	u->head = s->saved[HV_HEAD];
 	if (independent)
 		disarm_hstick();
 	for (unsigned int i = u->count; i < sizeof(u->output) &&

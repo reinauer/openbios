@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0
 /* Single-strand OF Hype transport for the Linux 6.12 Niagara fixture. */
 #include <linux/init.h>
+#include <asm/hypervisor.h>
 #include <linux/interrupt.h>
 #include <linux/virtio.h>
 #include <linux/virtio_ids.h>
@@ -40,29 +41,32 @@ static ssize_t hype_put(u32 vterm, const u8 *data, size_t len)
 	unsigned long flags;
 	size_t i;
 
-	len = min(len, sizeof(box->output));
 	local_irq_save(flags);
 	for (i = 0; i < len; i++)
-		box->output[i] = data[i];
-	box->count = len;
+		if (sun4v_con_putchar(data[i]))
+			break;
+	/* Stock QEMU still needs a cooperative scheduling point. */
 	box->op = HYPE_FLUSH;
 	hype_yield();
 	local_irq_restore(flags);
-	return len;
+	return i;
 }
 
 static ssize_t hype_get(u32 vterm, u8 *data, size_t len)
 {
-	unsigned long flags, ch;
+	unsigned long flags;
+	long status, ch;
 
 	if (!len)
 		return 0;
 	local_irq_save(flags);
-	box->op = HYPE_POLL_KEY;
-	hype_yield();
-	ch = box->arg;
+	ch = sun4v_con_getchar(&status);
+	if (status == HV_EWOULDBLOCK) {
+		box->op = HYPE_FLUSH;
+		hype_yield();
+	}
 	local_irq_restore(flags);
-	if (ch > 255)
+	if (status || ch < 0 || ch > 255)
 		return 0;
 	*data = ch;
 	return 1;
