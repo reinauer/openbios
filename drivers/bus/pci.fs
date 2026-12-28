@@ -2444,6 +2444,8 @@ defer scan-pci-bus-vec
 
 0 value br-bdf
 0 value br-sec
+0 value br-ph                          \ the bridge above, 0 for the host bridge
+0 value br-swizzle                     \ sum of the slots of all bridges above
 
 \ Forward only what the windows of the bridge let through
 : build-bridge-ranges ( cfg-bdf -- )
@@ -2468,6 +2470,68 @@ defer scan-pci-bus-vec
   prop-acc-len if prop-acc-addr prop-acc-len " ranges" property then
 ;
 
+: bdf>slot ( bdf -- slot ) d# 11 rshift h# 1f and ;
+
+0 value imap-bdf
+0 value imap-ph
+0 value imap-up
+
+: pci-node? ( phandle -- flag )        \ sets imap-bdf
+  " reg" rot get-package-property if false exit then
+  dup d# 12 < if 2drop false exit then
+  decode-int to imap-bdf 2drop
+  imap-bdf h# 03000000 and pci-space-cfg =
+;
+
+\ Devices behind a bridge can use all four pins of it. Other functions have
+\ one pin, or none.
+: node-pins ( phandle -- last+1 first )
+  " class-code" 2 pick get-package-property 0= if
+    decode-int nip nip 8 rshift h# 0604 = if drop 5 1 exit then
+  then
+  " interrupts" rot get-package-property if 0 0 exit then
+  decode-int nip nip ?dup if dup 1+ swap else 0 0 then
+;
+
+: set-interrupt-map ( -- )
+  prop-acc-len if
+    prop-acc-addr prop-acc-len " interrupt-map" property
+    h# 00fff800 encode-int 0 encode-int encode+ 0 encode-int encode+
+    7 encode-int encode+ " interrupt-map-mask" property
+  then
+;
+
+\ These need no map: Sun's systems follow the bridges themselves, a node on
+\ heathrow has the number of the interrupt, and the others have no map in the
+\ node of the host bridge.
+: no-interrupt-map? ( -- flag )
+  pci-plat plat-heathrow = pci-plat plat-sabre = or
+  pci-plat plat-x86 = or pci-plat plat-gpex = or
+;
+
+\ A bridge connects pin A of slot 0 to its own pin A, pin A of slot 1 to its
+\ pin B, and so on. The parent is the bus that the bridge is on.
+: build-bridge-interrupt-map ( cfg-bdf -- )
+  no-interrupt-map? " interrupt-map" has-prop? or if drop exit then
+  to imap-up
+  0 to prop-acc-len
+  cur-phandle child to imap-ph
+  begin imap-ph while
+    imap-ph pci-node? if
+      imap-ph node-pins ?do
+        0 pci-space-cfg imap-bdf imap-slot 0 0 encode-pci-phys
+        i encode-int encode+
+        br-ph ?dup 0= if pci-host-ph then encode-int encode+
+        0 pci-space-cfg imap-up imap-slot 0 0 encode-pci-phys encode+
+        imap-bdf bdf>slot i + 1- 3 and 1+ encode-int encode+
+        append-prop
+      loop
+    then
+    imap-ph peer to imap-ph
+  repeat
+  set-interrupt-map
+;
+
 \ Create the nodes behind a bridge
 : configure-pci-bridge ( cfg-bdf -- )
   \ Save bridge state on return stack to support nested PCI-to-PCI bridges
@@ -2478,8 +2542,13 @@ defer scan-pci-bus-vec
     br-sec encode-int
     2 pick pci-reg-subordinate-bus + cfg-b@ encode-int encode+
     " bus-range" property
-    build-bridge-ranges
+    dup build-bridge-ranges
+    br-ph >r br-swizzle >r
+    cur-phandle to br-ph
+    dup bdf>slot br-swizzle + to br-swizzle
     br-sec scan-pci-bus-vec
+    r> to br-swizzle r> to br-ph
+    build-bridge-interrupt-map
   else
     drop
   then
@@ -2489,7 +2558,8 @@ defer scan-pci-bus-vec
 : configure-pci-irq ( cfg-bdf -- )
   dup pci-reg-intr-pin + cfg-b@ to cur-irq-pin
   cur-irq-pin if
-    dup d# 11 rshift h# 1f and cur-irq-pin + 1- 3 and
+    dup bdf>slot cur-irq-pin + 1-
+    pci-plat plat-sabre <> if br-swizzle + then 3 and
     cells pci-irq-map + @ to cur-irq-line
     keep-allocation? if
       dup pci-reg-intr-line + cfg-b@ to cur-irq-line
@@ -2963,7 +3033,6 @@ defer scan-pci-bus-vec
 ;
 
 : patch-macio-interrupt-parents ( -- )
-  pci-pic-ph pci-host-ph = if exit then
   " /pci/mac-io"                       set-iparent-if-found
   " /pci/mac-io/escc/ch-a"             set-iparent-if-found
   " /pci/mac-io/escc/ch-b"             set-iparent-if-found
@@ -2978,67 +3047,43 @@ defer scan-pci-bus-vec
   pci-pic-ph encode-int " interrupt-parent" pci-host-ph set-node-prop
 ;
 
-0 value imap-child
-0 value imap-pin
-0 value imap-bdf
+\ The LSI controller of the 40p has a line of its own
+: host-irq ( bdf pin -- irq )
+  pci-plat plat-prep = 2 pick h# ffff and h# 0800 = and if
+    2drop d# 13 exit
+  then
+  1- swap bdf>slot + 3 and cells pci-irq-map + @
+;
 
 : build-host-interrupt-map ( -- )
-  pci-plat plat-heathrow = pci-plat plat-sabre = or
-  pci-plat plat-x86 = or pci-plat plat-gpex = or if
-    exit
-  then
+  no-interrupt-map? if exit then
 
-  " /pci/mac-io/interrupt-controller" do-find-dev if
-    to pci-pic-ph
-  else
-    " /pci/mac-io/mpic" do-find-dev if
-      to pci-pic-ph
-    else
-      pci-host-ph to pci-pic-ph
+  " /pci/mac-io/interrupt-controller" do-find-dev 0= if
+    " /pci/mac-io/mpic" do-find-dev 0= if
+      " /pci/isa/interrupt-controller" do-find-dev 0= if exit then
     then
   then
+  to pci-pic-ph
 
   patch-macio-interrupt-parents
 
   0 to prop-acc-len
-  pci-host-ph child to imap-child
-  begin imap-child 0<> while
-    " interrupts" imap-child get-package-property 0= if
-      decode-int to imap-pin 2drop
-      imap-pin 0<> if
-        " reg" imap-child get-package-property 0= if
-          dup d# 12 >= if
-            decode-int to imap-bdf
-            2drop
-            imap-bdf h# 03000000 and pci-space-cfg = if
-              0 pci-space-cfg imap-bdf imap-slot 0 0 encode-pci-phys
-              imap-pin encode-int encode+
-              pci-pic-ph encode-int encode+
-              pci-plat plat-prep =
-              imap-bdf h# ffff and h# 0800 = and if
-                d# 13
-              else
-                imap-bdf d# 11 rshift h# 1f and imap-pin + 1- 3 and
-                cells pci-irq-map + @
-              then
-              encode-int encode+
-              1 encode-int encode+
-              append-prop
-            then
-          else
-            2drop
-          then
-        then
-      then
+  pci-host-ph child to imap-ph
+  begin imap-ph while
+    imap-ph pci-node? if
+      imap-ph node-pins ?do
+        0 pci-space-cfg imap-bdf imap-slot 0 0 encode-pci-phys
+        i encode-int encode+
+        pci-pic-ph encode-int encode+
+        imap-bdf i host-irq encode-int encode+
+        \ Active low, in the terms of the 8259 or of the Open PIC
+        pci-plat plat-prep = if 0 else 1 then encode-int encode+
+        append-prop
+      loop
     then
-    imap-child peer to imap-child
+    imap-ph peer to imap-ph
   repeat
-
-  prop-acc-len if
-    prop-acc-addr prop-acc-len " interrupt-map" property
-    h# 00fff800 encode-int 0 encode-int encode+ 0 encode-int encode+
-    7 encode-int encode+ " interrupt-map-mask" property
-  then
+  set-interrupt-map
 ;
 
 : detect-pci-platform ( -- )

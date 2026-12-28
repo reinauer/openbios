@@ -166,6 +166,19 @@ create isa-path-buf d# 160 allot
   1 encode-int " #size-cells" property
   1 encode-int " #interrupt-cells" property
 
+  \ The two 8259
+  new-device
+  " interrupt-controller" device-name
+  " interrupt-controller" device-type
+  " chrp,iic" encode-string " compatible" property
+  0 0 " interrupt-controller" property
+  0 encode-int " #address-cells" property
+  2 encode-int " #interrupt-cells" property
+  h# 20 encode-int 2 encode-int encode+
+  h# a0 encode-int encode+ 2 encode-int encode+
+  h# 4d0 encode-int encode+ 2 encode-int encode+ " reg" property
+  finish-device
+
   \ 8254 PIT timer
   new-device
   h# 40 encode-int " io-base" property

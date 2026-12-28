@@ -5104,8 +5104,9 @@ def read_tree(console):
 
 # Interrupt Mapping, version 0.9
 
-@case('interrupt-tree', 'newworld')
-def test_interrupt_tree(t):
+@case('interrupt-tree', params=lambda m: ('all',)
+      if 'newworld' in m.traits or m.name == 'ppc-40p' else ())
+def test_interrupt_tree(t, _):
     """Interrupts of devices lead to an interrupt controller."""
     with t.boot() as c:
         nodes = read_tree(c)
@@ -5116,6 +5117,9 @@ def test_interrupt_tree(t):
     for phandle, props in nodes.items():
         if 'interrupts' not in props or 'interrupt-map' in props:
             continue
+        # The devices on the ISA bus of the 40p have no numbers for the 8259
+        if t.machine.name == 'ppc-40p' and 'vendor-id' not in props:
+            continue
         where = '%s: %s' % (props[''], cells(props['interrupts']))
         error = resolve_interrupt(nodes, phandle)
         count += 1
@@ -5123,6 +5127,44 @@ def test_interrupt_tree(t):
             errors.append('%s: %s' % (where, error))
     assert count, 'no interrupts'
     assert not errors, '\n'.join([''] + errors)
+
+
+@case('interrupt-bridge', params=lambda m: (1, 2)
+      if m.name in ('ppc-mac99', 'ppc-g5', 'ppc-g3beige', 'ppc-40p') else ())
+def test_interrupt_bridge(t, depth):
+    """A bridge connects the pins of the devices to different own pins."""
+    slots = {'ppc-40p': [6, 2, 3]}.get(t.machine.name, [0x15, 2, 3])
+    lines = {'ppc-40p': [15] * 4, 'ppc-g3beige': [21, 22, 23, 24],
+             'ppc-mac99': [0x1b, 0x1c, 0x1d, 0x1e],
+             'ppc-g5': [0x1b, 0x1c, 0x1d, 0x1e]}[t.machine.name]
+    args, bus = [], ''
+    for i in range(depth):
+        args += ['-device', 'pci-bridge,id=b%d,chassis_nr=%d,addr=0x%x%s' %
+                 (i, i + 1, slots[i], bus)]
+        bus = ',bus=b%d' % i
+    for slot in 4, 5, 6, 7:
+        args += ['-device', 'usb-ehci,addr=%d%s' % (slot, bus)]
+    with t.boot(args) as c:
+        nodes = read_tree(c)
+    seen = []
+    for phandle, props in nodes.items():
+        if props[''].count('/') != depth + 2 or 'vendor-id' not in props:
+            continue
+        slot = cells(props['reg'])[0] >> 11 & 31
+        if slot not in (4, 5, 6, 7) or \
+                cells(props['class-code'])[0] != 0xc0320:
+            continue
+        want = lines[(sum(slots[:depth]) + slot + 3) % 4]   # it has pin D
+        if 'AAPL,interrupts' in props:
+            got = cells(props['AAPL,interrupts'])[0]
+        else:
+            found = []
+            error = resolve_interrupt(nodes, phandle, found)
+            assert not error, '%s: %s' % (props[''], error)
+            got = found[0][0]
+        equal(got, want, props[''])
+        seen.append(slot)
+    equal(sorted(seen), [4, 5, 6, 7], 'devices behind the bridge')
 
 
 def interrupt_parent(nodes, phandle):
@@ -5137,7 +5179,8 @@ def interrupt_parent(nodes, phandle):
     return None
 
 
-def resolve_interrupt(nodes, phandle):
+def resolve_interrupt(nodes, phandle, found=None):
+    """An error or None. The cells for the controller are added to FOUND."""
     def value(node, name, default):
         return cells(node[name])[0] if name in node else default
 
@@ -5154,21 +5197,17 @@ def resolve_interrupt(nodes, phandle):
     for _ in range(8):
         node = nodes[parent]
         if 'interrupt-controller' in node:
+            if found is not None:
+                found.append(spec)
             return None
         if 'interrupt-map' not in node:
-            if parent == interrupt_parent(nodes, parent):
-                return 'loop at ' + node['']
-            nexus, parent = parent, interrupt_parent(nodes, parent)
-            if parent is None:
-                return 'no controller above ' + node['']
-            unit = cells(nodes[nexus].get('reg', b''))
-            continue
+            return 'no interrupt-map in ' + node['']
         address = value(node, '#address-cells', 2)
         size = address + len(spec)
         mask = cells(node.get('interrupt-map-mask', b'\xff' * size * 4))
         key = [a & b for a, b in zip(unit[:address] + spec, mask)]
         table = cells(node['interrupt-map'])
-        found = None
+        match = None
         while table:
             child, up = table[:size], table[size]
             if up not in nodes:
@@ -5177,12 +5216,12 @@ def resolve_interrupt(nodes, phandle):
                        + value(nodes[up], '#interrupt-cells', 1))
             entry, table = (table[size + 1:size + 1 + up_size],
                             table[size + 1 + up_size:])
-            if child == key and found is None:
-                found = up, entry
-        if found is None:
+            if child == key and match is None:
+                match = up, entry
+        if match is None:
             return 'nothing for %s in %s' % (['%x' % k for k in key],
                                              node[''])
-        parent, entry = found
+        parent, entry = match
         cut = value(nodes[parent], '#address-cells', 0)
         unit, spec = entry[:cut], entry[cut:]
     return 'too deep'
