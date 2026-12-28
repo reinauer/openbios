@@ -886,3 +886,15 @@ create (alias-buf) d# 32 allot
     dup " disk" device-alias " hd" device-alias
   then
 ;
+
+\ A USB disk is only "disk" if there is no other one. With a password, it never
+\ is, as "disk" may start without it, and everybody can plug in a USB disk.
+: (default-disk) ( -- )
+  s" security-mode" $find if execute else 2drop 0 then if exit then
+  " disk" (alias?) if exit then
+  " /aliases" find-dev 0= if exit then
+  " usb-disk" rot get-package-property if exit then
+  decode-string 2swap 2drop            ( path-str path-len )
+  2dup " disk" 2swap $devalias
+  " hd" 2swap $devalias
+;

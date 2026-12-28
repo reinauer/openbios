@@ -129,6 +129,7 @@ variable QUIESCE-list
   \ probe-all etc.
   suppress-banner? 0= if
     probe-all
+    (default-disk)
     s" (wifi-net-alias)" $find if execute else 2drop then
     (quiet-start?) to boot-colors?
     install-console

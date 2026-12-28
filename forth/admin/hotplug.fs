@@ -87,4 +87,5 @@
 \ Look for USB devices that were plugged in or removed
 : probe-usb ( -- changed? )
   device-tree @ (rescan-tree)
+  (default-disk)
 ;

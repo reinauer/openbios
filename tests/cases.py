@@ -1334,6 +1334,41 @@ def test_net_aliases(t, _):
         assert a['net1'] != a['net0'], a
 
 
+@case('usb-default', params=lambda m: ('alone', 'other')
+      if 'usb' in m.disks else ())
+def test_usb_default(t, how):
+    """A USB disk is "disk" only if there is no other one."""
+    usb = t.disk('usb', image.pattern(1 << 20, 1))
+    kind = [k for k in t.machine.disks if k in ('virtio', 'nvme')][:1]
+    if how == 'other':
+        if not kind:
+            raise Skip('no other disk')
+        name = t.path('second.img')
+        with open(name, 'wb') as f:
+            f.write(image.pattern(1 << 20, 2))
+        usb = usb + ['-drive', 'if=none,id=other,format=raw,file=' + name,
+                     '-device', 'virtio-blk-pci,drive=other'
+                     if kind == ['virtio'] else
+                     'nvme,serial=o,drive=other']
+    with t.boot(usb) as c:
+        a = device_aliases(c)
+        equal(a['usb-disk0'], a['usb-disk'], 'usb-disk')
+        equal(a['disk'] == a['usb-disk'], how == 'alone', 'disk')
+        equal(a['hd'], a['disk'], 'hd')
+        if how == 'other':
+            return
+        # With a password, it must not be what starts by itself
+        c.command('true to security-verified? s" secret" '
+                  's" security-password" $setenv')
+        for mode in 'command', 'full', 'none':
+            c.command('dev /aliases " disk" delete-property '
+                      '" hd" delete-property device-end')
+            c.command('s" %s" s" security-mode" $setenv '
+                      'true to security-verified? (default-disk)' % mode)
+            equal('disk' in device_aliases(c), mode == 'none',
+                  'disk with the mode ' + mode)
+
+
 @case('asr', params=lambda m: ('none',)
       if m.name == 'sparc64-sun4u' else ())
 def test_asr(t, _):
