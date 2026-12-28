@@ -174,12 +174,18 @@ VARIABLE OB-SRC-POS
   REPEAT
   SRC-LEN ! DROP 0 >IN-VAR ! 1 CUR-SRC-LINE +! TRUE ;
 
+\ Stops at a line with an unknown word, as the words after it would be wrong
 : OB-EVAL-BUFFER (: a:addr u:int -- )
   OB-SRC-BUF @ >R OB-SRC-LEN @ >R OB-SRC-POS @ >R
   SRC-ADDR @ >R SRC-LEN @ >R >IN-VAR @ >R
   OB-SRC-LEN ! OB-SRC-BUF ! 0 OB-SRC-POS !
   ['] OB-MEM-REFILL IS FE-REFILL?
-  BEGIN OB-MEM-REFILL WHILE
+  0 UNKNOWN-WORDS !
+  BEGIN
+    UNKNOWN-WORDS @ IF
+      ." In the line: " SRC-ADDR @ SRC-LEN @ TYPE CR FALSE
+    ELSE OB-MEM-REFILL THEN
+  WHILE
     INTERPRET
   REPEAT
   ['] REFILL IS FE-REFILL?

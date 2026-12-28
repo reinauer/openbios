@@ -105,8 +105,10 @@ endef
 OPENBIOS_BASE_FORTH_SRCS = $(BOOTSTRAP_DICT_SRCS) $(OPENBIOS_DICT_SRCS)
 
 define add-dict
-$(ODIR)/$(1).dict: $(VTF_KERNEL_IMG) $(GEN_FORTH_BUNDLE) $(addprefix $(SRCDIR)/,$(OPENBIOS_BASE_FORTH_SRCS) $(3)) | $(ODIR)/forth/version.fs
+$(ODIR)/$(1).dict: $(VTF_KERNEL_IMG) $(GEN_FORTH_BUNDLE) $(DICTCHECK) $(addprefix $(SRCDIR)/,$(OPENBIOS_BASE_FORTH_SRCS) $(3)) | $(ODIR)/forth/version.fs
 	$$(call quiet-command,$$(GEN_FORTH_BUNDLE) $$(addprefix -I,$$(FORTH_INCDIRS)) --pack-vtf $$(VTF_KERNEL_IMG) -d $$@.d -o $$@ $$(OPENBIOS_BASE_FORTH_SRCS) $(3),"  GEN   $$(TARGET_DIR)$$@")
+	@$$(GEN_FORTH_BUNDLE) $$(addprefix -I,$$(FORTH_INCDIRS)) -o $$@.fs $$(OPENBIOS_BASE_FORTH_SRCS) $(3)
+	$$(call quiet-command,errors=$$$$($$(DICTCHECK) $$@.fs 2>&1 </dev/null) || errors="$$$$errors (stopped with an error)"; if [ -n "$$$$errors" ]; then echo "$$$$errors"; echo "$$@: error: the sources can not be loaded"; rm -f $$@; exit 1; fi,"  CHECK $$(TARGET_DIR)$$@")
 DICTIONARIES += $(ODIR)/$(1).dict
 endef
 

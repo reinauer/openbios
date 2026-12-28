@@ -556,6 +556,8 @@ VARIABLE SEE-IND
 : [ (: -- ) 0 STATE ! ; IMMEDIATE
 : ] (: -- ) 1 STATE ! ;
 
+VARIABLE UNKNOWN-WORDS                  \ how many INTERPRET has complained about
+
 : INTERPRET ( -- )
   BEGIN
     PARSE-NAME DUP 0> WHILE
@@ -572,6 +574,7 @@ VARIABLE SEE-IND
         STATE @ 0<> IF 0 SWAP OP-LIT EMIT-IR THEN
       ELSE
         ." Unknown word: " TYPE CR
+        1 UNKNOWN-WORDS +!
         0 STATE ! EXIT
       THEN
     THEN

@@ -539,7 +539,7 @@ int enterforth_trap(xt_t xt, const ucell *args, int nargs, ucell *results,
 
 int vtf_eval_buffer(const char *src, uintptr_t len)
 {
-	xt_t eval_xt;
+	xt_t eval_xt, unknown;
 
 	if (!vtf_ready || !src || !len)
 		return -1;
@@ -550,7 +550,12 @@ int vtf_eval_buffer(const char *src, uintptr_t len)
 
 	PUSH(pointer2cell(src));
 	PUSH((ucell)len);
-	return enterforth(eval_xt);
+	if (enterforth(eval_xt) != 0)
+		return -1;
+	unknown = findword("UNKNOWN-WORDS");
+	if (!unknown || enterforth(unknown) != 0)
+		return -1;
+	return *(uintptr_t *)cell2pointer(POP()) ? -1 : 0;
 }
 
 static int vtf_lz4_decompress(const unsigned char *src, uintptr_t src_len,
@@ -659,8 +664,13 @@ ucell load_dictionary(const char *data, ucell len)
 	hdr = (const struct vtf_image_header *)raw;
 	if (hdr->forth_off && hdr->forth_size &&
 	    hdr->forth_off + hdr->forth_size <= raw_len) {
-		vtf_eval_buffer((const char *)(raw + hdr->forth_off),
-				(uintptr_t)hdr->forth_size);
+		if (vtf_eval_buffer((const char *)(raw + hdr->forth_off),
+				    (uintptr_t)hdr->forth_size) != 0) {
+			printk("The dictionary can not be used.\n");
+			if (decomp)
+				free(decomp);
+			return 0;
+		}
 	}
 
 	if (decomp)
