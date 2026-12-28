@@ -1204,6 +1204,34 @@ def test_sun_label(t, kind):
                              'c': None, 'h': None})
 
 
+@case('boot-block-fs', 'sparc', params=lambda m: m.disks[:1])
+def test_boot_block_fs(t, kind):
+    """A boot block brings its own package for a filesystem that we know. It
+    gets the path in Sun's form, and opens the deblocker, which must not fail
+    if there is no dma-alloc below."""
+    disk = image.sun([(2, image.ext2('SUN'))])
+    with t.boot(t.disk(kind, disk)) as c:
+        for line in ('hex " /packages" find-device new-device',
+                     '" ext2-file-system" device-name',
+                     '0 instance value deb',
+                     ': block-size 200 ; : max-transfer 400 ;',
+                     ': read-blocks nip nip ;',
+                     ': dma-alloc " dma-alloc" $call-parent ;',
+                     ': dma-free " dma-free" $call-parent ;',
+                     ': open 0 0 " deblocker" $open-package dup to deb 0<> ;',
+                     ': close deb close-package ;',
+                     ': path my-args ;',
+                     'finish-device device-end 0 value ih'):
+            out = c.command(line)
+            assert not BAD.search(out), out
+        assert number(c, '" disk:a,|platform|boot" open-dev to ih ih'), 'open'
+        out = c.command('" path" ih $call-method type')
+        assert '|platform|boot' in out, out
+        c.command('ih close-dev')
+
+
+
+
 @case('gpt', params=first_disk)
 def test_gpt(t, kind):
     disk = image.gpt([(image.BASIC, FILES[0]), (image.ESP, FILES[1])])

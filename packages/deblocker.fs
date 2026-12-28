@@ -197,13 +197,20 @@ external
 
   max-xfer blksize / 1 max to max-blks
 
-  \ Parents that use DMA provide the memory for it
-  " dma-alloc" parent-method dup 0<> to dma-buf?
-  blksize swap ?dup if my-parent call-package else alloc-mem then
-  dup 0= if
-    drop false exit
+  \ Parents that use DMA provide the memory for it. Some only pass the call on,
+  \ and it fails if no device below them has the method: use normal memory then.
+  false to dma-buf?
+  " dma-alloc" parent-method ?dup if   ( xt )
+    blksize swap my-parent ['] call-package catch if
+      3drop
+    else
+      to blk-buf true to dma-buf?
+    then
   then
-  to blk-buf
+  dma-buf? 0= if blksize alloc-mem to blk-buf then
+  blk-buf 0= if
+    false exit
+  then
 
   0 to mark-lo
   0 to mark-hi
