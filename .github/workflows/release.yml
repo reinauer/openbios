@@ -52,8 +52,6 @@ jobs:
             */obj-*/*.dict
             */obj-*/openbios-builtin*
             */obj-*/openbios-qemu*
-            */obj-*/openbios.multiboot*
-            */obj-*/openbios-multiboot.syms
             */obj-*/QEMU,*.bin
 
       - name: Prepare release from artifacts

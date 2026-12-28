@@ -73,9 +73,9 @@ the symbols. For PowerPC:
    (gdb) source utils/forth-gdb.py
    (gdb) target remote :1234
 
-On the other architectures, the file is openbios-builtin.elf.nostrip, or
-openbios.multiboot.nostrip if QEMU has started that one. For 32-bit x86, use
-qemu-system-i386, as gdb expects the registers of a 64-bit CPU otherwise.
+On the other architectures, the file is openbios-builtin.elf.nostrip. For
+32-bit x86, use qemu-system-i386, as gdb expects the registers of a 64-bit CPU
+otherwise.
 
 OpenBIOS moves itself to the end of the memory on x86. The commands of the
 script notice that and load the symbols again for the new address. So use one

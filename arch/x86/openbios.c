@@ -289,8 +289,6 @@ int openbios(void)
 		const char *dict_ptr = (const char *)sys_info.dict_start;
 		ucell dict_len = (ucell)((uintptr_t)sys_info.dict_end -
 					 (uintptr_t)sys_info.dict_start);
-		if (sys_info.boot_type == 0x2BADB002)
-			dict_ptr = (const char *)phys_to_virt((unsigned long)sys_info.dict_start);
 		PC = load_dictionary(dict_ptr, dict_len);
 	}
 	if (!PC) {

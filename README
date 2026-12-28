@@ -75,8 +75,6 @@ Requirements
  * gnu make
  * OpenBIOS FCode Utils
    Download with svn co svn://openbios.org/openbios/fcode-utils
- * grub or any other multiboot loader to run the multiboot
-   binary "openbios.multiboot" with it's module "openbios-<platform>.dict"
  * xsltproc
  
 Building & Usage
@@ -84,41 +82,26 @@ Building & Usage
 
  * make
 
-   this builds "openbios.multiboot", the standalone image and "openbios-unix", 
-   the hosted image. Additionally it creates a forth dictionary
-   file from forth/start.fs. All generated files are written to 
+   this builds "openbios-builtin.elf", the standalone image, and
+   "openbios-unix", the hosted image. All generated files are written to 
    the absolute directory held by the variable BUILDDIR, which defaults
    to obj-[platform]. Some compile time parameters can be tweaked in
    include/config.h
    
- * use "openbios-unix" to create a forth dictionary on your own:
-   $ obj-x86/openbios-unix -Iforth start.fs
-   creates the file forth.dict from forth source forth/start.fs.
-
- * use "openbios-unix" to run a created dictionary: 
+ * use "openbios-unix" to run OpenBIOS as a program:
    $ obj-x86/openbios-unix obj-x86/openbios-unix.dict
    This is useful for testing
  
  * booting openbios
-   You can boot openbios i.e. in grub. Add the following lines to
-   your menu.lst:
+   On x86, any multiboot loader can start OpenBIOS, i.e. grub. Add the
+   following lines to your menu.lst:
 
     title openbios
-      kernel (hd0,2)/boot/openbios.multiboot
-      module (hd0,2)/boot/openbios-x86.dict
+      kernel (hd0,2)/boot/openbios-builtin.elf
 
-   Note: change (hd0,2) to the partition you copied the openbios image and
-   openbios-x86.dict to.
-
-   To boot OpenBIOS from LinuxBIOS/etherboot, you can either use
-   "openbios-plain.elf" or "openbios-builtin.elf":
-
-   - openbios-plain.elf is the pure kernel that loads the dictionary from a 
-     hardcoded address in flash memory (0xfffe0000)
-
-   - openbios-builtin.elf also includes the dictionary directly so that it
-     can be easily used from etherboot or the LinuxBIOS builtin ELF
-     loader without taking care of the dictionary
+   Note: change (hd0,2) to the partition you copied the openbios image to.
+   QEMU starts the same file with the option -kernel, and coreboot can use it
+   as its payload.
 
 CREDITS
 -------

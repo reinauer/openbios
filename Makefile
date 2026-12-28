@@ -42,7 +42,7 @@ run:
 		$$dir/openbios-unix $$dir/openbios-unix.dict; \
 	done
 
-$(ODIR)/openbios.iso: $(ODIR)/openbios.multiboot $(ODIR)/openbios-x86.dict
+$(ODIR)/openbios.iso: $(ODIR)/openbios-builtin.elf
 	@mkisofs -input-charset UTF-8 -r -b boot/grub/stage2_eltorito -no-emul-boot \
 	-boot-load-size 4 -boot-info-table -o $@ utils/iso $^
 

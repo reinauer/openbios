@@ -57,27 +57,22 @@ class Machine:
         return out + extra
 
 
-def _x86(target):
-    return ('-kernel {}/openbios.multiboot -initrd {}/openbios-%s.dict'
-            % target)
-
-
 ELF = '-kernel {}/openbios-builtin.elf'
 BIOS = '-bios {}/openbios-builtin.elf'
 SPARC = BIOS + ' -prom-env auto-boot?=false'
 PPC = '-bios {}/openbios-qemu.elf -prom-env auto-boot?=false'
 
 MACHINES = [
-    Machine('x86-pc', 'x86', 'x86_64', '-M pc -m 256', _x86('x86'),
+    Machine('x86-pc', 'x86', 'x86_64', '-M pc -m 256', ELF,
             'pci usb wifi sound smbios', disks=('ide', 'virtio', 'usb'),
             nics=('virtio-net-pci', 'e1000', 'rtl8139')),
-    Machine('x86-q35', 'x86', 'x86_64', '-M q35 -m 256', _x86('x86'),
+    Machine('x86-q35', 'x86', 'x86_64', '-M q35 -m 256', ELF,
             'pci usb wifi sound smbios', disks=('sata', 'nvme', 'sd', 'emmc', 'usb'),
             nics=('e1000e',)),
-    Machine('amd64-pc', 'amd64', 'x86_64', '-M pc -m 256', _x86('amd64'),
+    Machine('amd64-pc', 'amd64', 'x86_64', '-M pc -m 256', ELF,
             'pci usb efi wifi sound smbios', 64, disks=('ide', 'virtio', 'usb'),
             nics=('virtio-net-pci', 'e1000', 'rtl8139')),
-    Machine('amd64-q35', 'amd64', 'x86_64', '-M q35 -m 256', _x86('amd64'),
+    Machine('amd64-q35', 'amd64', 'x86_64', '-M q35 -m 256', ELF,
             'pci usb efi wifi sound smbios', 64,
             disks=('sata', 'nvme', 'sd', 'emmc', 'virtio', 'usb'),
             nics=('virtio-net-pci', 'e1000e')),

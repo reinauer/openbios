@@ -14,15 +14,13 @@ import tty
 
 def make_disk(tmp, build, prefix, locked_off, kernel):
     # OpenBIOS has a single ELF32 load segment for Multiboot.
-    elf = (build / 'openbios.multiboot').read_bytes()
-    dictionary = (build / 'openbios-amd64.dict').read_bytes()
+    elf = (build / 'openbios-builtin.elf').read_bytes()
     entry, ph = struct.unpack_from('<II', elf, 24)
     kind, offset, _, pa, length, memsize = struct.unpack_from('<6I', elf, ph)
     if (elf[:5] != b'\x7fELF\x01' or kind != 1 or pa != 0x100000 or
-            pa + memsize > 0x800000 or not pa <= entry < pa + length):
+            pa + memsize > 0xa00000 or not pa <= entry < pa + length):
         raise ValueError('unexpected Multiboot image layout')
-    dict_lba = 1 + (length + 511) // 512
-    kernel_lba = dict_lba + (len(dictionary) + 511) // 512
+    kernel_lba = 1 + (length + 511) // 512
     end = kernel_lba + (len(kernel) + 511) // 512
     if end > 16 * 16 * 63:
         raise ValueError('firmware exceeds the size of the test disk')
@@ -30,11 +28,10 @@ def make_disk(tmp, build, prefix, locked_off, kernel):
     feature_control = 1 if locked_off else 5
     subprocess.run([prefix + 'as', '--32', '--defsym', f'ENTRY={entry}',
                     '--defsym', f'FEATURE_CONTROL={feature_control}',
-                    '--defsym', f'MODULES={2 if kernel else 1}',
+                    '--defsym', f'MODULES={1 if kernel else 0}',
                     '--defsym', f'KERNEL_SIZE={len(kernel)}',
                     '--defsym', f'KERNEL_LBA={kernel_lba}',
-                    '--defsym', f'DICT_SIZE={len(dictionary)}',
-                    '--defsym', f'DICT_LBA={dict_lba}', '--defsym', f'END_LBA={end}',
+                    '--defsym', f'END_LBA={end}',
                     Path(__file__).resolve().with_name('boot.S'), '-o', 'boot.o'],
                    cwd=tmp, check=True)
     subprocess.run([prefix + 'ld', '-m', 'elf_i386', '--oformat', 'binary',
@@ -42,8 +39,6 @@ def make_disk(tmp, build, prefix, locked_off, kernel):
     with (tmp / 'boot.img').open('r+b') as disk:
         disk.seek(512)
         disk.write(elf[offset:offset + length])
-        disk.seek(dict_lba * 512)
-        disk.write(dictionary)
         disk.seek(kernel_lba * 512)
         disk.write(kernel)
         disk.truncate(16 * 16 * 63 * 512)

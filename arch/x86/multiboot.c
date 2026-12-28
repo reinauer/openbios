@@ -46,7 +46,6 @@ void collect_multiboot_info(struct sys_info *info)
     struct multiboot_info *mbinfo;
     struct multiboot_mmap *mbmem;
     unsigned mbaddr;
-    module_t *mod;
 
     if (info->boot_type != 0x2BADB002)
 	return;
@@ -56,24 +55,16 @@ void collect_multiboot_info(struct sys_info *info)
     mbinfo = phys_to_virt(info->boot_data);
 
 #ifdef CONFIG_OF_HYPE
-    if (mbinfo->mods_count == 2) {
-        mod = (module_t *)(unsigned long)mbinfo->mods_addr + 1;
-        if (mod->mod_end > mod->mod_start) {
-            info->module_base = mod->mod_start;
-            info->module_size = mod->mod_end - mod->mod_start;
-        }
-    } else
-#endif
-    if (mbinfo->mods_count != 1) {
-	    printk("multiboot: no dictionary\n");
-	    return;
-    }
+    /* A module is the boot image for the domains */
+    if (mbinfo->flags & MULTIBOOT_MODS_VALID && mbinfo->mods_count) {
+	module_t *mod = (module_t *)phys_to_virt(mbinfo->mods_addr);
 
-    mod = (module_t *)(unsigned long)mbinfo->mods_addr;
-    info->dict_start=(unsigned long *)(unsigned long)mod->mod_start;
-    info->dict_end=(unsigned long *)(unsigned long)mod->mod_end;
-    debug("multiboot: dictionary at %p-%p\n",
-		    info->dict_start, info->dict_end);
+	if (mod->mod_end > mod->mod_start) {
+	    info->module_base = mod->mod_start;
+	    info->module_size = mod->mod_end - mod->mod_start;
+	}
+    }
+#endif
 
     if (mbinfo->flags & MULTIBOOT_MMAP_VALID) {
 	unsigned mbend = mbinfo->mmap_addr + mbinfo->mmap_length;

@@ -174,7 +174,7 @@ fi
 target_list=""
 for target in $*; do
     case $target in
-        unix-*|builtin-*|plain-*|qemu-ppc|qemu-ppc64|eve-amd64|riscv-server-ref|visionfive2|hype-amd64|hype-ppc64|hype-sparc64|hype-arm64|hype-riscv64)
+        unix-*|builtin-*|qemu-ppc|qemu-ppc64|eve-amd64|riscv-server-ref|visionfive2|hype-amd64|hype-ppc64|hype-sparc64|hype-arm64|hype-riscv64)
         target_list="$target_list $target"
         ;;
         cross-*)
@@ -210,7 +210,6 @@ for ARCH in $arch_list; do
     BASEARCH=$(basearch $ARCH)
     unix="no"
     builtin="no"
-    plain="no"
     qemu="no"
     eve="no"
     hype="no"
@@ -261,9 +260,6 @@ for ARCH in $arch_list; do
             ;;
             builtin-*)
             builtin="yes"
-            ;;
-            plain-*)
-            plain="yes"
             ;;
         esac
     done
@@ -333,7 +329,7 @@ for ARCH in $arch_list; do
         ;;
 
         arm64)
-        if [ "$unix" = "yes" -a "$builtin" = "no" -a "$plain" = "no" ]; then
+        if [ "$unix" = "yes" -a "$builtin" = "no" ]; then
             TARGET=""
             CFLAGS="-fno-builtin -fno-stack-protector"
             AS_FLAGS=
@@ -416,9 +412,6 @@ for ARCH in $arch_list; do
             config_set_y CONFIG_BIG_ENDIAN
         else
             config_set_y CONFIG_LITTLE_ENDIAN
-        fi
-        if [ "$plain" = "yes" ]; then
-            config_set_y CONFIG_IMAGE_ELF
         fi
         if [ "$builtin" = "yes" ]; then
             config_set_y CONFIG_IMAGE_ELF_EMBEDDED

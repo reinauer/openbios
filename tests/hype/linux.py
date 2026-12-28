@@ -257,13 +257,11 @@ def main():
     build = args.build / 'obj-amd64'
     if args.kernel and not 0 < args.kernel.stat().st_size <= 8 * 1024 * 1024:
         parser.error('the optional boot module must fit in 8 MiB')
-    modules = [build / 'openbios-amd64.dict']
-    if args.kernel:
-        modules.append(args.kernel)
     command = [args.qemu, '-machine', 'q35,accel=tcg', '-cpu', 'max,+svm,+npt,enforce',
                '-m', '640', '-display', 'none', '-monitor', 'none', '-serial', 'stdio',
-               '-nic', 'none', '-kernel', build / 'openbios.multiboot',
-               '-initrd', ','.join(map(str, modules))]
+               '-nic', 'none', '-kernel', build / 'openbios-builtin.elf']
+    if args.kernel:
+        command.extend(['-initrd', str(args.kernel).replace(',', ',,')])
 
     if args.smp:
         command.extend(['-smp', '2,cores=2,threads=1'])

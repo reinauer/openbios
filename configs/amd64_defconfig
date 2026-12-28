@@ -1,8 +1,5 @@
 # OpenBIOS AMD64 default configuration
 
-# Kernel binaries
-CONFIG_IMAGE_ELF_MULTIBOOT=y
-
 # Kernel Debugging
 CONFIG_DEBUG=y
 CONFIG_DEBUG_BOOT=y

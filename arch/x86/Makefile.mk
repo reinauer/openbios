@@ -18,6 +18,7 @@ x86-y := \
 	exception.o \
 	console.o \
 	linux_load.o \
+	multiboot.o \
 	power.o \
 	relocate.o \
 	sys_info.o
@@ -49,7 +50,7 @@ ifeq ($(CONFIG_OF_HYPE),y)
 $(eval $(call add-dict,hype-guest,openbios,arch/x86/cpu.fs arch/x86/hype/guest.fs))
 HYPE_DIR := $(ODIR)/target/arch/x86/hype
 HYPE_GUEST := $(ODIR)/target/hypervisor/client.o $(HYPE_DIR)/boot.o $(HYPE_DIR)/guest.o \
-	$(filter-out $(HYPE_DIR)/% %/sys_info.o,$(X86_OBJS))
+	$(filter-out $(HYPE_DIR)/% %/multiboot.o %/sys_info.o,$(X86_OBJS))
 
 $(ODIR)/target/include/hype-dict.h: $(ODIR)/hype-guest.dict $(GEN_FORTH_BUNDLE)
 	$(call quiet-command,$(GEN_FORTH_BUNDLE) --bin-to-c guest_dict --compress -o $@ $<,"  GEN   $@")
@@ -76,24 +77,6 @@ X86_LIBS := \
 	$(ODIR)/libx86.a \
 	$(ODIR)/libbootstrap.a \
 	$(ODIR)/libopenbios.a
-
-ifeq ($(CONFIG_IMAGE_ELF_MULTIBOOT),y)
-$(ODIR)/openbios.multiboot: $(ODIR)/target/arch/x86/multiboot.o $(X86_LIBS) $(ODIR)/librt.a
-	$(call quiet-command,$(LD) --warn-common $(X86_LDFLAGS) -o $@.nostrip $(ODIR)/target/arch/x86/multiboot.o --whole-archive $(X86_LIBS) --no-whole-archive $(ODIR)/librt.a,"  LINK  $(TARGET_DIR)$@")
-	$(call quiet-command,$(NM) $@.nostrip | sort > $(ODIR)/openbios-multiboot.syms,"  GEN   $(TARGET_DIR)$@.syms")
-	$(call quiet-command,$(X86_STRIP) $@.nostrip $@,"  STRIP $(TARGET_DIR)$@")
-
-TARGET_EXECUTABLES += $(ODIR)/openbios.multiboot
-endif
-
-ifeq ($(CONFIG_IMAGE_ELF),y)
-$(ODIR)/openbios-plain.elf: $(ODIR)/target/arch/x86/plainboot.o $(X86_LIBS) $(ODIR)/librt.a
-	$(call quiet-command,$(LD) --warn-common $(X86_LDFLAGS) -o $@.nostrip $(ODIR)/target/arch/x86/plainboot.o --whole-archive $(X86_LIBS) --no-whole-archive $(ODIR)/librt.a,"  LINK  $(TARGET_DIR)$@")
-	$(call quiet-command,$(NM) $@.nostrip | sort > $(ODIR)/openbios-plain.syms,"  GEN   $(TARGET_DIR)$@.syms")
-	$(call quiet-command,$(X86_STRIP) $@.nostrip $@,"  STRIP $(TARGET_DIR)$@")
-
-TARGET_EXECUTABLES += $(ODIR)/openbios-plain.elf
-endif
 
 ifeq ($(CONFIG_IMAGE_ELF_EMBEDDED),y)
 $(ODIR)/target/include/static-dict.h: $(ODIR)/openbios-$(ARCH).dict $(GEN_FORTH_BUNDLE)

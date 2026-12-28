@@ -11,8 +11,8 @@
 #include "libopenbios/sys_info.h"
 #include "static-dict.h"
 
-void collect_multiboot_info(struct sys_info *info);
-void collect_multiboot_info(struct sys_info *info)
+void collect_builtin_dict(struct sys_info *info);
+void collect_builtin_dict(struct sys_info *info)
 {
 	info->dict_start = (unsigned long *)openbios_dict_data;
 	info->dict_end = (unsigned long *)(openbios_dict_data + openbios_dict_data_len);

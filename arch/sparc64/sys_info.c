@@ -14,7 +14,7 @@
 uint64_t qemu_mem_size;
 unsigned long va_shift;
 
-void collect_multiboot_info(struct sys_info *);
+void collect_builtin_dict(struct sys_info *);
 
 void collect_sys_info(struct sys_info *info)
 {
@@ -25,7 +25,7 @@ void collect_sys_info(struct sys_info *info)
     info->boot_arg = boot_ctx->param[0];
     debug("boot arg = %#lx\n", info->boot_arg);
 
-    collect_multiboot_info(info);
+    collect_builtin_dict(info);
 
     if (!info->n_memranges)
 	memmap_add(info, 0, qemu_mem_size, MEMRANGE_RAM);

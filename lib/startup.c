@@ -34,7 +34,7 @@ unsigned long boot_arg;
 
 struct context * volatile __context;
 
-void collect_multiboot_info(struct sys_info *info);
+void collect_builtin_dict(struct sys_info *info);
 void __divide_error(void);
 
 void __divide_error(void)
@@ -193,7 +193,7 @@ int openbios(void)
 		boot_arg = board_find_dtb();
 	sys_info.boot_arg = boot_arg;
 
-	collect_multiboot_info(&sys_info);
+	collect_builtin_dict(&sys_info);
 #ifdef CONFIG_COREBOOT
 	collect_coreboot_info(&sys_info);
 	/* coreboot passes its own table in place of a DTB */
