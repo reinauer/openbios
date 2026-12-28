@@ -4,11 +4,12 @@ import argparse
 from pathlib import Path
 import re
 import tempfile
+import time
 
 from ports import Console, ConsoleError, PROMPT, host_resources, machine
 
 
-def check(vm, arch, require_preemption=False):
+def check(vm, arch, require_preemption=False, dual=False):
     def host(cmd, token):
         result = vm.command(cmd, 45)
         if token not in result:
@@ -18,8 +19,20 @@ def check(vm, arch, require_preemption=False):
         start = len(vm.log)
         vm.send(command)
         vm.wait(re.compile(rb'~ # $'), 60, start)
-        if result not in vm.text(start).replace('\r', ''):
-            raise ConsoleError(f'expected {result!r}')
+        text = vm.text(start).replace('\r', '')
+        if result not in text:
+            raise ConsoleError(f'expected {result!r} in {text!r}')
+        return text
+
+    def attach(domain, fresh):
+        start = len(vm.log)
+        vm.send(f'{domain} console')
+        if fresh:
+            vm.wait(re.compile(rb'OF Hype Linux ready'), 90, start)
+        else:
+            vm.wait(re.compile(rb'Type detach'), 20, start)
+            vm.send('')
+        vm.wait(re.compile(rb'~ # $'), 30, start)
 
     def detach():
         start = len(vm.log)
@@ -31,10 +44,7 @@ def check(vm, arch, require_preemption=False):
     host(f'd# {mb} mb create-domain', 'Created domain 1')
     host('1 attach-disk /hostdisk', 'Attached disk')
     host('1 linux-domain', 'Linux domain started')
-    start = len(vm.log)
-    vm.send('1 console')
-    vm.wait(re.compile(rb'OF Hype Linux ready'), 90, start)
-    vm.wait(re.compile(rb'~ # $'), 30, start)
+    attach(1, True)
     shell('uname -m', '\n' + arch + '\n')
     shell('sleep 1 && cat /sys/block/vda/size', '\n8192\n')
     shell('dd if=/dev/vda bs=6 count=1 2>/dev/null; echo', '\nBEFORE\n')
@@ -49,16 +59,41 @@ def check(vm, arch, require_preemption=False):
     host('3 4 + .', '7  ok')
     detach()
     host('1 start-domain', 'Domain started')
-    start = len(vm.log)
-    vm.send('1 console')
-    vm.wait(re.compile(rb'Type detach'), 20, start)
-    vm.send('')
-    vm.wait(re.compile(rb'~ # $'), 30, start)
+    attach(1, False)
     shell('cat /tmp/pid', '\n1\n')
     shell('dd if=/dev/vda bs=512 skip=2 count=1 2>/dev/null | '
           'head -c 6; echo', '\nOFHYPE\n')
     detach()
+    if dual:
+        # Keep the first Linux system running while a second boots.
+        host('2 stop-domain', 'Domain stopped')
+        host('2 destroy-domain', 'Domain destroyed')
+        host('d# 64 mb create-domain', 'Created domain 2')
+        host('2 d# 4 mb attach-ramdisk', 'Attached RAM disk')
+        host('2 linux-domain', 'Linux domain started')
+        attach(2, True)
+        shell('tty', '\n/dev/hvc0\n')
+        seconds = re.search(r'\n(\d{10})\n', shell('date +%s', '\n'))
+        if not seconds or abs(int(seconds[1]) - time.time()) > 120:
+            raise ConsoleError('guest RTC differs from the host clock')
+        shell('echo two > /tmp/pid; cat /tmp/pid', '\ntwo\n')
+        shell('printf SECOND | dd of=/dev/vda bs=512 seek=2; sync', 'records out')
+        detach()
+        attach(1, False)
+        shell('cat /tmp/pid', '\n1\n')
+        shell('dd if=/dev/vda bs=512 skip=2 count=1 2>/dev/null | '
+              'head -c 6; echo', '\nOFHYPE\n')
+        detach()
+        attach(2, False)
+        shell('cat /tmp/pid', '\ntwo\n')
+        shell('dd if=/dev/vda bs=512 skip=2 count=1 2>/dev/null | '
+              'head -c 6; echo', '\nSECOND\n')
+        detach()
+        if not re.search(r'preemptions=[1-9]', vm.command('2 show-registers')):
+            raise ConsoleError('second Linux guest was never preempted')
     registers = vm.command('1 show-registers', 20)
+    if arch == 'sparc64' and require_preemption and 'timer=hstick' not in registers:
+        raise ConsoleError('no independent timer on Niagara')
     if arch == 'sparc64' and not require_preemption:
         # Stock Niagara only yields on console polls and disk requests.
         if not re.search(r'exits=[1-9]', registers):
@@ -76,8 +111,12 @@ def main():
     parser.add_argument('arch', choices=['arm64', 'riscv64', 'ppc64', 'sparc64'])
     parser.add_argument('--require-preemption', action='store_true',
                         help='also require Linux timer exits on Niagara')
+    parser.add_argument('--dual', action='store_true',
+                        help='exercise two Linux domains on patched Niagara')
     parser.add_argument('kernel', type=Path)
     args = parser.parse_args()
+    if args.dual and args.arch != 'sparc64':
+        parser.error('--dual requires sparc64')
     with tempfile.TemporaryDirectory() as directory:
         temp = Path(directory)
         disk = temp / 'disk.img'
@@ -88,7 +127,7 @@ def main():
         with host_resources(cmd, args.arch, temp, disk, args.kernel) as command, Console(command) as vm:
             try:
                 check(vm, {'arm64': 'aarch64', 'ppc64': 'ppc64le'}.get(args.arch, args.arch),
-                      args.require_preemption)
+                      args.require_preemption or args.dual, args.dual)
             finally:
                 print(vm.text())
         contents[1024:1030] = b'OFHYPE'

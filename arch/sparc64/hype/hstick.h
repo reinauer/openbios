@@ -1,4 +1,4 @@
-/* Independent Niagara timer exits. See COPYING.
+/* Niagara timer and scheduling exits. See COPYING.
  *
  * No guest stack or flushw is safe at an arbitrary interruption point.
  * GL 3 is private to the monitor. Walk CWP directly, saving the locals
@@ -50,6 +50,9 @@
 	.globl sun4v_hstick
 sun4v_hstick:
 	wrhpr %g0, 0, %hintp
+save_full:
+	! Explicit device calls are scheduling points too. Another Linux
+	! guest may overwrite this strand's floating point and MMU state.
 	wrpr %g0, 3, %gl
 	! Niagara permits two guest trap levels plus this interrupt.
 	rdpr %tl, %g2
@@ -108,10 +111,13 @@ sun4v_hstick:
 	cmp %g4, %g2
 	bleu %xcc, 1b
 	 add %g3, 40, %g3
+	rdpr %tt, %g2
+	cmp %g2, 0x1fd
+	mov TIMER_EXIT, %o1
 	ba done_guest
-	 mov TIMER_EXIT, %o1
+	 move %xcc, TEST_CALL, %o1
 
-resume_hstick:
+resume_full:
 	wrpr %g0, 3, %gl
 	mov %o0, %g1
 	ldx [%g1 + SLOT(HV_TL)], %g2
@@ -157,4 +163,10 @@ resume_hstick:
 	wrpr %g2, 0, %cansave
 	globals restore
 	windows restore
+	! Complete the yielding trap or retry an interrupted instruction.
+	rdpr %tt, %g2
+	cmp %g2, 0x1fd
+	be %xcc, 1f
+	 nop
 	retry
+1:	done

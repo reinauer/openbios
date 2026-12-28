@@ -21,7 +21,7 @@
 #define HV_HOST_CWP    39
 #define HV_CLEANWIN    40
 
-#define HV_TL          41  /* Nonzero only for asynchronous exits */
+#define HV_TL          41  /* Nonzero for a complete register snapshot */
 #define HV_CANSAVE     42
 #define HV_CANRESTORE  43
 #define HV_OTHERWIN    44
@@ -39,6 +39,7 @@
 #define HV_INPUT      251
 #define HV_HEAD       252
 #define HV_TAIL       253
+#define HV_FULL       254
 
 #ifdef __ASSEMBLER__
 #define SLOT(n) (32 + 8 * (n))

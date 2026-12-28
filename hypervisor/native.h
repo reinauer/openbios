@@ -27,6 +27,9 @@ struct hype_arch {
 	uint32_t enabled[2], active, dist, cpu, uart[16];
 #endif
 };
+#ifdef CONFIG_SPARC64
+int sun4v_preemptible(void);
+#endif
 void native_linux_init(struct hype_pages *p, unsigned long dtb);
 const char *native_linux_exit(struct hype_pages *p, int exit);
 void hype_linux_load(struct hype_pages *p);

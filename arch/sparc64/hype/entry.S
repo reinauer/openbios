@@ -7,7 +7,7 @@
 #include "mdesc.h"
 	.globl sun4v_enter, sun4v_call, sun4v_miss, sun4v_tick
 sun4v_enter:
-	! Spill all older windows. Only this leaf frame must be switched.
+	! Spill all older host windows. Preserve this leaf frame below.
 	save %sp, -176, %sp
 	flushw
 	mov %i0, %o0
@@ -56,7 +56,7 @@ sun4v_enter:
 	stxa %o5, [%g0] 0x45
 	membar #Sync
 	ldx [%o0 + SLOT(HV_TL)], %o4
-	brnz %o4, resume_hstick
+	brnz %o4, resume_full
 	 nop
 	wrpr %g0, 1, %tl
 	wrhpr %g0, 0, %htstate
@@ -284,9 +284,13 @@ sun4v_tick:
 	ba done_guest
 	 mov TIMER_EXIT, %o1
 sun4v_call:
-	mov 0x20, %o0
-	ldxa [%o0] 0x4f, %o0
-	stx %o1, [%o0 + 8]
+	mov 0x20, %g1
+	ldxa [%g1] 0x4f, %g1
+	stx %o1, [%g1 + 8]
+	ldx [%g1 + SLOT(HV_FULL)], %g2
+	brnz %g2, save_full
+	 nop
+	mov %g1, %o0
 	! Keep the interrupt mask and ASI of the yielding kernel.
 	rdpr %tstate, %o3
 	andn %o3, 0x1f, %o3

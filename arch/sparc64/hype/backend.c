@@ -43,6 +43,11 @@ static int probe_hstick(void)
 	return pending & 1;
 }
 
+int sun4v_preemptible(void)
+{
+	return hstick > 0;
+}
+
 const char *native_probe(void)
 {
 	unsigned long state;
@@ -70,7 +75,7 @@ int native_enter(struct hype_arch *s, unsigned long ram, unsigned long bytes)
 	struct hype_uart *u = &p->uart;
 	unsigned long count = bytes ? bytes >> 22 : 2;
 	unsigned long valid = (1UL << 63) | 0x100;
-	int independent = hstick > 0 && (s->timed || p->boot);
+	int independent = sun4v_preemptible() && (s->timed || p->boot);
 	int result;
 
 	if (bytes) {
@@ -99,6 +104,7 @@ int native_enter(struct hype_arch *s, unsigned long ram, unsigned long bytes)
 	}
 	/* Fast console calls append to this domain's output buffer.
 	 * Replay the bytes through the common line tracker on exit. */
+	s->saved[HV_FULL] = independent;
 	s->saved[HV_INPUT] = (uintptr_t)u->input;
 	s->saved[HV_HEAD] = u->head;
 	s->saved[HV_TAIL] = u->tail;

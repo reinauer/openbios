@@ -231,6 +231,15 @@ const char *hype_run(const struct hype_backend *b, struct hype_pages *p)
 
 void hype_dump(const struct domain *d, char *message, unsigned int length)
 {
+#ifdef CONFIG_SPARC64
+	const char *timer = d->service ? "none" :
+			    sun4v_preemptible() ? "hstick" :
+			    d->cpu.boot ? "cooperative" : "guest-tick";
+
+	snprintf(message, length, "pc=%lx value=%lx timer=%s\n",
+		 d->cpu.arch.pc, d->cpu.arch.value, timer);
+#else
 	snprintf(message, length, "pc=%lx value=%lx\n",
 		 d->cpu.arch.pc, d->cpu.arch.value);
+#endif
 }
