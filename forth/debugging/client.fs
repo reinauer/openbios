@@ -276,7 +276,7 @@ variable loader-list
   then
 ;
 
-: $load ( devstr len )
+: ($load) ( devstr len )
   0 state-valid !
   dup 0= if
     2drop
@@ -344,6 +344,37 @@ variable loader-list
   r> close-dev
   init-program
   ;
+
+\ Is this a disk with Sun's label, opened without a slice?
+: sun-disk? ( ihandle -- flag )
+  dup ihandle>boot-device-handle 0= if drop false exit then
+  >in.arguments 2@ nip if drop false exit then
+  h# 200 alloc-mem                     ( ihandle buf )
+  0 0 " seek" 5 pick ['] $call-method catch if 3drop 2drop else drop then
+  dup h# 200 " read" 5 pick ['] $call-method catch if 3drop 2drop 0 then
+  h# 200 =                             ( ihandle buf read? )
+  over h# 1fc + c@ h# da = and
+  over h# 1fd + c@ h# be = and         ( ihandle buf flag )
+  swap h# 200 free-mem nip
+;
+
+\ The device itself comes first. If it has no program, but Sun's label, then
+\ take slice a, like the firmware of a Sun does it.
+: $load ( devstr len )
+  dup 2 + alloc-mem                    ( devstr len buf )
+  2dup swap 2 + 2>r                    ( devstr len buf  R: buf size )
+  swap 2dup 2>r move                   ( R: buf size buf len )
+  2r@ ($load)
+  state-valid @ 0= 2r@ nip 0<> and if
+    2r@ open-dev ?dup if
+      dup sun-disk? swap close-dev if
+        " :a" 2r@ + swap move
+        2r@ 2 + ($load)
+      then
+    then
+  then
+  2r> 2drop 2r> free-mem
+;
 
 : load    ( "{params}<cr>" -- )
   linefeed parse

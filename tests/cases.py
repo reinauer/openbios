@@ -1230,6 +1230,27 @@ def test_boot_block_fs(t, kind):
         c.command('ih close-dev')
 
 
+@case('sun-boot', 'sparc', params=lambda m: m.disks[:1])
+def test_sun_boot(t, kind):
+    """Without a slice, a disk with Sun's label starts from slice a."""
+    program = b'\\ Forth\n." slice " bootpath type cr\n'
+    program = program.replace(b'bootpath',
+                              b'" bootpath" " /chosen" find-package drop '
+                              b'get-package-property drop decode-string '
+                              b'2swap 2drop')
+    disk = image.sun([(2, program.ljust(4096, b' ')), (4, FILES[0])])
+    with t.boot(t.disk(kind, disk)) as c:
+        for path in 'disk', 'disk:a':
+            out = c.command('boot ' + path)
+            assert re.search(r'slice \S+:a\s', out), path + ': ' + out
+        assert 'slice' not in c.command('boot disk:b')
+        # The whole disk is still there
+        c.command('0 value dk 200 alloc-mem value bb')
+        assert number(c, '" disk" open-dev to dk dk'), 'cannot open disk'
+        number(c, 'bb 200 " read" dk $call-method')
+        equal(number(c, 'bb 1fc + c@ 8 lshift bb 1fd + c@ +'), 0xdabe, 'label')
+
+
 @case('sun-cdrom', params=lambda m: ('slice',)
       if m.name == 'sparc64-sun4u' else ())
 def test_sun_cdrom(t, _):
