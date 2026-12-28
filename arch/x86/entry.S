@@ -1,4 +1,4 @@
-	.globl	entry, __switch_context, __exit_context, arch_halt, init_exceptions
+	.globl	entry, __switch_context, __exit_context, arch_halt, init_exceptions, i386_restart
 
 	.text
 	.align	4
@@ -52,28 +52,14 @@ __switch_context:
 	movl	%eax, 60(%esp)
 #endif
 
-	/* At this point we don't know if we are on flat segment
-	 * or relocated. So compute the address offset from %eip.
-	 * Assuming CS.base==DS.base==SS.base.
-	 */
-	call	1f
-1:	popl	%ebx
-	subl	$1b, %ebx
-
 	/* Interrupts are not allowed... */
 	cli
 
 	/* Current context pointer is our stack pointer */
 	movl	%esp, %esi
 
-	/* Normalize the ctx pointer */
-	subl	%ebx, %esi
-
 	/* Swap it with new value */
-	xchgl	%esi, __context(%ebx)
-
-	/* Adjust new ctx pointer for current address offset */
-	addl	%ebx, %esi
+	xchgl	%esi, __context
 
 	/* Load new %ss and %esp to temporary */
 	movzwl	(%esi), %edx
@@ -109,6 +95,18 @@ __exit_context:
 
 	/* We get here if the program is started again without init-program */
 	jmp	__exit_context
+
+/* void i386_restart(void *stack, void *function, void *exit, void *arg):
+ * call the function with another stack. It returns to exit. */
+i386_restart:
+	movl	4(%esp), %ebx
+	movl	8(%esp), %eax
+	movl	12(%esp), %ecx
+	movl	16(%esp), %edx
+	movl	%ebx, %esp
+	pushl	%edx
+	pushl	%ecx
+	jmp	*%eax
 
 arch_halt:
 	cli

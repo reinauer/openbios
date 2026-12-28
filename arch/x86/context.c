@@ -15,13 +15,31 @@
 #include "libopenbios/sys_info.h"
 #include "boot.h"
 #include "openbios.h"
+#include "relocate.h"
 
 #define MAIN_STACK_SIZE 16384
 #define IMAGE_STACK_SIZE 4096
 
 #define debug printk
 
+/* An entry of .rel.dyn. The addend is at the address that it is about. */
+struct rel {
+    uint32_t offset;
+    uint32_t info;
+};
+
+#define R_386_RELATIVE 8
+
+extern char _image_base, _bss, _ebss, _estack;
+extern const struct rel _rel[], _erel[];
+
+/* entry.S */
+void i386_restart(void *stack, void *function, void *exit, void *arg)
+    __attribute__((noreturn));
+
+void apply_relocations(unsigned long base);
 static void start_main(void); /* forward decl. */
+static void start_relocated(struct context *boot);
 
 /*
  * Main context structure
@@ -52,8 +70,51 @@ static struct context *client_ctx;
 /* Stack for loaded ELF image */
 static uint8_t image_stack[IMAGE_STACK_SIZE];
 
-/* Pointer to startup context (physical address) */
-unsigned long __boot_ctx;
+/* Startup context */
+static struct context *boot_ctx;
+
+/* Pick up parameters given by bootloader to us */
+static void get_boot_info(void)
+{
+    memset(&sys_info, 0, sizeof(sys_info));
+    sys_info.boot_type = boot_ctx->eax;
+    sys_info.boot_data = boot_ctx->ebx;
+    sys_info.boot_arg = boot_ctx->param[0];
+}
+
+/* Correct the addresses in a copy of the image that starts at base. The gdb
+ * script stops here to find out where the image moves to. */
+void __attribute__((noinline)) apply_relocations(unsigned long base)
+{
+    unsigned long delta = base - (unsigned long)&_image_base;
+    const struct rel *r;
+
+    /* What is before _start is not in the copy */
+    for (r = _rel; r < _erel; r++)
+	if ((r->info & 0xff) == R_386_RELATIVE &&
+	    r->offset >= (unsigned long)&_start)
+	    *(uint32_t *)(r->offset + delta) += delta;
+}
+
+/* Continue in the copy of the image. Returns only if there is no room. */
+static void relocate(void)
+{
+    unsigned long start = (unsigned long)&_start;
+    unsigned long size = (unsigned long)&_end - start;
+    unsigned long delta;
+
+    delta = relocate_target(&sys_info, start, size);
+    if (!delta)
+	return;
+    delta -= start;
+
+    memcpy(&_start + delta, &_start, size);
+    memset(&_bss + delta, 0, &_ebss - &_bss);
+    apply_relocations((unsigned long)&_image_base + delta);
+
+    i386_restart(&_estack + delta, (char *)start_relocated + delta,
+		 (char *)__exit_context + delta, boot_ctx);
+}
 
 /*
  * Main starter
@@ -61,17 +122,30 @@ unsigned long __boot_ctx;
  */
 static void start_main(void)
 {
+    boot_ctx = __context;
+
+    /* The console is not set up yet, so this is silent */
+    get_boot_info();
+    collect_sys_info(&sys_info);
+    relocate();
+
+    start_relocated(boot_ctx);
+}
+
+/* Runs at the final address. Returns to __exit_context. */
+static void start_relocated(struct context *boot)
+{
+    struct {
+	uint16_t limit;
+	uint32_t base;
+    } __attribute__((packed)) gdtr = { GDT_LIMIT, (uint32_t)gdt };
     int retval;
 
-    /* Save startup context, so we can refer to it later.
-     * We have to keep it in physical address since we will relocate. */
-    __boot_ctx = virt_to_phys(__context);
+    /* The old copy of the table will be overwritten */
+    __asm__ __volatile__("lgdt %0" : : "m"(gdtr));
 
-    /* Pick up parameters given by bootloader to us */
-    sys_info.boot_type = boot_ctx->eax;
-    sys_info.boot_data = boot_ctx->ebx;
-    sys_info.boot_arg = boot_ctx->param[0];
-
+    boot_ctx = boot;
+    get_boot_info();
     init_exceptions();
 
     /* Set up client context */
@@ -113,7 +187,7 @@ arch_init_program(void)
     __context = ctx;
 
     /* Fill in reasonable default for flat memory model */
-    ctx->gdt_base = virt_to_phys(gdt);
+    ctx->gdt_base = (uint32_t)gdt;
     ctx->gdt_limit = GDT_LIMIT;
     ctx->cs = FLAT_CS;
     ctx->ds = FLAT_DS;
@@ -121,8 +195,8 @@ arch_init_program(void)
     ctx->fs = FLAT_DS;
     ctx->gs = FLAT_DS;
     ctx->ss = FLAT_DS;
-    ctx->esp = virt_to_phys(ESP_LOC(ctx));
-    ctx->return_addr = virt_to_phys(__exit_context);
+    ctx->esp = (uint32_t)ESP_LOC(ctx);
+    ctx->return_addr = (uint32_t)__exit_context;
     
     /* Set param */
     feval("load-state >ls.param @");

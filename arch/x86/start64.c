@@ -63,8 +63,6 @@ void amd64_restart(void *tables) __attribute__((noreturn));
 
 void amd64_start(int relocated);
 
-unsigned long virt_offset = 0;
-
 struct context * volatile __context;
 
 static struct idt_gate idt[NUM_GATES];

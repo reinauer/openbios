@@ -24,7 +24,6 @@
 #ifdef CONFIG_OF_HYPE
 #include "../../hypervisor/hype.h"
 #endif
-#include "relocate.h"
 #include "boot.h"
 #include "drivers/timer.h"
 
@@ -68,19 +67,9 @@ static void init_memory(void)
 		heap_size = (end - base > (128UL << 20) ? 16UL :
 			     sizeof(long) == 8 ? 9UL : 8UL) << 20;
 		if (prog_phys > base + heap_size && prog_phys <= end) {
-			/* Avoid crossing 32-bit virtual address 0x00000000 wrap-around
-			 * when subtracting virt_offset in phys_to_virt(). */
 			unsigned long hp = (prog_phys - heap_size) & ~0xfffUL;
-			unsigned long v = (unsigned long)phys_to_virt(hp);
-			if (v + heap_size < v) {
-				unsigned long wrap_phys = (0UL - 0x100000UL + virt_offset) & ~0xfffUL;
-				if (wrap_phys >= heap_size)
-					hp = (wrap_phys - heap_size) & ~0xfffUL;
-			}
-			v = (unsigned long)phys_to_virt(hp);
-			if (hp >= base && hp >= 0x400000UL && hp + heap_size <= prog_phys &&
-			    v + heap_size > v) {
-				heap_add_region((void *)v, heap_size);
+			if (hp >= base && hp >= 0x400000UL) {
+				heap_add_region(phys_to_virt(hp), heap_size);
 				x86_heap_phys_base = hp;
 				added = 1;
 				break;
@@ -289,10 +278,6 @@ int openbios(void)
 	heap_add_region(early_heap, sizeof(early_heap));
 
         collect_sys_info(&sys_info);
-
-#ifndef CONFIG_AMD64
-	relocate_image(&sys_info);
-#endif
 
 #ifdef CONFIG_DEBUG_BOOT
 	printk("initializing memory...");

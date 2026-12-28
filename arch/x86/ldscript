@@ -15,6 +15,7 @@ STACK_SIZE = 16384;
 SECTIONS
 {
     . = BASE_ADDR;
+    _image_base = .;
 
     /* Put Multiboot header near beginning of file, if any. */
     .hdr : { *(.hdr) *(.hdr.*) }
@@ -40,8 +41,21 @@ SECTIONS
 	*(.rodata)
 	*(.rodata.*)
     }
-    .data : { *(.data) *(.data.*) }
 
+    /* Where there are addresses in the image */
+    . = ALIGN(4);
+    _rel = .;
+    .rel.dyn : { *(.rel.*) }
+    _erel = .;
+    .dynamic : { *(.dynamic) }
+    .dynsym : { *(.dynsym) }
+    .dynstr : { *(.dynstr) }
+    .hash : { *(.hash) }
+    .gnu.hash : { *(.gnu.hash) }
+
+    .data : { *(.data) *(.data.*) *(.got) *(.got.plt) }
+
+    _bss = .;
     .bss : {
 	*(.bss)
 	*(.bss.*)
@@ -61,6 +75,7 @@ SECTIONS
 	. = ALIGN(16);
 	_estack = .;
     }
+    _ebss = .;
 
     .initctx : {
 	/* Initial contents of stack. This MUST BE just after the stack. */
@@ -69,5 +84,5 @@ SECTIONS
 
     _end = .;
 
-    /DISCARD/ : { *(.comment) *(.note) }
+    /DISCARD/ : { *(.comment) *(.note) *(.interp) }
 }

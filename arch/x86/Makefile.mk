@@ -35,7 +35,9 @@ X86_STRIP := $(TARGET)objcopy -S -O elf32-i386
 else
 x86-y += context.o segment.o entry.o
 
-X86_LDFLAGS := -N -T $(SRCDIR)/arch/x86/ldscript
+# The addresses in the image are corrected when it moves, see context.c
+X86_LDFLAGS := -pie --no-dynamic-linker -z notext -z noexecstack -z norelro \
+	--no-warn-rwx-segments -N -T $(SRCDIR)/arch/x86/ldscript
 X86_STRIP := $(TARGET)objcopy -S
 endif
 

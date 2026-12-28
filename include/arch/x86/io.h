@@ -4,10 +4,16 @@
 #include "asm/types.h"
 
 extern char _start, _end;
-extern unsigned long virt_offset;
 
-#define phys_to_virt(phys) ((void *) ((unsigned long) (phys) - virt_offset))
-#define virt_to_phys(virt) ((unsigned long) (virt) + virt_offset)
+/* Memory is mapped one to one. The compiler must not know, as it takes
+ * constant addresses in the first page for mistakes. */
+static inline void *phys_to_virt(unsigned long phys)
+{
+	__asm__ ("" : "+r"(phys));
+	return (void *)phys;
+}
+
+#define virt_to_phys(virt) ((unsigned long) (virt))
 
 #if !defined(BOOTSTRAP) && !defined(CONFIG_HOST_UNIX)
 #define __SLOW_DOWN_IO "outb %%al,$0x80;"

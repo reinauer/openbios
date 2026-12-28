@@ -53,12 +53,4 @@ struct context *switch_to(struct context *);
 void __switch_context(void);
 void __exit_context(void);
 
-#ifndef CONFIG_AMD64
-/* Holds physical address of boot context */
-extern unsigned long __boot_ctx;
-
-/* This can always be safely used to refer to the boot context */
-#define boot_ctx ((struct context *) phys_to_virt(__boot_ctx))
-#endif
-
 #endif /* X86_CONTEXT_H */
