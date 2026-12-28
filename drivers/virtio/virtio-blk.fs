@@ -75,10 +75,8 @@ headerless
 0 value find-dev-xt
 " find-dev" (find-xt) to find-dev-xt
 " active-package"   (find-xt) value active-pkg-xt
-" get-package-path" (find-xt) value get-pkg-path-xt
-" (property)"       (find-xt) value (property)-xt
+" disk-aliases"     (find-xt) value disk-aliases-xt
 " QUIESCE-add"      (find-xt) value quiesce-add-xt
-" is-user-word"     (find-xt) value is-user-word-xt
 " (load-dev)"       (find-xt) value (load-dev)-xt
 
 : host-bigendian? ( -- flag )
@@ -661,61 +659,6 @@ headerless
 \ Device node initialization & alias registration
 \ -------------------------------------------------------------------------
 
-0 value vblk-gstate
-
-: (get-vblk-gstate) ( -- addr )
-  vblk-gstate
-;
-
-: vblk-ensure-gstate ( -- addr )
-  " (vblk-gstate)" $find if
-    execute
-  else
-    2drop
-    1 cells alloc-mem dup 0 swap ! to vblk-gstate
-    is-user-word-xt ?dup if
-      " (vblk-gstate)" ['] (get-vblk-gstate) 3 pick execute
-      drop
-    then
-    vblk-gstate
-  then
-;
-
-0 value va-buf
-0 value va-dlen
-0 value va-num
-0 value va-aph
-
-: vblk-register-alias ( -- )
-  cur-phandle ?dup 0= if exit then
-  get-pkg-path-xt 0= find-dev-xt 0= or (property)-xt 0= or if drop exit then
-  get-pkg-path-xt execute              ( path len )
-  " /aliases" find-dev-xt execute 0= if 2drop exit then
-  to va-aph
-  vblk-ensure-gstate dup @ to va-num
-  va-num 1+ swap !
-  d# 20 alloc-mem to va-buf
-  " virtio" va-buf swap move
-  base @ >r decimal
-  va-num <# u#s u#>
-  r> base !
-  d# 12 min to va-dlen
-  va-buf 6 + va-dlen move
-  2dup encode-string va-buf va-dlen 6 + va-aph (property)-xt execute
-  " hd" va-aph get-package-property if
-    2dup encode-string " hd" va-aph (property)-xt execute
-  else
-    2drop
-  then
-  " disk" va-aph get-package-property if
-    2dup encode-string " disk" va-aph (property)-xt execute
-  else
-    2drop
-  then
-  2drop
-  va-buf d# 20 free-mem
-;
-
 : virtio-blk-init ( -- )
   virtio-pci-probe 0= if exit then
   " name" has-prop? 0= if
@@ -725,7 +668,9 @@ headerless
   quiesce-add-xt ?dup if
     cur-phandle ?dup if swap execute else drop then
   then
-  vblk-register-alias
+  disk-aliases-xt if
+    cur-phandle " virtio" false disk-aliases-xt execute
+  then
 ;
 
 virtio-blk-init

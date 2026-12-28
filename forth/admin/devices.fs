@@ -842,3 +842,47 @@ defer (probe-all)
   then
   (eject-dev)
 ;
+
+\ Aliases for devices of which there can be several. Drivers look these words
+\ up, so that all kinds of disks and network cards share the numbers.
+
+create (alias-buf) d# 32 allot
+
+: (alias?) ( name-str name-len -- flag )
+  " /aliases" find-dev 0= if 2drop false exit then
+  get-package-property if false else 2drop true then
+;
+
+: (numbered) ( str len n -- str' len' )
+  base @ >r decimal
+  <# u#s u#>                           ( str len n-str n-len )
+  r> base !
+  2swap d# 20 min                      ( n-str n-len str len )
+  dup >r (alias-buf) swap move
+  tuck (alias-buf) r@ + swap move      ( n-len )
+  (alias-buf) swap r> +
+;
+
+\ Add the name with the first number that is free: ide0, ide1, ...
+: number-alias ( phandle str len -- )
+  0 begin 3dup (numbered) (alias?) while 1+ repeat
+  (numbered) rot get-package-path $devalias
+;
+
+\ The same, but the first device has the name without a number, too
+: device-alias ( phandle str len -- )
+  2dup (alias?) 0= if 2dup 4 pick get-package-path $devalias then
+  number-alias
+;
+
+\ Aliases for a disk or CD drive. The string is the name for this kind of
+\ disk, like "sata", or empty.
+: disk-aliases ( phandle str len cdrom? -- )
+  >r
+  dup if 2 pick -rot number-alias else 2drop then
+  r> if
+    dup " cdrom" device-alias " cd" device-alias
+  else
+    dup " disk" device-alias " hd" device-alias
+  then
+;

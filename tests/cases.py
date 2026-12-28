@@ -1251,6 +1251,89 @@ def test_sun_boot(t, kind):
         equal(number(c, 'bb 1fc + c@ 8 lshift bb 1fd + c@ +'), 0xdabe, 'label')
 
 
+ALIASES = {
+    # Arguments for the disks a, b, and the CDs c, d
+    'virtio': (['-device', 'virtio-blk-pci,drive=a',
+                '-device', 'virtio-blk-pci,drive=b'], 'virtio', 2, 0),
+    'nvme': (['-device', 'nvme,serial=a,drive=a',
+              '-device', 'nvme,serial=b,drive=b'], 'nvme', 2, 0),
+    'vscsi': (['-device', 'virtio-scsi-pci'] + [
+        x for i, d in enumerate('abcd') for x in (
+            '-device', 'scsi-%s,drive=%s,scsi-id=%d' %
+            ('hd' if d in 'ab' else 'cd', d, i))], None, 2, 2),
+    'lsi': (['-device', 'lsi53c810,id=lsi0{pci}'] + [
+        x for i, d in enumerate('abcd') for x in (
+            '-device', 'scsi-%s,drive=%s,bus=lsi0.0,scsi-id=%d' %
+            ('hd' if d in 'ab' else 'cd', d, i))], None, 2, 2),
+}
+
+
+def alias_kinds(m):
+    kinds = [k for k in ('virtio', 'nvme') if k in m.disks]
+    if 'virtio' in m.disks:
+        kinds.append('vscsi')
+    if m.name in ('x86-pc', 'amd64-pc', 'sparc64-sun4u', 'ppc-mac99',
+                  'ppc-g3beige'):
+        kinds.append('lsi')
+    return kinds
+
+
+def device_aliases(c):
+    return dict(re.findall(r'(?m)^(\S+) +(/\S+)', c.command('devalias', 30)))
+
+
+@case('aliases', params=alias_kinds)
+def test_aliases(t, kind):
+    """Every disk has an alias, the first one is without a number, too."""
+    args, prefix, disks, cds = ALIASES[kind]
+    bus = ',bus=pciB' if t.machine.name == 'sparc64-sun4u' else ''
+    drives = []
+    for d in 'abcd'[:disks + cds]:
+        with open(t.path(d), 'wb') as f:
+            f.write(image.pattern(1 << 20, ord(d)))
+        drives += ['-drive', 'if=none,id=%s,format=raw,file=%s' %
+                   (d, t.path(d))]
+    args = [a.replace('{pci}', bus) for a in args]
+    if bus:
+        args = [a + bus if re.match('virtio-', a) else a for a in args]
+    with t.boot(drives + args) as c:
+        a = device_aliases(c)
+        equal(a['disk0'], a['disk'], 'disk')
+        assert a['disk1'] != a['disk0'], a
+        equal((a['hd0'], a['hd1']), (a['disk0'], a['disk1']), 'hd')
+        assert 'disk2' not in a, a
+        if prefix:
+            equal((a[prefix + '0'], a[prefix + '1']),
+                  (a['disk0'], a['disk1']), prefix)
+        paths = [v for k, v in a.items() if re.match(r'cdrom\d', k)]
+        assert len(paths) >= cds and len(set(paths)) == len(paths), a
+        # They lead to the disks that they should
+        for name, seed in ('disk0', 'a'), ('disk1', 'b'):
+            c.command('" %s" open-dev value dk%s 200 alloc-mem value bb%s' %
+                      (name, name, name))
+            c.command('bb%s 200 " read" dk%s $call-method' % (name, name))
+            want = image.pattern(512, ord(seed))[:4]
+            got = bytes(number(c, 'bb%s %x + c@' % (name, i))
+                        for i in range(4))
+            equal(got, want, name)
+
+
+@case('net-aliases', params=lambda m: ('two',)
+      if len([n for n in m.nics if n != 'sungem']) > 1 else ())
+def test_net_aliases(t, _):
+    """So has every network card, with drivers that share no code."""
+    cards = [n for n in t.machine.nics if n != 'sungem'][:2]
+    bus = ',bus=pciB' if t.machine.name == 'sparc64-sun4u' else ''
+    args = []
+    for i, card in enumerate(cards):
+        args += ['-netdev', 'user,id=u%d' % i,
+                 '-device', '%s,netdev=u%d%s' % (card, i, bus)]
+    with t.boot(args) as c:
+        a = device_aliases(c)
+        equal(a['net0'], a['net'], 'net')
+        assert a['net1'] != a['net0'], a
+
+
 @case('asr', params=lambda m: ('none',)
       if m.name == 'sparc64-sun4u' else ())
 def test_asr(t, _):

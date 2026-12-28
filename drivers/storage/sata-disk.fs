@@ -38,10 +38,8 @@ headerless
   $find if exit then 2drop 0
 ;
 
-" find-dev"         (find-xt) value find-dev-xt
 " active-package"   (find-xt) value active-pkg-xt
-" get-package-path" (find-xt) value get-pkg-path-xt
-" (property)"       (find-xt) value (property)-xt
+" disk-aliases"     (find-xt) value disk-aliases-xt
 " (load-dev)"       (find-xt) value (load-dev)-xt
 
 : cur-phandle ( -- ph | 0 )
@@ -301,42 +299,6 @@ headerless
 \ Device node
 \ -------------------------------------------------------------------------
 
-0 value aliases-ph
-
-: alias? ( name len -- flag )
-  aliases-ph get-package-property if false else 2drop true then
-;
-
-: add-alias ( path len name len -- )
-  2dup alias? if 2drop 2drop exit then
-  2swap encode-string 2swap aliases-ph (property)-xt execute
-;
-
-create name-buf d# 8 allot
-
-: sata-name ( n -- str len )
-  " sata" name-buf swap move
-  base @ >r decimal
-  <# u#s u#>
-  r> base !
-  4 min dup >r name-buf 4 + swap move
-  name-buf r> 4 +
-;
-
-: add-aliases ( -- )
-  find-dev-xt 0= get-pkg-path-xt 0= or (property)-xt 0= or if exit then
-  " /aliases" find-dev-xt execute 0= if exit then
-  to aliases-ph
-  0 begin dup sata-name alias? while 1+ repeat
-  cur-phandle get-pkg-path-xt execute  ( n path len )
-  2dup 4 roll sata-name add-alias
-  atapi? if
-    2dup " cd" add-alias " cdrom" add-alias
-  else
-    2dup " hd" add-alias " disk" add-alias
-  then
-;
-
 : sata-disk-init ( -- )
   " reg" cur-phandle get-package-property if exit then
   decode-int to port 2drop
@@ -353,7 +315,9 @@ create name-buf d# 8 allot
     identify 0= if exit then
   then
   " block" device-type
-  add-aliases
+  disk-aliases-xt if
+    cur-phandle " sata" atapi? disk-aliases-xt execute
+  then
 ;
 
 sata-disk-init

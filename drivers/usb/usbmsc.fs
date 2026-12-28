@@ -61,9 +61,7 @@ headerless
 ;
 
 " active-package"   (find-xt) value active-pkg-xt
-" find-dev"         (find-xt) value find-dev-xt
-" get-package-path" (find-xt) value get-pkg-path-xt
-" (property)"       (find-xt) value (property)-xt
+" device-alias"     (find-xt) value device-alias-xt
 " (load-dev)"       (find-xt) value (load-dev)-xt
 
 : buf-le-w@ ( addr -- u16 )
@@ -623,28 +621,6 @@ headerless
 \ Device node & /aliases initialization
 \ -------------------------------------------------------------------------
 
-0 value sa-ph
-0 value sa-aph
-
-: usbmsc-set-alias ( alias-str alias-len -- )
-  cur-phandle ?dup 0= if 2drop exit then
-  to sa-ph
-  get-pkg-path-xt 0= find-dev-xt 0= or (property)-xt 0= or if
-    2drop exit
-  then
-  " /aliases" find-dev-xt execute 0= if
-    2drop exit
-  then
-  to sa-aph
-  2dup sa-aph get-package-property if
-    sa-ph get-pkg-path-xt execute
-    encode-string 2swap
-    sa-aph (property)-xt execute
-  else
-    2drop 2drop
-  then
-;
-
 : usbmsc-init ( -- )
   active-pkg-xt ?dup if execute else 0 then
   dup 0= if drop my-self ?dup if ihandle>phandle else 0 then then
@@ -652,8 +628,10 @@ headerless
   " name" has-prop? 0= if " disk" device-name then
   " device_type" has-prop? 0= if " block" device-type then
   msc-configure
-  " usb-disk" usbmsc-set-alias
-  " udisk"    usbmsc-set-alias
+  device-alias-xt if
+    cur-phandle " usb-disk" device-alias-xt execute
+    cur-phandle " udisk" device-alias-xt execute
+  then
 ;
 
 usbmsc-init

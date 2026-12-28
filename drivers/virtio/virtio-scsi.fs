@@ -59,10 +59,8 @@ headerless
   $find if exit then 2drop 0
 ;
 
-" find-dev"         (find-xt) value find-dev-xt
 " active-package"   (find-xt) value active-pkg-xt
-" get-package-path" (find-xt) value get-pkg-path-xt
-" (property)"       (find-xt) value (property)-xt
+" disk-aliases"     (find-xt) value disk-aliases-xt
 " QUIESCE-add"      (find-xt) value quiesce-add-xt
 " evaluate"         (find-xt) value evaluate-xt
 " is-deblocker"     (find-xt) value is-deblocker-xt
@@ -534,23 +532,6 @@ headerless
 \ Child disk/cdrom node construction & /aliases registration
 \ -------------------------------------------------------------------------
 
-0 value va-aph
-
-: set-alias-if-missing ( path-a path-l alias-a alias-l -- )
-  find-dev-xt 0= if 2drop 2drop exit then
-  " /aliases" find-dev-xt execute if
-    to va-aph
-    2dup va-aph get-package-property if
-      2swap encode-string 2swap va-aph
-      (property)-xt ?dup if execute else drop 2drop 2drop then
-    else
-      2drop 2drop 2drop
-    then
-  else
-    2drop 2drop
-  then
-;
-
 : vscsi-eval ( str len -- )
   evaluate-xt ?dup if execute else 2drop then
 ;
@@ -593,17 +574,8 @@ headerless
   " block" device-type
   r@ encode-int 0 encode-int encode+ " reg" property
   r@ install-child-methods
-  cur-phandle get-pkg-path-xt ?dup if
-    execute
-    cd-flag if
-      2dup " cd"    set-alias-if-missing
-           " cdrom" set-alias-if-missing
-    else
-      2dup " hd"    set-alias-if-missing
-           " disk"  set-alias-if-missing
-    then
-  else
-    drop
+  disk-aliases-xt if
+    cur-phandle 0 0 cd-flag disk-aliases-xt execute
   then
   finish-device
   r> drop

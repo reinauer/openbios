@@ -55,10 +55,8 @@ headerless
   $find if exit then 2drop 0
 ;
 
-" find-dev"         (find-xt) value find-dev-xt
 " active-package"   (find-xt) value active-pkg-xt
-" get-package-path" (find-xt) value get-pkg-path-xt
-" (property)"       (find-xt) value (property)-xt
+" device-alias"     (find-xt) value device-alias-xt
 " QUIESCE-add"      (find-xt) value quiesce-add-xt
 
 : host-bigendian? ( -- flag )
@@ -471,21 +469,6 @@ overload
 
 headerless
 
-0 value va-aph
-
-: vnet-register-alias ( -- )
-  cur-phandle ?dup 0= if exit then
-  get-pkg-path-xt 0= find-dev-xt 0= or (property)-xt 0= or if drop exit then
-  get-pkg-path-xt execute
-  " /aliases" find-dev-xt execute 0= if 2drop exit then
-  to va-aph
-  " net" va-aph get-package-property if
-    encode-string " net" va-aph (property)-xt execute
-  else
-    2drop 2drop
-  then
-;
-
 : virtio-net-init ( -- )
   virtio-pci-probe 0= if exit then
   " virtio-net" device-name
@@ -497,7 +480,7 @@ headerless
   quiesce-add-xt ?dup if
     cur-phandle ?dup if swap execute else drop then
   then
-  vnet-register-alias
+  device-alias-xt if cur-phandle " net" device-alias-xt execute then
 ;
 
 virtio-net-init

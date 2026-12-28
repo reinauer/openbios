@@ -69,11 +69,8 @@ headerless
 ;
 
 " active-package"   (find-xt) value active-pkg-xt
-" find-dev"         (find-xt) value find-dev-xt
-" get-package-path" (find-xt) value get-pkg-path-xt
-" (property)"       (find-xt) value (property)-xt
+" disk-aliases"     (find-xt) value disk-aliases-xt
 " evaluate"         (find-xt) value evaluate-xt
-" is-user-word"     (find-xt) value is-user-word-xt
 " is-call-parent"   (find-xt) value is-call-parent-xt
 " is-deblocker"     (find-xt) value is-deblocker-xt
 " (dma-alloc)"      (find-xt) value (dma-alloc)-xt
@@ -618,87 +615,6 @@ headerless
 \ Child sd@id node creation & alias registration
 \ -------------------------------------------------------------------------
 
-0 value lsi-gstate
-
-: (get-lsi-gstate) ( -- addr )
-  lsi-gstate
-;
-
-: lsi-ensure-gstate ( -- addr )
-  " (lsi-gstate)" $find if
-    execute
-  else
-    2drop
-    2 cells alloc-mem dup 2 cells 0 fill to lsi-gstate
-    is-user-word-xt ?dup if
-      " (lsi-gstate)" ['] (get-lsi-gstate) 3 pick execute
-      drop
-    then
-    lsi-gstate
-  then
-;
-
-0 value la-aph
-
-: lsi-set-alias-if-missing ( path-a path-l alias-a alias-l -- )
-  find-dev-xt 0= if 2drop 2drop exit then
-  " /aliases" find-dev-xt execute if
-    to la-aph
-    2dup la-aph get-package-property if
-      2swap encode-string 2swap la-aph
-      (property)-xt ?dup if execute else drop 2drop 2drop then
-    else
-      2drop 2drop 2drop
-    then
-  else
-    2drop 2drop
-  then
-;
-
-0 value la-path
-0 value la-plen
-0 value la-num
-0 value la-buf
-0 value la-dlen
-0 value la-cd?
-
-: lsi-register-aliases ( path-a path-l is-cd? -- )
-  to la-cd?
-  to la-plen to la-path
-  lsi-ensure-gstate
-  la-cd? if cell+ then
-  dup @ to la-num
-  la-num 1+ swap !
-
-  d# 20 alloc-mem to la-buf
-  la-cd? if " cdrom" else " disk" then
-  dup >r la-buf swap move
-  base @ >r decimal
-  la-num <# u#s u#>
-  r> base !
-  d# 10 min to la-dlen
-  la-buf r@ + la-dlen move
-  la-path la-plen la-buf la-dlen r> + lsi-set-alias-if-missing
-
-  la-cd? if " cd" else " hd" then
-  dup >r la-buf swap move
-  base @ >r decimal
-  la-num <# u#s u#>
-  r> base !
-  d# 10 min to la-dlen
-  la-buf r@ + la-dlen move
-  la-path la-plen la-buf la-dlen r> + lsi-set-alias-if-missing
-  la-buf d# 20 free-mem
-
-  la-cd? if
-    la-path la-plen " cd" lsi-set-alias-if-missing
-    la-path la-plen " cdrom" lsi-set-alias-if-missing
-  else
-    la-path la-plen " hd" lsi-set-alias-if-missing
-    la-path la-plen " disk" lsi-set-alias-if-missing
-  then
-;
-
 : lsi-eval ( str len -- )
   evaluate-xt ?dup if execute else 2drop then
 ;
@@ -754,11 +670,8 @@ headerless
   r@ encode-int 0 encode-int encode+ " reg" property
   install-child-dma
   r@ install-sd-methods
-  cur-phandle get-pkg-path-xt ?dup if
-    execute
-    r@ sd-media@ scsi-type-rom = lsi-register-aliases
-  else
-    drop
+  disk-aliases-xt if
+    cur-phandle 0 0 r@ sd-media@ scsi-type-rom = disk-aliases-xt execute
   then
   finish-device
   r> drop

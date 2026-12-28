@@ -18,6 +18,7 @@
 " find-dev"         (find-xt) value find-dev-xt
 " get-package-path" (find-xt) value get-pkg-path-xt
 " (property)"       (find-xt) value (property)-xt
+" device-alias"     (find-xt) value device-alias-xt
 " find-package"     (find-xt) value find-package-xt
 " interpose"        (find-xt) value interpose-xt
 " QUIESCE-add"      (find-xt) value quiesce-add-xt
@@ -143,6 +144,6 @@ host-bigendian? constant cpu-be?
   " ethernet" device-name
   " network" device-type
   nic-mac 6 encode-bytes " local-mac-address" property
-  " net" nic-alias
+  device-alias-xt if cur-phandle " net" device-alias-xt execute then
   quiesce-add-xt ?dup if cur-phandle swap execute then
 ;

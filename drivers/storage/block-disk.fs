@@ -20,10 +20,8 @@ headerless
   $find if exit then 2drop 0
 ;
 
-" find-dev"         (find-xt) value find-dev-xt
 " active-package"   (find-xt) value active-pkg-xt
-" get-package-path" (find-xt) value get-pkg-path-xt
-" (property)"       (find-xt) value (property)-xt
+" disk-aliases"     (find-xt) value disk-aliases-xt
 " (load-dev)"       (find-xt) value (load-dev)-xt
 
 : cur-phandle ( -- ph | 0 )
@@ -140,46 +138,15 @@ external
 
 headerless
 
-0 value aliases-ph
-create name-buf d# 12 allot
-0 value /name
-
-: alias? ( name len -- flag )
-  aliases-ph get-package-property if false else 2drop true then
-;
-
-: add-alias ( path len name len -- )
-  2dup alias? if 2drop 2drop exit then
-  2swap encode-string 2swap aliases-ph (property)-xt execute
-;
-
-: unit-name ( n -- str len )
-  " unit-alias" $call-parent           ( n str len )
-  8 min dup to /name name-buf swap move
-  base @ >r decimal
-  <# u#s u#>
-  r> base !
-  4 min dup >r name-buf /name + swap move
-  name-buf /name r> +
-;
-
-: add-aliases ( -- )
-  find-dev-xt 0= get-pkg-path-xt 0= or (property)-xt 0= or if exit then
-  " /aliases" find-dev-xt execute 0= if exit then
-  to aliases-ph
-  0 begin dup unit-name alias? while 1+ repeat
-  cur-phandle get-pkg-path-xt execute  ( n path len )
-  2dup 4 roll unit-name add-alias
-  2dup " hd" add-alias " disk" add-alias
-;
-
 : disk-init ( -- )
   " reg" cur-phandle get-package-property if exit then
   decode-int to unit 2drop
   " disk" device-name
   " block" device-type
   get-info
-  add-aliases
+  disk-aliases-xt if
+    cur-phandle " unit-alias" $call-parent false disk-aliases-xt execute
+  then
 ;
 
 disk-init

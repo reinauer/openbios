@@ -96,8 +96,7 @@ headerless
 " iow!"               (find-xt) value iow!-xt
 " active-package"     (find-xt) value active-pkg-xt
 " find-dev"           (find-xt) value find-dev-xt
-" get-package-path"   (find-xt) value get-pkg-path-xt
-" (property)"         (find-xt) value (property)-xt
+" disk-aliases"       (find-xt) value disk-aliases-xt
 " (is-user-word)"     (find-xt) value is-user-word-xt
 " is-call-parent"     (find-xt) value is-call-parent-xt
 " evaluate"           (find-xt) value evaluate-xt
@@ -971,8 +970,8 @@ false value pio-write?
     execute
   else
     2drop
-    2 cells alloc-mem dup 2 cells 0 fill to ide-gstate
-    -1 ide-gstate cell+ !
+    1 cells alloc-mem to ide-gstate
+    -1 ide-gstate !
     is-user-word-xt ?dup if
       " (ide-gstate)" ['] (get-ide-gstate) 3 pick execute
       drop
@@ -989,55 +988,6 @@ false value pio-write?
     " dma-map-out" 2 pick execute
     " dma-sync"    2 pick execute
     drop
-  then
-;
-
-0 value ia-aph
-
-: ide-set-alias-if-missing ( path-a path-l alias-a alias-l -- )
-  " /aliases" find-dev-xt ?dup if execute else 2drop false then if
-    to ia-aph
-    2dup ia-aph get-package-property if
-      2swap encode-string 2swap ia-aph
-      (property)-xt ?dup if execute else drop 2drop 2drop then
-    else
-      2drop 2drop 2drop
-    then
-  else
-    2drop 2drop
-  then
-;
-
-0 value ia-path
-0 value ia-plen
-0 value ia-num
-0 value ia-buf
-0 value ia-dlen
-0 value ia-cd?
-
-: ide-register-drive-aliases ( path-a path-l is-cd? -- )
-  to ia-cd?
-  to ia-plen to ia-path
-  ide-ensure-gstate
-  dup @ to ia-num
-  ia-num 1+ swap !
-
-  d# 16 alloc-mem to ia-buf
-  " ide" ia-buf swap move
-  base @ >r decimal
-  ia-num <# u#s u#>
-  r> base !
-  d# 12 min to ia-dlen
-  ia-buf 3 + ia-dlen move
-  ia-path ia-plen ia-buf ia-dlen 3 + ide-set-alias-if-missing
-  ia-buf d# 16 free-mem
-
-  ia-cd? if
-    ia-path ia-plen " cd" ide-set-alias-if-missing
-    ia-path ia-plen " cdrom" ide-set-alias-if-missing
-  else
-    ia-path ia-plen " hd" ide-set-alias-if-missing
-    ia-path ia-plen " disk" ide-set-alias-if-missing
   then
 ;
 
@@ -1133,10 +1083,8 @@ false value pio-write?
       quiesce-add-xt ?dup if
         cur-phandle swap execute
       then
-      cur-phandle get-pkg-path-xt ?dup if
-        execute drv-type type-atapi = ide-register-drive-aliases
-      else
-        drop
+      disk-aliases-xt ?dup if
+        >r cur-phandle " ide" drv-type type-atapi = r> execute
       then
       finish-device
     else
@@ -1179,7 +1127,7 @@ false value pio-write?
   to pb-ctl0
   to pb-io0
 
-  ide-ensure-gstate cell+ dup @ -1 = if
+  ide-ensure-gstate dup @ -1 = if
     pb-first swap !
   else
     drop
@@ -1188,7 +1136,7 @@ false value pio-write?
   2 0 do
     i 0= if pb-io0 pb-ctl0 else pb-io1 pb-ctl1 then
     to pb-ctl to pb-io
-    ide-ensure-gstate cell+ dup @ dup to pb-cidx 1+ swap !
+    ide-ensure-gstate dup @ dup to pb-cidx 1+ swap !
     pb-io 0<> if
       pb-io ide-reg-status + do-ioc@ h# ff <> if
         new-device
