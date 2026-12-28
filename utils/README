@@ -9,6 +9,12 @@ and demonstrates how an operating system can use the OpenFirmware
 client interface. This example should work on PPC and x86 without
 changes.
 
+forth-gdb.py
+------------
+
+Commands for gdb to set breakpoints at Forth words and to look at the Forth
+stacks. See Documentation/README.debugger.
+
 gen-fonts.py
 ------------
 
