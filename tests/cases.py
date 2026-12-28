@@ -4857,6 +4857,42 @@ def test_sun_paths(t, _):
                   path)
 
 
+@case('softint', params=lambda m: ('reset',)
+      if m.name == 'sparc64-sun4u' else ())
+def test_softint(t, _):
+    """A software interrupt that a system leaves pending, and a reset."""
+    code = [0x9190200f,                 # wrpr  0xf, %pil
+            0x92102001,                 # mov   1, %o1
+            0x932a700a,                 # sllx  %o1, 10, %o1
+            0xad826000,                 # wr    %o1, 0, %softint
+            0x1100003c,                 # sethi %hi(0xf000), %o0
+            0x941021fe,                 # mov   0x1fe, %o2
+            0x90122020,                 # or    %o0, 0x20, %o0
+            0x952ab020,                 # sllx  %o2, 0x20, %o2
+            0x9012000a,                 # or    %o0, %o2, %o0
+            0x13080000,                 # sethi %hi(0x20000000), %o1
+            0xd2f202a0,                 # stxa  %o1, [%o0] 0x15
+            0x10800000, 0x01000000]     # ba    .
+    base = 0x200000
+    program = b'\x7fELF' + bytes([2, 2, 1]) + bytes(9) + \
+        struct.pack('>HHIQQQIHHHHHH', 2, 43, 1, base, 64, 0, 0,
+                    64, 56, 1, 0, 0, 0) + \
+        struct.pack('>IIQQQQQQ', 1, 7, 0x80, base, base, 4 * len(code),
+                    4 * len(code), 0x2000)
+    program = program.ljust(0x80, b'\0') + \
+        b''.join(struct.pack('>I', word) for word in code)
+    with t.boot(reset=True) as c:
+        c.command('hex')
+        for n in range(0, len(program), 4):
+            c.command('%x load-base %x + l!' %
+                      (int.from_bytes(program[n:n + 4], 'big'), n))
+        c.command('init-program')
+        equal(number(c, 'load-state >ls.entry @'), base, 'entry')
+        start = len(c.log)
+        c.send('go')
+        c.wait(re.compile(rb'(?s)go.*OpenBIOS.*[\r\n]0 > $'), 30, start)
+
+
 @case('pci-binding', 'pci')
 def test_pci_binding(t):
     """The nodes of PCI devices describe what is in their registers."""

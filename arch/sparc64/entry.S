@@ -262,6 +262,9 @@ lowmem:
         setx    va_shift, %g7, %g1
         stx     %g2, [%g1]
 
+        /* A reset can leave software interrupts of the old system pending. */
+        wr      %g0, -1, %clear_softint
+
         /* Finally, turn on traps so that we can call c-code. */
 	wrpr    %g0, (PSTATE_PRIV|PSTATE_PEF|PSTATE_IE), %pstate
 
