@@ -146,7 +146,9 @@ com1: enabled=1, mode=term, dev={port}
                         data = os.read(fd, 4096)
                         print(data.decode('latin1'), end='', flush=True)
                         out.extend(data)
-                        if b'OF Hype Linux ready' in out and not sent:
+                        # The shell drops what arrives before its prompt
+                        ready = out.find(b'OF Hype Linux ready')
+                        if ready >= 0 and b'# ' in out[ready:] and not sent:
                             for ch in b'cat /sys/block/vda/size && uname -a\r':
                                 os.write(fd, bytes([ch]))
                                 time.sleep(0.045)
