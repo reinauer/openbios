@@ -13,7 +13,7 @@ case $1 in
     *) usage ;;
 esac
 mkdir -p "$2"
-docker run --rm -i -e SUN4V_REAL="${SUN4V_REAL:-0}" -v "$(cd "$2" && pwd):/out" \
+docker run --rm -i -v "$(cd "$2" && pwd):/out" \
     -v "$(cd "$(dirname "$0")/../../hypervisor" && pwd):/hype:ro" \
     -v "$(cd "$(dirname "$0")" && pwd):/src:ro" debian:13 sh -es -- "$1" <<'BUILD'
 export DEBIAN_FRONTEND=noninteractive
@@ -90,14 +90,6 @@ sparc64)
     # SPARC __O_TMPFILE. Keep the kernel's uniqueness check intact.
     if grep -q '^SUBLEVEL = 122$' Makefile; then
         sed -i '/^#define FMODE_NONOTIFY[[:space:]]/s/1 << 25/1U << 30/' include/linux/fs.h
-    fi
-    # Stock Niagara bypasses real translations. The patched emulator
-    # supports the original Linux real-address ASIs and TLB refills.
-    if [ "$SUN4V_REAL" != 1 ]; then
-        sed -i -e 's/ASI_PHYS_USE_EC/ASI_N/g' \
-               -e 's/ASI_QUAD_LDD_PHYS_4V/ASI_NUCLEUS_QUAD_LDD/g' \
-            arch/sparc/include/asm/tsb.h arch/sparc/kernel/tsb.S \
-            arch/sparc/kernel/sun4v_tlb_miss.S
     fi
     cp /src/sun4v-io.c /hype/guest.h drivers/tty/hvc/
     echo 'obj-y += sun4v-io.o' >>drivers/tty/hvc/Makefile

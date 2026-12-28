@@ -101,10 +101,8 @@ NODE_METHODS(hostdisk2) = {
 
 #ifdef CONFIG_SPARC64
 #define LINUX_MB 64
-#define LINUX_EXCLUSIVE (!sun4v_preemptible())
 #else
 #define LINUX_MB 128
-#define LINUX_EXCLUSIVE 1
 #endif
 static unsigned long kernel_size, dtb_size;
 
@@ -119,13 +117,14 @@ static void linux_domain(void)
 	    d->size != LINUX_MB * MIB)
 		return push_str(LINUX_MB == 64 ? "Need a fresh 64 MiB host-owned domain" :
 				"Need a fresh 128 MiB host-owned domain");
-	/* Only the full Niagara switch saves live Linux register banks
-	 * and per-domain timer state across every scheduling point. */
-	if (LINUX_EXCLUSIVE) {
-		for (unsigned int i = 0; i < DOMAINS; i++)
-			if (domains[i].cpu.boot)
-				return push_str("Linux domain already exists");
-	}
+#ifdef CONFIG_SPARC64
+	if (!sun4v_preemptible() || !sun4v_real_tlb())
+		return push_str("Need sun4v HSTICK and real TLB support");
+#else
+	for (unsigned int i = 0; i < DOMAINS; i++)
+		if (domains[i].cpu.boot)
+			return push_str("Linux domain already exists");
+#endif
 	d->cpu.boot = 1;
 	hype_start(d);
 	d->cpu.preempted = 1;

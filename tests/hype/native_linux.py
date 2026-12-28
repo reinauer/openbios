@@ -9,7 +9,7 @@ import time
 from ports import Console, ConsoleError, PROMPT, host_resources, machine
 
 
-def check(vm, arch, require_preemption=False, dual=False):
+def check(vm, arch, dual=False):
     def host(cmd, token):
         result = vm.command(cmd, 45)
         if token not in result:
@@ -95,13 +95,9 @@ def check(vm, arch, require_preemption=False, dual=False):
         if not re.search(r'preemptions=[1-9]', vm.command('2 show-registers')):
             raise ConsoleError('second Linux guest was never preempted')
     registers = vm.command('1 show-registers', 20)
-    if arch == 'sparc64' and require_preemption and 'timer=hstick' not in registers:
-        raise ConsoleError('no independent timer on Niagara')
-    if arch == 'sparc64' and not require_preemption:
-        # Stock Niagara only yields on console polls and disk requests.
-        if not re.search(r'exits=[1-9]', registers):
-            raise ConsoleError('no sun4v mailbox exits')
-    elif not re.search(r'preemptions=[1-9]', registers):
+    if arch == 'sparc64' and 'timer=hstick real-tlb=yes' not in registers:
+        raise ConsoleError('missing Niagara timer or real translations')
+    if not re.search(r'preemptions=[1-9]', registers):
         raise ConsoleError('no Linux timer exits')
     for i in (1, 2):
         host(f'{i} stop-domain', 'Domain stopped')
@@ -112,8 +108,6 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('-b', '--build', type=Path, default=Path('obj-ports'))
     parser.add_argument('arch', choices=['arm64', 'riscv64', 'ppc64', 'sparc64'])
-    parser.add_argument('--require-preemption', action='store_true',
-                        help='also require Linux timer exits on Niagara')
     parser.add_argument('--dual', action='store_true',
                         help='exercise two Linux domains on patched Niagara')
     parser.add_argument('kernel', type=Path)
@@ -133,7 +127,7 @@ def main():
         with host_resources(cmd, args.arch, temp, disk, args.kernel, disk2) as command, Console(command) as vm:
             try:
                 check(vm, {'arm64': 'aarch64', 'ppc64': 'ppc64le'}.get(args.arch, args.arch),
-                      args.require_preemption or args.dual, args.dual)
+                      args.dual)
             finally:
                 print(vm.text())
         contents[1024:1030] = b'OFHYPE'

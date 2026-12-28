@@ -29,6 +29,7 @@ struct hype_arch {
 };
 #ifdef CONFIG_SPARC64
 int sun4v_preemptible(void);
+int sun4v_real_tlb(void);
 #endif
 void native_linux_init(struct hype_pages *p, unsigned long dtb);
 const char *native_linux_exit(struct hype_pages *p, int exit);

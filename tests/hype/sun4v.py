@@ -38,6 +38,7 @@ def check(vm, sectors):
     expect('d# 64 mb create-domain', 'Created domain 1')
     expect('1 attach-disk /hostdisk', 'Attached disk')
     expect('1 start-domain', 'Domain started')
+    expect('1 show-registers', 'timer=hstick real-tlb=yes')
     expect('1 console', 'OF Hype guest')
     expect('" disk" open-dev constant di', ' ok')
     expect(f'h# 400000 0 h# {sectors:x} " read-blocks" di $call-method .',

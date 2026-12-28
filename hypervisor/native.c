@@ -233,11 +233,11 @@ void hype_dump(const struct domain *d, char *message, unsigned int length)
 {
 #ifdef CONFIG_SPARC64
 	const char *timer = d->service ? "none" :
-			    sun4v_preemptible() ? "hstick" :
-			    d->cpu.boot ? "cooperative" : "guest-tick";
+			    sun4v_preemptible() ? "hstick" : "guest-tick";
 
-	snprintf(message, length, "pc=%lx value=%lx timer=%s\n",
-		 d->cpu.arch.pc, d->cpu.arch.value, timer);
+	snprintf(message, length, "pc=%lx value=%lx timer=%s real-tlb=%s\n",
+		 d->cpu.arch.pc, d->cpu.arch.value, timer,
+		 sun4v_real_tlb() ? "yes" : "no");
 #else
 	snprintf(message, length, "pc=%lx value=%lx\n",
 		 d->cpu.arch.pc, d->cpu.arch.value);

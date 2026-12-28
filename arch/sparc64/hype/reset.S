@@ -5,6 +5,8 @@ _start:
 	wrpr %g0, 4, %pstate
 	wrpr %g0, 0, %tl
 	wrpr %g0, 0, %gl
+	! Leave RED state with HPRIV and the required T1 bit 11 set.
+	wrhpr %g0, 0x804, %hpstate
 	wrpr %g0, 0, %cwp
 	wrpr %g0, 6, %cleanwin
 	wrpr %g0, 6, %cansave

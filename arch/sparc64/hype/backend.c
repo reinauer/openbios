@@ -11,6 +11,25 @@ const char native_name[] = "sun4v";
 extern int sun4v_enter(struct hype_arch *);
 
 static int hstick = -1;
+static int real_tlb;
+
+/* T1 Tag Read bit 60 distinguishes real and virtual translations.
+ * Use a scratch slot before installing the first guest mappings. */
+static int probe_real_tlb(void)
+{
+	unsigned long tag, slot = 62 * 8;
+
+	asm volatile("stxa %%g0,[%1] 0x58; stxa %2,[%3] 0x5d; membar #Sync;"
+		     "ldxa [%4] 0x5e,%0; stxa %%g0,[%4] 0x5d; membar #Sync"
+		     : "=&r"(tag) : "r"(0x30UL), "r"((1UL << 63) | 0x100),
+		       "r"(slot | 0x600), "r"(slot) : "memory");
+	return (tag >> 60) & 1;
+}
+
+int sun4v_real_tlb(void)
+{
+	return real_tlb;
+}
 
 static unsigned long stick(void)
 {
@@ -54,8 +73,10 @@ const char *native_probe(void)
 	asm volatile("rdhpr %%hpstate, %0" : "=r"(state));
 	if (!(state & 4))
 		return "Need hyperprivileged mode";
-	if (hstick < 0)
+	if (hstick < 0) {
 		hstick = probe_hstick();
+		real_tlb = probe_real_tlb();
+	}
 	return NULL;
 }
 
