@@ -17,15 +17,45 @@ hypervisor RAM at 0x100000. The reset vector jumps there directly.
 No external OpenBoot or Oracle hypervisor image is needed.
 
 Check for `sun4v` and follow the [shared guide](../user-guide.md).
-The monitor installs guest virtual translations in both TLBs at
-entry and clears them on return. It uses 4 MiB entries for domains
-and 8 KiB entries for the mapping test. The guest flushes register
-windows before yielding with `ta 0xfd`. The tick handler also saves
-interrupted state and uses `ta 0xfe` to return control to the host.
-The guest must keep interrupts enabled and the firmware trap table
-intact. This mechanism cannot preempt an arbitrary kernel. The
-[persistent disk](../user-guide.md#use-a-persistent-image-in-qemu)
+The [persistent disk](../user-guide.md#use-a-persistent-image-in-qemu)
 works from both firmware and Linux.
+
+## Choose the emulator
+
+Use [reinauer/qemu on the niagara branch](https://github.com/reinauer/qemu/tree/niagara)
+for Linux and independent preemption. The branch starts at QEMU
+v11.2.0. Run these commands from the OpenBIOS checkout, skipping
+the clone if the sibling checkout already exists.
+
+```sh
+git clone -b niagara https://github.com/reinauer/qemu.git ../qemu-of-hype
+(cd ../qemu-of-hype && mkdir -p build && cd build && \
+    ../configure --target-list=sparc64-softmmu --disable-docs && \
+    ninja qemu-system-sparc64)
+export PATH="$PWD/../qemu-of-hype/build:$PATH"
+```
+
+To check QEMU alone, run the reset ROM test with SPARC64 GNU binutils
+on PATH. It needs neither Linux nor OpenBIOS.
+
+```sh
+(cd ../qemu-of-hype/build && ./pyvenv/bin/meson test --no-rebuild func-sparc64-niagara)
+```
+
+After a guest has run, use `1 show-registers`. Expect
+`timer=hstick real-tlb=yes`. The firmware checks HINTP after a
+comparator match and reads back a real DTLB tag at startup.
+
+Stock QEMU 11.2.0 routes the match to a guest software interrupt
+and bypasses real translations. It supports the firmware tests
+with `timer=guest-tick real-tlb=no`. The firmware guest handles
+TICK and calls the monitor with `ta 0xfe`. A guest that masks
+interrupts can hold the CPU. `linux-domain` rejects this configuration.
+
+HSTICK raises hyperprivileged trap 0x5e independently of the guest's
+interrupt mask and PIL. The monitor saves the register windows, global
+banks, trap stack and floating point registers without using the guest
+stack. It preserves both PCs for delayed branches. Linux retains STICK.
 
 ## Linux shell and virtio disk
 
@@ -56,9 +86,34 @@ The root filesystem is in RAM. Omit both `--disk` and `attach-disk`
 to run without a disk.
 
 Press **Ctrl-]** to detach. Use `1 stop-domain`, `1 start-domain` and
-`1 console` to resume. Press Enter to redraw the prompt. Linux yields
-on console polling and disk operations. A stalled kernel can still
-hold the CPU. Shell job control is unavailable.
+`1 console` to resume. Press Enter to redraw the prompt. Run
+`tty` to check the controlling terminal and `date -u` to check the RTC.
+
+### Run two Linux guests
+
+Start a fresh session with two different host images. Reuse the first
+disk and kernel from the previous example. Create the second disk once.
+
+```sh
+python3 -c 'open("obj-ports/sun4v-2.raw", "xb").truncate(16 << 20)'
+python3 tests/hype/ports.py -i sparc64 --kernel obj-ports/linux/sparc64.Image \
+    --disk obj-ports/sun4v.raw --disk2 obj-ports/sun4v-2.raw
+```
+
+Create and start domain 1 as above. Detach with **Ctrl-]** and leave
+it running. At the host prompt, give the second domain its own disk.
+
+```forth
+d# 64 mb create-domain
+2 attach-disk /hostdisk2
+2 linux-domain
+2 console
+```
+
+Each domain gets its own copy of the kernel and initramfs. The monitor
+time-slices both on one strand. Detach to inspect `show-domains`,
+`1 show-registers` and `2 show-registers`. The preemption counters
+should advance while the guests are busy.
 
 ## Native Linux test
 
@@ -69,6 +124,15 @@ separate firmware boot and reboot test.
 ```sh
 python3 tests/hype/native_linux.py sparc64 obj-ports/linux/sparc64.Image
 python3 tests/hype/sun4v.py obj-ports/linux/sparc64.Image
+```
+
+On patched Niagara, exercise the masked spin loop, real memory access
+and the first out-of-range page. Then boot two shells and check the
+clock, private files, disks and timer exits.
+
+```sh
+python3 tests/hype/sun4v_preempt.py
+python3 tests/hype/native_linux.py --dual sparc64 obj-ports/linux/sparc64.Image
 ```
 
 For a different firmware build directory, pass `-b DIRECTORY` to
@@ -95,23 +159,23 @@ and prints `PASS sun4v Linux PID 1, timer and PROM reboot`.
 ### Scope and limitations
 
 * The supplied single-strand kernel uses a [test transport](../../../tests/hype/sun4v-io.c)
-  for `hvc0` and the Linux virtio-blk driver. The host handles a
-  notification before resuming the guest. The guest schedules
-  completions locally. There are no external device interrupts.
-  A kernel without this transport lacks these devices. The RTC can
-  report an unsupported `tod_get` call.
-* The monitor implements a subset of sun4v fast and core calls using
-  `ta 0x80` and `ta 0xff`. The kernel registers two context-zero
-  translation storage buffers for 8 KiB and 4 MiB pages. The monitor
-  checks the guest addresses and uses one transient slot in each TLB.
-* QEMU Niagara lacks real-address TTE translation. The monitor relies
-  on the Linux 6.12 page table and per-CPU layouts to walk cold
-  mappings. It returns missing-page and write-protection faults to
-  the kernel, including faults during register window handling.
-  The build redirects Linux page table and TSB accesses through
-  the pinned context-zero identity mappings. Use only trusted test
-  images. Physical accesses in this emulator do not provide isolation
-  between untrusted guests.
+  for `hvc0` and the Linux virtio-blk driver. The console uses sun4v
+  character calls. Disk registers use the OF Hype mailbox. The guest
+  schedules completions locally. There are no external device interrupts.
+  A distribution kernel would need additional device support.
+* The monitor handles two context-zero translation storage buffers
+  for 8 KiB and 4 MiB pages. It forwards cold misses and protection
+  faults to the guest. The guest walks its own tables and requests
+  temporary mappings with `mmu_map_addr` (`ta 0x83`).
+* Patched Niagara separates guest real addresses from host physical
+  addresses. The monitor refills real mappings in 4 MiB units inside
+  domain RAM and invalidates them on exit. Linux uses its original real-address loads.
+  Use trusted guests. Hostile guest isolation is unverified.
+* The QEMU loader, UART and read-only RTC addresses belong to this
+  board model. The tests exercise one strand and 64 MiB per Linux
+  domain. Booting a physical T1 would require platform bring-up.
+* For the hardware rules, see the [T1 processor supplement, chapter 13](https://0x04.net/~mwk/doc/sparc/UST1-UASuppl-current-draft-HP-EXT.pdf#page=228)
+  and the [UltraSPARC architecture trap table](https://0x04.net/~mwk/doc/sparc/UA2005-current-draft-HP-EXT.pdf#page=517).
 * In Debian Linux 6.12.122, SPARC `__O_TMPFILE` collides with
   `FMODE_NONOTIFY`. The build moves the internal flag in the
   disposable source tree.

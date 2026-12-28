@@ -36,7 +36,9 @@ second guest and checks for a nonzero timer count. The disk test checks
 the exact contents of a temporary image after a sector write, restarts
 QEMU and reads it back in a new domain.
 
-To test Linux, install Docker and `dtc` and run the following commands.
+For Linux, install Docker and `dtc`. For SPARC64 put the
+[Niagara build](architectures/sparc64.md#choose-the-emulator) and
+SPARC64 cross toolchain on PATH first.
 
 ```sh
 for arch in ppc64 arm64 riscv64 sparc64; do
@@ -47,9 +49,10 @@ done
 
 The test checks the architecture, a timed sleep, the virtio disk size,
 a write to a temporary backing image and resuming the shell after
-switching to another firmware domain. It checks timer exits on POWER9,
-Arm64 and RV64. SPARC64 requires the Niagara cross toolchain and
-checks cooperative mailbox exits.
+switching to another firmware domain. It checks timer exits on all four
+architectures. Follow the
+[patched Niagara tests](architectures/sparc64.md#native-linux-test)
+for masked preemption, real-address translations and two Linux domains.
 
 The separate [sun4v test](architectures/sparc64.md#native-linux-test)
 checks hypercall argument validation, both translation buffer sizes,

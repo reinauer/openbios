@@ -54,12 +54,11 @@ A successful test exercises these transitions only.
 The non-PC ports share `native.c`. A guest can exit at a deliberate
 call or on a timer interrupt. POWER9 uses HDEC, Arm uses the EL2
 physical timer and RV64 sets the supervisor deadline via OpenSBI.
-Niagara's guest vector saves the interrupted context and flushes its
-register windows before calling the monitor. This requires a working
-guest trap table and enabled interrupts. [Niagara Linux](architectures/sparc64.md#linux-shell-and-virtio-disk)
-installs its own trap table. Its console and disk drivers yield through
-the mailbox. Linux owns STICK and can run between polls without a host
-timer deadline.
+[Niagara](architectures/sparc64.md#choose-the-emulator) probes HINTP
+to distinguish independent HSTICK delivery from stock QEMU's guest
+timer. With HSTICK the monitor switches the full guest state on
+interrupts and mailbox calls. On stock QEMU firmware guests use a
+guest TICK handler. Linux requires both HSTICK and real translations.
 
 One vCPU runs at a time. The monitor polls runnable domains while
 waiting for input. The disk service runs synchronously on demand.

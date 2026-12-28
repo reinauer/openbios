@@ -15,7 +15,7 @@ Look for `status` set to `okay` and `unmapped read trapped ok.` in the
 test output. If the probe reports `disabled`, read the `reason` property.
 The firmware prompt remains usable.
 
-Timer exits let you detach even from a busy Forth loop. On Niagara
+Timer exits let you detach even from a busy Forth loop. On stock Niagara
 this requires the supplied guest interrupt handler and enabled interrupts.
 Check `1 show-registers` for the number of preemptions.
 
@@ -70,7 +70,7 @@ destruction.
 | `1 2 serve-disk` | Dedicate domain 1 to serving a 16 MiB RAM disk to domain 2. |
 | `1 attach-disk virtio0` (x86 only) | Give a new or reset domain read/write access to a host block device. |
 | `1 attach-disk /hostdisk` | Attach the writable image supplied to the non-PC QEMU launcher. |
-| `1 linux-domain` | Start a fresh 128 MiB domain using the POWER9, Arm64 or RV64 test kernel. |
+| `1 linux-domain` | Start a fresh Linux domain with 64 MiB on Niagara or 128 MiB on POWER9, Arm64 or RV64. |
 | `1 2 link-network` | Connect two cold domains with a private Ethernet link. |
 | `1 unlink-network` | Disconnect both ports. |
 | `1 start-domain` | Boot the embedded image on first use or resume a stopped session. |
@@ -234,8 +234,10 @@ d# 64 mb create-domain
 
 In the guest, open `" disk" open-dev` as in the disposable disk example.
 Use a nonempty regular file smaller than 2 TiB with a whole number of
-512-byte sectors. Only one domain can attach the host disk. Stop and
-destroy that domain before assigning the disk elsewhere.
+512-byte sectors. Each image has one owner. Stop and destroy that
+domain before reassigning its disk. For a second guest, add
+`--disk2 other.raw` alongside `--disk` and use `2 attach-disk /hostdisk2`.
+The files must be distinct. These options belong to the non-PC launcher.
 
 For SPARC64 Linux, follow the [Niagara shell guide](architectures/sparc64.md#linux-shell-and-virtio-disk).
 Its 64 MiB domain uses a different loader.
