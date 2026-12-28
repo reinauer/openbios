@@ -7,7 +7,7 @@ if [ x"$1" = x -o "$1" = "-help" ]; then
   printf "Add \"unix-\" prefix to compile openbios-unix executable (native only)\n"
   printf "Add \"builtin-\" prefix to compile openbios-builtin executables\n\n"
   printf "Without prefixes, builtin and unix targets are selected\n\n"
-  printf "Special targets: qemu-ppc qemu-ppc64 xbox-x86 riscv-server-ref visionfive2 hype-amd64 hype-ppc64 hype-sparc64 hype-arm64 hype-riscv64\n\n"
+  printf "Special targets: qemu-ppc qemu-ppc64 xbox-x86 eve-amd64 riscv-server-ref visionfive2 hype-amd64 hype-ppc64 hype-sparc64 hype-arm64 hype-riscv64\n\n"
   printf "Example: $0 builtin-sparc32 unix-amd64 builtin-amd64\n"
   exit 0
 fi
@@ -174,7 +174,7 @@ fi
 target_list=""
 for target in $*; do
     case $target in
-        unix-*|builtin-*|plain-*|qemu-ppc|qemu-ppc64|xbox-x86|riscv-server-ref|visionfive2|hype-amd64|hype-ppc64|hype-sparc64|hype-arm64|hype-riscv64)
+        unix-*|builtin-*|plain-*|qemu-ppc|qemu-ppc64|xbox-x86|eve-amd64|riscv-server-ref|visionfive2|hype-amd64|hype-ppc64|hype-sparc64|hype-arm64|hype-riscv64)
         target_list="$target_list $target"
         ;;
         cross-*)
@@ -213,6 +213,7 @@ for ARCH in $arch_list; do
     plain="no"
     qemu="no"
     xbox="no"
+    eve="no"
     hype="no"
     cross="no"
 
@@ -238,6 +239,10 @@ for ARCH in $arch_list; do
             ;;
             xbox-x86)
             xbox="yes"
+            ;;
+            eve-amd64)
+            builtin="yes"
+            eve="yes"
             ;;
             hype-amd64|hype-ppc64|hype-sparc64|hype-arm64|hype-riscv64)
             builtin="yes"
@@ -389,7 +394,15 @@ for ARCH in $arch_list; do
                 cat "$SRCDIR/configs/hype-serial_defconfig"
                 config_set_y CONFIG_HYPE_SERIAL
                 ;;
-            *) cat "$SRCDIR/configs/${ARCH}_defconfig" ;;
+            *)
+                # No card fits into an Xbox or a Pixelbook (eve)
+                if [ "$xbox" = "yes" -o "$eve" = "yes" ]; then
+                    grep -v CONFIG_DRIVER_LSI_53C810 \
+                        "$SRCDIR/configs/${ARCH}_defconfig"
+                else
+                    cat "$SRCDIR/configs/${ARCH}_defconfig"
+                fi
+                ;;
         esac
         echo ""
         echo "# Target selection"
