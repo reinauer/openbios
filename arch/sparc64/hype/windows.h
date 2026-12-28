@@ -13,6 +13,9 @@ vectors:
 	ba guest_tick
 	 nop
 #else
+	.org vectors + 0x5e*32
+	ba sun4v_hstick
+	 nop
 	.org vectors + 0x64*32
 	ba sun4v_imiss
 	 nop

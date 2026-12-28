@@ -13,7 +13,12 @@ struct hype_pages;
  * defines the register layout after it. */
 struct hype_arch {
 	unsigned long pc, value, cause, address;
+#ifdef CONFIG_SPARC64
+	/* Asynchronous exits include all eight live register windows. */
+	unsigned long saved[256];
+#else
 	unsigned long saved[128];
+#endif
 	unsigned long timed, deadline;
 	struct hype_pages *linux_guest;
 #ifdef CONFIG_RISCV64

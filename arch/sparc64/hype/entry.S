@@ -1,4 +1,4 @@
-/* Hyperprivileged monitor with a single guest window. See COPYING. */
+/* Niagara hyperprivileged monitor. See COPYING. */
 #include "../../../hypervisor/native.h"
 #include "state.h"
 	.register %g2, #scratch
@@ -22,7 +22,9 @@ sun4v_enter:
 	stx %o4, [%o0 + SLOT(HV_HOST_CWP)]
 	ldx [%o0 + 8], %o1
 	ldx [%o0 + SLOT(HV_TBA)], %o4
-	brz %o4, 1f
+	ldx [%o0 + SLOT(HV_TL)], %o3
+	or %o4, %o3, %o5
+	brz %o5, 1f
 	 nop
 	wrpr %o4, 0, %tba
 	ldx [%o0 + SLOT(HV_CLEANWIN)], %o4
@@ -53,6 +55,9 @@ sun4v_enter:
 	mov 12, %o5
 	stxa %o5, [%g0] 0x45
 	membar #Sync
+	ldx [%o0 + SLOT(HV_TL)], %o4
+	brnz %o4, resume_hstick
+	 nop
 	wrpr %g0, 1, %tl
 	wrhpr %g0, 0, %htstate
 	rdpr %cwp, %o4
@@ -257,6 +262,7 @@ sun4v_call:
 	ba done_guest
 	 mov TEST_CALL, %o1
 #include "tsb.h"
+#include "hstick.h"
 sun4v_miss:
 	mov 0x20, %o0
 	ldxa [%o0] 0x4f, %o0
@@ -279,11 +285,13 @@ done_guest:
 	stx %o4, [%o0 + SLOT(HV_WSTATE)]
 	rd %asr25, %o4
 	stx %o4, [%o0 + SLOT(HV_STICK)]
-	! The monitor owns TICK and rearms it on firmware entry.
-	! Only replay the guest's interrupt sources, including STICK.
+	! Suppress the fallback firmware TICK but retain guest interrupts
+	! on an independent hypervisor timer exit.
 	rd %softint, %o4
-	andn %o4, 1, %o4
-	stx %o4, [%o0 + SLOT(HV_SOFTINT)]
+	ldx [%o0 + SLOT(HV_TL)], %o5
+	brz,a %o5, 1f
+	 andn %o4, 1, %o4
+1:	stx %o4, [%o0 + SLOT(HV_SOFTINT)]
 	mov 16, %o5
 	ldxa [%o5] 0x21, %o4
 	stx %o4, [%o0 + SLOT(HV_SECONDARY)]

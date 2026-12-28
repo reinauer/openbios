@@ -10,11 +10,48 @@ _Static_assert(__builtin_offsetof(struct hype_arch, saved) == 32,
 const char native_name[] = "sun4v";
 extern int sun4v_enter(struct hype_arch *);
 
+static int hstick = -1;
+
+static unsigned long stick(void)
+{
+	unsigned long value;
+
+	asm volatile("rd %%asr24, %0" : "=r"(value));
+	return value & (~0UL >> 1);
+}
+
+static void disarm_hstick(void)
+{
+	asm volatile("wrhpr %0, 0, %%hstick_cmpr; wrhpr %%g0, 0, %%hintp"
+		     :: "r"(1UL << 63));
+}
+
+/* Probe with hyperprivileged interrupts masked. Older QEMU sends
+ * HSTICK to the guest STICK softint instead of setting HINTP.HSP. */
+static int probe_hstick(void)
+{
+	unsigned long start = stick(), pending, soft;
+
+	asm volatile("wrhpr %0, 0, %%hstick_cmpr" :: "r"(start + 10000));
+	do {
+		asm volatile("rdhpr %%hintp, %0; rd %%softint, %1"
+			     : "=r"(pending), "=r"(soft));
+	} while (!(pending & 1) && !(soft & (1UL << 16)) &&
+		 stick() - start < 1000000);
+	disarm_hstick();
+	asm volatile("wr %%g0, %0, %%clear_softint" :: "r"(1UL << 16));
+	return pending & 1;
+}
+
 const char *native_probe(void)
 {
 	unsigned long state;
 	asm volatile("rdhpr %%hpstate, %0" : "=r"(state));
-	return state & 4 ? NULL : "Need hyperprivileged mode";
+	if (!(state & 4))
+		return "Need hyperprivileged mode";
+	if (hstick < 0)
+		hstick = probe_hstick();
+	return NULL;
 }
 
 /* QEMU Niagara does not emulate real TTEs. Install VA translations in
@@ -34,6 +71,7 @@ int native_enter(struct hype_arch *s, unsigned long ram, unsigned long bytes)
 	struct hype_uart *u = &p->uart;
 	unsigned long count = bytes ? bytes >> 22 : 2;
 	unsigned long valid = (1UL << 63) | 0x100;
+	int independent = hstick > 0 && (s->timed || p->boot);
 	int result;
 
 	if (bytes) {
@@ -52,7 +90,9 @@ int native_enter(struct hype_arch *s, unsigned long ram, unsigned long bytes)
 	}
 	/* A kernel entered from the firmware prompt can replace the
 	 * cooperative tick handler. Stop arming TICK after TSB setup. */
-	if (s->timed && !s->saved[HV_TSB_8K]) {
+	if (independent) {
+		asm volatile("wrhpr %0, 0, %%hstick_cmpr" :: "r"(stick() + 1000000));
+	} else if (s->timed && !s->saved[HV_TSB_8K]) {
 		unsigned long ticks;
 		asm volatile("rd %%tick, %0" : "=r"(ticks));
 		ticks = (ticks & (~0UL >> 1)) + 1000000;
@@ -65,10 +105,12 @@ int native_enter(struct hype_arch *s, unsigned long ram, unsigned long bytes)
 	s->saved[HV_SIZE] = bytes;
 	s->saved[HV_RAM] = ram;
 	result = sun4v_enter(s);
+	if (independent)
+		disarm_hstick();
 	for (unsigned int i = u->count; i < sizeof(u->output) &&
 	     (uintptr_t)&u->output[i] < s->saved[HV_OUT]; i++)
 		hype_putc(u, u->output[i]);
-	if (s->timed) {
+	if (s->timed && !independent) {
 		asm volatile("wr %0, 0, %%tick_cmpr; wr %%g0, 1, %%clear_softint"
 			     :: "r"(1UL << 63));
 		if (result == TIMER_EXIT)
