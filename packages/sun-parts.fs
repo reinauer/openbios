@@ -106,6 +106,14 @@ fcode-version3
   then
 ;
 
+\ A boot block can bring its own package for a filesystem that we know, too.
+\ It expects to be used from then on: take the latest package of that name.
+: latest-package ( phandle -- phandle' )
+  >r " name" r@ get-package-property if r> exit then
+  decode-string 2swap 2drop            ( name-str name-len  R: phandle )
+  find-package if r> drop else r> then
+;
+
 external
 
 \ ( block0 -- flag )
@@ -168,7 +176,7 @@ external
   ?dup if
     dup to filesystem-ph
     arg-len 0> if
-      arg-str arg-len rot interpose
+      latest-package arg-str arg-len rot interpose
     else
       drop
     then
