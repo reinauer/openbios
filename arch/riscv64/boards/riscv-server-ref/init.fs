@@ -38,11 +38,13 @@ s" 82000000" s" load-base" hex-config
   init-load-base
 
 [IFDEF] CONFIG_DRIVER_PCI
+  make-fdt-pic
   " /" find-device
   " /" open-dev to my-self
   new-device
     " pci" device-name
     " pci" device-type
+    fdt-interrupt-map
     " pci" eval-fcode-module
   finish-device
   0 to my-self

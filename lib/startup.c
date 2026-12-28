@@ -91,6 +91,24 @@ static void fdt_prop(void)
 	PUSH(val ? (ucell)-1 : 0);
 }
 
+/* ( phandle prop-str prop-len -- addr len true | false ) */
+static void fdt_phandle_prop(void)
+{
+	char *prop = pop_fstr_copy();
+	u32 phandle = (u32)POP(), len;
+	const void *val = NULL;
+
+	if (prop)
+		val = fdt_get_phandle_prop((const void *)(uintptr_t)sys_info.boot_arg,
+					   phandle, prop, &len);
+	free(prop);
+	if (val) {
+		PUSH(pointer2cell(val));
+		PUSH(len);
+	}
+	PUSH(val ? (ucell)-1 : 0);
+}
+
 /* ( addr size -- false | val true ) */
 static void arch_peek(void)
 {
@@ -132,6 +150,7 @@ static void arch_init(void)
 	bind_probe();
 	bind_func("platform-boot", platform_boot);
 	bind_func("fdt-prop", fdt_prop);
+	bind_func("fdt-phandle-prop", fdt_phandle_prop);
 #ifdef CONFIG_EFI
 	efi_bind_forth();
 #endif

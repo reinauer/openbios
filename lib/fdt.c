@@ -182,6 +182,26 @@ const void *fdt_get_prop(const void *dtb, const char *compat, const char *prop,
 	return NULL;
 }
 
+/* Get a property of the node that has this phandle */
+const void *fdt_get_phandle_prop(const void *dtb, u32 phandle, const char *prop,
+				 u32 *len)
+{
+	struct fdt_iter it;
+	const u8 *val;
+	u32 tok, size;
+
+	if (!fdt_start(&it, dtb))
+		return NULL;
+	while ((tok = fdt_next(&it)) != FDT_END) {
+		if (tok != FDT_BEGIN_NODE)
+			continue;
+		val = node_prop(it, "phandle", &size);
+		if (val && size == 4 && be32_load(val) == phandle)
+			return node_prop(it, prop, len);
+	}
+	return NULL;
+}
+
 static int is_node(const char *name, const char *want)
 {
 	size_t len = strlen(want);

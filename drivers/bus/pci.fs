@@ -2502,11 +2502,18 @@ defer scan-pci-bus-vec
 ;
 
 \ These need no map: Sun's systems follow the bridges themselves, a node on
-\ heathrow has the number of the interrupt, and the others have no map in the
-\ node of the host bridge.
+\ heathrow has the number of the interrupt, and x86 has no map in the node of
+\ the host bridge. The board code makes that one from a device tree for gpex.
 : no-interrupt-map? ( -- flag )
   pci-plat plat-heathrow = pci-plat plat-sabre = or
-  pci-plat plat-x86 = or pci-plat plat-gpex = or
+  pci-plat plat-x86 = or
+  pci-plat plat-gpex = if
+    " interrupt-map" pci-host-ph get-package-property if
+      drop true
+    else
+      2drop
+    then
+  then
 ;
 
 \ A bridge connects pin A of slot 0 to its own pin A, pin A of slot 1 to its
@@ -3056,7 +3063,7 @@ defer scan-pci-bus-vec
 ;
 
 : build-host-interrupt-map ( -- )
-  no-interrupt-map? if exit then
+  no-interrupt-map? pci-plat plat-gpex = or if exit then
 
   " /pci/mac-io/interrupt-controller" do-find-dev 0= if
     " /pci/mac-io/mpic" do-find-dev 0= if

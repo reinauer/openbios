@@ -5246,20 +5246,19 @@ def read_tree(console):
 # Interrupt Mapping, version 0.9
 
 @case('interrupt-tree', params=lambda m: ('all',)
-      if 'newworld' in m.traits or m.name == 'ppc-40p' else ())
+      if 'newworld' in m.traits or m.name in (
+          'ppc-40p', 'arm64-virt', 'riscv64-virt',
+          'visionfive2') else ())
 def test_interrupt_tree(t, _):
     """Interrupts of devices lead to an interrupt controller."""
     with t.boot() as c:
         nodes = read_tree(c)
-    if not any('interrupt-controller' in n for n in nodes.values()):
-        raise Skip('no interrupt controller')
+    assert any('interrupt-controller' in n for n in nodes.values()), \
+        'no interrupt controller'
     errors = []
     count = 0
     for phandle, props in nodes.items():
         if 'interrupts' not in props or 'interrupt-map' in props:
-            continue
-        # The devices on the ISA bus of the 40p have no numbers for the 8259
-        if t.machine.name == 'ppc-40p' and 'vendor-id' not in props:
             continue
         where = '%s: %s' % (props[''], cells(props['interrupts']))
         error = resolve_interrupt(nodes, phandle)
@@ -5268,16 +5267,26 @@ def test_interrupt_tree(t, _):
             errors.append('%s: %s' % (where, error))
     assert count, 'no interrupts'
     assert not errors, '\n'.join([''] + errors)
+    if t.machine.name == 'ppc-40p':
+        lines = {cells(props['reg'])[0]: cells(props['interrupts'])
+                 for props in nodes.values()
+                 if '/isa@' in props[''] and 'interrupts' in props
+                 and 'vendor-id' not in props}
+        equal(lines, {0x3f8: [4, 3], 0x60: [1, 3, 12, 3],
+                      1: [14, 3], 2: [15, 3]}, 'ISA interrupts')
 
 
 @case('interrupt-bridge', params=lambda m: (1, 2)
-      if m.name in ('ppc-mac99', 'ppc-g5', 'ppc-g3beige', 'ppc-40p') else ())
+      if m.name in ('ppc-mac99', 'ppc-g5', 'ppc-g3beige', 'ppc-40p',
+                    'arm64-virt', 'riscv64-virt') else ())
 def test_interrupt_bridge(t, depth):
     """A bridge connects the pins of the devices to different own pins."""
     slots = {'ppc-40p': [6, 2, 3]}.get(t.machine.name, [0x15, 2, 3])
     lines = {'ppc-40p': [15] * 4, 'ppc-g3beige': [21, 22, 23, 24],
              'ppc-mac99': [0x1b, 0x1c, 0x1d, 0x1e],
-             'ppc-g5': [0x1b, 0x1c, 0x1d, 0x1e]}[t.machine.name]
+             'ppc-g5': [0x1b, 0x1c, 0x1d, 0x1e],
+             'arm64-virt': [3, 4, 5, 6],             # shared, number second
+             'riscv64-virt': [0x20, 0x21, 0x22, 0x23]}[t.machine.name]
     args, bus = [], ''
     for i in range(depth):
         args += ['-device', 'pci-bridge,id=b%d,chassis_nr=%d,addr=0x%x%s' %
@@ -5302,7 +5311,7 @@ def test_interrupt_bridge(t, depth):
             found = []
             error = resolve_interrupt(nodes, phandle, found)
             assert not error, '%s: %s' % (props[''], error)
-            got = found[0][0]
+            got = found[0][t.machine.name == 'arm64-virt']
         equal(got, want, props[''])
         seen.append(slot)
     equal(sorted(seen), [4, 5, 6, 7], 'devices behind the bridge')

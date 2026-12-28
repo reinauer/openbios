@@ -157,6 +157,38 @@ create isa-path-buf d# 160 allot
   then
 ;
 
+\ The numbers are those of the 8259, 3: a rising edge
+0 value pic-ph
+
+: isa-interrupt ( prop-a prop-l irq -- prop-a' prop-l' )
+  encode-int encode+ 3 encode-int encode+
+;
+
+: isa-interrupts ( prop-a prop-l -- )
+  " interrupts" property
+  pic-ph encode-int " interrupt-parent" property
+;
+
+0 value ide-ph
+
+: ide-interrupt ( irq -- )
+  0 0 encode-bytes rot isa-interrupt " interrupts" ide-ph set-node-prop
+  pic-ph encode-int " interrupt-parent" ide-ph set-node-prop
+;
+
+: ide-interrupts ( -- )
+  cur-phandle child to ide-ph
+  begin ide-ph while
+    " io-base" ide-ph get-package-property 0= if
+      decode-int nip nip case
+        h# 1f0 of d# 14 ide-interrupt endof
+        h# 170 of d# 15 ide-interrupt endof
+      endcase
+    then
+    ide-ph peer to ide-ph
+  repeat
+;
+
 : i82378-init ( -- )
   " isa" device-name
   " isa" device-type
@@ -177,6 +209,7 @@ create isa-path-buf d# 160 allot
   h# 20 encode-int 2 encode-int encode+
   h# a0 encode-int encode+ 2 encode-int encode+
   h# 4d0 encode-int encode+ 2 encode-int encode+ " reg" property
+  cur-phandle to pic-ph
   finish-device
 
   \ 8254 PIT timer
@@ -209,6 +242,7 @@ create isa-path-buf d# 160 allot
   " serial" device-name " serial" device-type
   h# 3f8 encode-int 8 encode-int encode+ " reg" property
   h# 3f8 encode-int " address" property
+  0 0 encode-bytes 4 isa-interrupt isa-interrupts
   " pc-serial" run-fcode-module drop
   finish-device
   " /serial" make-cur-child-path " ttya" set-alias
@@ -220,7 +254,7 @@ create isa-path-buf d# 160 allot
   h# 60 encode-int 8 encode-int encode+ " reg" property
   1 encode-int " #address-cells" property
   0 encode-int " #size-cells" property
-  0 encode-int " interrupts" property
+  0 0 encode-bytes 1 isa-interrupt d# 12 isa-interrupt isa-interrupts
   new-device
   " keyboard" device-name " keyboard" device-type
   0 encode-int " reg" property
@@ -242,6 +276,7 @@ create isa-path-buf d# 160 allot
   then
 
   probe-isa-ide
+  ide-interrupts
 ;
 
 i82378-init

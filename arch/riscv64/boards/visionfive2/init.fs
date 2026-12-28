@@ -49,6 +49,10 @@ s" 42000000" s" load-base" hex-config
 [IFDEF] CONFIG_DRIVER_PCI
   \ Only a generic host with assigned windows is ready for enumeration.
   probe-pci-ecam
+  fdt-pic-node if
+    " /serial" find-device
+    fdt-pic-node encode-int " interrupt-parent" property
+  then
 [THEN]
   device-end
 ;
