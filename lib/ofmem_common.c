@@ -218,8 +218,8 @@ static void ofmem_update_memory_available( phandle_t ph, range_t *range,
 {
 	range_t *r;
 	int ncells, prop_used, prop_size;
-	phys_addr_t start;
-	ucell size, *prop;
+	phys_addr_t start, end;
+	ucell *prop;
 
 	if (s_phandle_memory == 0)
 		return;
@@ -257,17 +257,19 @@ static void ofmem_update_memory_available( phandle_t ph, range_t *range,
 	ncells = 0;
 	prop = *mem_prop;
 
+	/* A claimed range can start and end anywhere. Report only whole free
+	   pages: an operating system counts pages from the start of an entry. */
 	for (r = range; r; r=r->next) {
 		if (r->start >= top_address) {
 			break;
 		}
 
-		size = r->start - start;
-		if (size) {
-			ofmem_arch_create_available_entry(ph, &prop[ncells], start, size);
+		end = r->start & ~(phys_addr_t)(PAGE_SIZE - 1);
+		if (end > start) {
+			ofmem_arch_create_available_entry(ph, &prop[ncells], start, end - start);
 			ncells += ofmem_arch_get_available_entry_size(ph);
 		}
-		start = r->start + r->size;
+		start = (r->start + r->size + PAGE_SIZE - 1) & ~(phys_addr_t)(PAGE_SIZE - 1);
 	}
 
 	/* tail */

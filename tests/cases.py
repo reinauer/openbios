@@ -4764,6 +4764,10 @@ def test_virt_available(t, _):
             zip(free()[::2], free()[1::2])
         c.command('30000000000 2000 " release" mmu $call-method')
         equal(free(), old, 'after the release')
+        # Only whole pages are free. Solaris rounds start and size down.
+        c.command('30000000a2e 10 0 " claim" mmu $call-method .')
+        assert all(x % 0x2000 == 0 for x in free()), free()
+        assert 0x30000002000 in free()[::2], free()
 
 
 @case('client-tte', params=lambda m: ('trap',)
