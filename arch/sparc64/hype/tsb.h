@@ -69,13 +69,52 @@ sun4v_demap:
 	cmp %g2, %g3
 	bne %xcc, unsupported
 	 nop
-	! The sole non-permanent slot is 63.
+	! Slot 63 holds the non-permanent virtual mapping.
 	mov 0x5f8, %g1
 	stxa %g0, [%g1] 0x55
 	stxa %g0, [%g1] 0x5d
 	membar #Sync
 	ba success
 	 nop
+
+	! Refill a guest real translation in slot 62. Guest RAM consists
+	! entirely of aligned 4 MiB pages. No mapping covers a partial page.
+	.globl sun4v_ireal, sun4v_dreal
+sun4v_ireal:
+	ba real_miss
+	 ldxa [%g1] 0x50, %g2
+sun4v_dreal:
+	ldxa [%g1] 0x58, %g2
+real_miss:
+	mov 0x20, %g1
+	ldxa [%g1] 0x4f, %g1
+	ldx [%g1 + SLOT(HV_SIZE)], %g4
+	cmp %g2, %g4
+	bgeu %xcc, sun4v_miss
+	 srlx %g4, 22, %g4
+	cmp %g4, 62
+	bgu %xcc, sun4v_miss
+	 ldx [%g1 + SLOT(HV_RAM)], %g5
+	srlx %g2, 22, %g2
+	sllx %g2, 22, %g2
+	add %g2, %g5, %g5
+	mov 1, %g4
+	sllx %g4, 63, %g4
+	or %g5, %g4, %g5
+	or %g5, 0x143, %g5
+	mov 0x30, %g4
+	rdpr %tt, %g3
+	cmp %g3, 0x3e
+	be %xcc, 1f
+	 mov 0x7f0, %g6
+	stxa %g2, [%g4] 0x58
+	stxa %g5, [%g6] 0x5d
+	membar #Sync
+	retry
+1:	stxa %g2, [%g4] 0x50
+	stxa %g5, [%g6] 0x55
+	membar #Sync
+	retry
 
 	.globl sun4v_dmiss, sun4v_imiss
 sun4v_dmiss:
@@ -136,7 +175,7 @@ install_tte:
 	membar #Sync
 	retry
 
-	! QEMU lacks real TTEs. Walk Linux 6.12's 8 KiB page tables
+	! Walk Linux 6.12's 8 KiB page tables on a cold virtual miss
 	! using domain-relative addresses. Each non-leaf entry must
 	! name a complete aligned page in RAM. Reject huge entries.
 walk_user:

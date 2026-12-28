@@ -54,8 +54,7 @@ const char *native_probe(void)
 	return NULL;
 }
 
-/* QEMU Niagara does not emulate real TTEs. Install VA translations in
- * both TLBs by index. A write of zero invalidates a previous mapping. */
+/* A zero TTE invalidates the indexed slot, including real mappings. */
 static void map(unsigned long slot, unsigned long va, unsigned long itte,
 		unsigned long dtte)
 {
@@ -118,6 +117,8 @@ int native_enter(struct hype_arch *s, unsigned long ram, unsigned long bytes)
 	}
 	for (unsigned long i = 0; i < (count == 16 ? 32 : count); i++)
 		map(i, 0, 0, 0);
+	if (count <= 62)
+		map(62, 0, 0, 0);
 	if (count == 16)
 		map(63, 0, 0, 0);
 	return result;

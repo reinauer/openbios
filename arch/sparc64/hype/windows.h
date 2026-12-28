@@ -13,6 +13,12 @@ vectors:
 	ba guest_tick
 	 nop
 #else
+	.org vectors + 0x3e*32
+	ba sun4v_ireal
+	 mov 0x30, %g1
+	.org vectors + 0x3f*32
+	ba sun4v_dreal
+	 mov 0x30, %g1
 	.org vectors + 0x5e*32
 	ba sun4v_hstick
 	 nop
