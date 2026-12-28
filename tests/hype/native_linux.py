@@ -69,9 +69,12 @@ def check(vm, arch, require_preemption=False, dual=False):
         host('2 stop-domain', 'Domain stopped')
         host('2 destroy-domain', 'Domain destroyed')
         host('d# 64 mb create-domain', 'Created domain 2')
-        host('2 d# 4 mb attach-ramdisk', 'Attached RAM disk')
+        host('devalias same-disk /hostdisk', ' ok')
+        host('2 attach-disk same-disk', 'Disk already assigned')
+        host('2 attach-disk /hostdisk2', 'Attached disk')
         host('2 linux-domain', 'Linux domain started')
         attach(2, True)
+        shell('cat /sys/block/vda/size', '\n4096\n')
         shell('tty', '\n/dev/hvc0\n')
         seconds = re.search(r'\n(\d{10})\n', shell('date +%s', '\n'))
         if not seconds or abs(int(seconds[1]) - time.time()) > 120:
@@ -123,8 +126,11 @@ def main():
         contents = bytearray(4 << 20)
         contents[:6] = b'BEFORE'
         disk.write_bytes(contents)
+        disk2 = temp / 'second.img' if args.dual else None
+        if disk2:
+            disk2.write_bytes(bytes(2 << 20))
         cmd = machine(args.arch, args.build, temp)
-        with host_resources(cmd, args.arch, temp, disk, args.kernel) as command, Console(command) as vm:
+        with host_resources(cmd, args.arch, temp, disk, args.kernel, disk2) as command, Console(command) as vm:
             try:
                 check(vm, {'arm64': 'aarch64', 'ppc64': 'ppc64le'}.get(args.arch, args.arch),
                       args.require_preemption or args.dual, args.dual)
@@ -133,6 +139,11 @@ def main():
         contents[1024:1030] = b'OFHYPE'
         if disk.read_bytes() != contents:
             raise ConsoleError('unexpected changes to backing image')
+        if disk2:
+            contents = bytearray(2 << 20)
+            contents[1024:1030] = b'SECOND'
+            if disk2.read_bytes() != contents:
+                raise ConsoleError('unexpected changes to second backing image')
         print('PASS', args.arch, 'Linux')
 
 

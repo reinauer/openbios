@@ -305,7 +305,7 @@ static void attach_ramdisk(void)
 	push_str("Attached RAM disk");
 }
 
-/* Keep a single open disk so aliases cannot assign it to two domains. */
+/* Only distinct fixture packages may be assigned concurrently. */
 static void attach_disk(void)
 {
 	ucell len = POP(), path = POP(), bytes, sectors;
@@ -323,13 +323,24 @@ static void attach_disk(void)
 		return push_str("Host disks require host-owned domains");
 	if (!len || d->size < 64 * MIB)
 		return push_str("Need a disk path and at least 64 MiB");
+#ifdef CONFIG_AMD64
 	for (i = 0; i < DOMAINS; i++)
 		if (domains[i].disk.handle)
 			return push_str("Disk already assigned");
+#endif
 	PUSH(path);
 	PUSH(len);
 	if (eword("open-dev", 2) || !(ih = POP_ih()))
 		return push_str("Cannot open disk");
+#ifndef CONFIG_AMD64
+	for (i = 0; i < DOMAINS; i++) {
+		if (domains[i].disk.handle &&
+		    !hype_disjoint_disks(ih, domains[i].disk.handle)) {
+			close_dev(ih);
+			return push_str("Disk already assigned");
+		}
+	}
+#endif
 	if (!disk_property(ih, "block-size", &bytes) || bytes != 512 ||
 	    !disk_property(ih, "#blocks", &sectors) || !sectors ||
 	    sectors == (ucell)-1 || sectors > (~0UL >> 9)) {

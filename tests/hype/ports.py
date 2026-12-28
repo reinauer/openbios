@@ -195,13 +195,16 @@ def main():
     parser.add_argument('-i', '--interactive', action='store_true')
     parser.add_argument('--kernel', type=Path, help='native Linux Image')
     parser.add_argument('--disk', type=Path, help='writable raw image for /hostdisk')
+    parser.add_argument('--disk2', type=Path, help='second raw image for /hostdisk2')
     parser.add_argument('arch', choices=PORTS)
     args = parser.parse_args()
+    if args.disk2 and not args.disk:
+        parser.error('--disk2 requires --disk')
     with tempfile.TemporaryDirectory() as directory:
         for disabled in ([False, True] if args.arch in ('arm64', 'riscv64') else [False]):
             cmd = machine(args.arch, args.build, Path(directory), disabled)
             if args.interactive:
-                with host_resources(cmd, args.arch, Path(directory), args.disk, args.kernel) as command:
+                with host_resources(cmd, args.arch, Path(directory), args.disk, args.kernel, args.disk2) as command:
                     try:
                         return subprocess.call(command)
                     except KeyboardInterrupt:

@@ -23,51 +23,80 @@ struct host_io {
 };
 
 static struct host_io *const io = (void *)(RAM_BASE + 64 * MIB);
-static uint32_t capacity;
+/* Both request queues fit below the DTB at 512 KiB. */
+static struct host_io *const io2 = (void *)(RAM_BASE + 64 * MIB + 128 * 1024);
+static uint32_t capacity, capacity2;
+static phandle_t first_disk, second_disk;
+
+static phandle_t disk_package(ihandle_t ih)
+{
+	PUSH_ih(ih);
+	fword("ihandle>phandle");
+	return POP_ph();
+}
+
+int hype_disjoint_disks(ihandle_t a, ihandle_t b)
+{
+	phandle_t x = disk_package(a), y = disk_package(b);
+
+	return first_disk && second_disk &&
+	       ((x == first_disk && y == second_disk) ||
+		(x == second_disk && y == first_disk));
+}
 
 static void host_open(void) { PUSH(-1); }
 static void host_close(void) { }
 static void host_size(void) { PUSH(512); }
 static void host_blocks(void) { PUSH(capacity); }
 
-static void transfer(int write)
+static void transfer(struct host_io *queue, uint32_t sectors, int write)
 {
 	ucell count = POP(), sector = POP();
 	void *data = cell2pointer(POP());
 	unsigned long long start;
 
-	if (!count || count > sizeof(io->data) / 512 || sector >= capacity ||
-	    count > capacity - sector || io->op)
+	if (!count || count > sizeof(queue->data) / 512 || sector >= sectors ||
+	    count > sectors - sector || queue->op)
 		RET(0);
 	if (write)
-		memcpy(io->data, data, count * 512);
-	io->sector = __cpu_to_be32(sector);
-	io->count = __cpu_to_be32(count);
+		memcpy(queue->data, data, count * 512);
+	queue->sector = __cpu_to_be32(sector);
+	queue->count = __cpu_to_be32(count);
 	__sync_synchronize();
 	start = arch_hooks.msecs();
-	io->op = write ? 2 : 1;
-	while (io->op < 3)
+	queue->op = write ? 2 : 1;
+	while (queue->op < 3)
 		if (arch_hooks.msecs() - start > 5000)
 			RET(0); /* Leave the timed-out slot offline. */
 	__sync_synchronize();
-	if (io->op != 3) {
-		io->op = 0;
+	if (queue->op != 3) {
+		queue->op = 0;
 		RET(0);
 	}
 	if (!write)
-		memcpy(data, io->data, count * 512);
-	io->op = 0;
+		memcpy(data, queue->data, count * 512);
+	queue->op = 0;
 	PUSH(count);
 }
 
-static void host_read(void) { transfer(0); }
-static void host_write(void) { transfer(1); }
+static void host_read(void) { transfer(io, capacity, 0); }
+static void host_write(void) { transfer(io, capacity, 1); }
+static void host2_blocks(void) { PUSH(capacity2); }
+static void host2_read(void) { transfer(io2, capacity2, 0); }
+static void host2_write(void) { transfer(io2, capacity2, 1); }
 
 DECLARE_NODE(hostdisk, 0, 0, "+/hostdisk")
 NODE_METHODS(hostdisk) = {
 	{ "open", host_open }, { "close", host_close },
 	{ "block-size", host_size }, { "#blocks", host_blocks },
 	{ "read-blocks", host_read }, { "write-blocks", host_write },
+};
+
+DECLARE_NODE(hostdisk2, 0, 0, "+/hostdisk2")
+NODE_METHODS(hostdisk2) = {
+	{ "open", host_open }, { "close", host_close },
+	{ "block-size", host_size }, { "#blocks", host2_blocks },
+	{ "read-blocks", host2_read }, { "write-blocks", host2_write },
 };
 
 #ifdef CONFIG_SPARC64
@@ -166,6 +195,14 @@ void hype_host_init(void)
 	}
 	memmap_add(&sys_info, (uintptr_t)io, length, MEMRANGE_FIRMWARE);
 	capacity = __be32_to_cpu(io->sectors);
-	if (capacity)
+	if (capacity) {
 		REGISTER_NODE(hostdisk);
+		first_disk = find_dev("/hostdisk");
+		if (!memcmp(io2->magic, "OFHYPE01", 8))
+			capacity2 = __be32_to_cpu(io2->sectors);
+		if (capacity2) {
+			REGISTER_NODE(hostdisk2);
+			second_disk = find_dev("/hostdisk2");
+		}
+	}
 }

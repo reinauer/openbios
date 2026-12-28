@@ -26,6 +26,7 @@ ucell hype_manage(struct domain *caller);
 uint8_t *hype_allocate(unsigned long size);
 void reserve_pool(void);
 void hype_host_init(void);
+int hype_disjoint_disks(ihandle_t a, ihandle_t b);
 void hype_background(struct domain *foreground);
 void hype_idle(void);
 const char *do_link_domains(struct domain *a, struct domain *b);

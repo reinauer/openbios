@@ -13,6 +13,7 @@ MIB = 1 << 20
 OFFSET = 64 * MIB
 DATA = 4096
 MAX_IO = 65536
+SECOND_DISK = 128 << 10
 
 
 def serve(mem, fd, sectors, stop):
@@ -39,25 +40,37 @@ def serve(mem, fd, sectors, stop):
 
 
 @contextlib.contextmanager
-def host_resources(cmd, arch, temp, disk=None, kernel=None):
+def host_resources(cmd, arch, temp, disk=None, kernel=None, disk2=None):
+    if disk2 and not disk:
+        raise ValueError('--disk2 requires --disk')
     if disk is None and kernel is None:
         yield cmd
         return
     size = 1024 if arch == 'ppc64' else 256
     with contextlib.ExitStack() as stack:
-        sectors = 0
-        if disk:
-            image = stack.enter_context(disk.open('r+b'))
+        drives = []
+        seen = set()
+        for path, offset in ((disk, 0), (disk2, SECOND_DISK)):
+            if not path:
+                continue
+            image = stack.enter_context(path.open('r+b'))
+            identity = os.fstat(image.fileno())
+            key = identity.st_dev, identity.st_ino
+            if key in seen:
+                raise ValueError('each host disk needs a different image')
+            seen.add(key)
             fcntl.flock(image, fcntl.LOCK_EX | fcntl.LOCK_NB)
             info = os.fstat(image.fileno())
             if not stat.S_ISREG(info.st_mode) or info.st_size % 512 or not 0 < info.st_size < 1 << 41:
                 raise ValueError('expected a nonempty raw image of whole 512-byte sectors')
-            sectors = info.st_size // 512
+            drives.append((image.fileno(), info.st_size // 512, offset))
         ram = temp / 'host.ram'
         backing = stack.enter_context(ram.open('x+b'))
         backing.truncate(size * MIB)
         mem = stack.enter_context(mmap.mmap(backing.fileno(), MIB, offset=OFFSET))
-        struct.pack_into('>8sI', mem, 0, b'OFHYPE01', sectors)
+        mem[:8] = b'OFHYPE01'
+        for fd, sectors, offset in drives:
+            struct.pack_into('>8sI', mem, offset, b'OFHYPE01', sectors)
         if kernel:
             if arch == 'sparc64':
                 from sun4v_image import boot_image
@@ -82,9 +95,10 @@ def host_resources(cmd, arch, temp, disk=None, kernel=None):
             backing.seek(OFFSET + MIB)
             backing.write(payload)
             backing.flush()
-        if disk:
+        for fd, sectors, offset in drives:
+            window = stack.enter_context(memoryview(mem)[offset:offset + DATA + MAX_IO])
             stop = threading.Event()
-            worker = threading.Thread(target=serve, args=(mem, image.fileno(), sectors, stop))
+            worker = threading.Thread(target=serve, args=(window, fd, sectors, stop))
             worker.start()
             stack.callback(worker.join)
             stack.callback(stop.set)
