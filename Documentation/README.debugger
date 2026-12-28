@@ -1,50 +1,115 @@
-The following Forth words can be used for debugging:
+Debugging Forth words
+=====================
 
-   debug <xt> - Mark word for debugging
-   debug-off  - Unmark all words for debugging
-   resume     - Return from subordinate Forth interpreter
+There are two ways to look into a running Forth word: the source debugger in
+OpenBIOS itself, and gdb with the stub of QEMU.
 
-The source debugger also implements the following commands when it has been activated:
 
-   Up - Unmark current word for debugging, mark parent and continue
-   Down - Mark next word for debugging
-   Trace - Continue execution until end of word displaying
-           debug information
-   Rstack - Display contents of the Rstack
-   Forth - Launch subordinate Forth interpreter
+The source debugger
+-------------------
 
-An example session:
-0 > see boot 
-: boot
-  linefeed parse cr " platform-boot" $find if
-  execute then
-  2drop cr " Booting " type type cr "   ... not supported on this system." type cr
-  ;
+It works at the prompt, on real hardware as well. These are the words:
+
+   debug <name>  - Stop in this word from now on
+   debug-off     - Do not stop in any word any more
+   stepping      - Stop before each step and wait for a key (the default)
+   tracing       - Show the steps without stopping
+   resume        - Return from the Forth interpreter that "f" has started
+
+Before each step, the debugger shows the data stack and what comes next. These
+are the keys:
+
+   <space> - Do this step
+   d       - Down: go into the word that is called here, and debug it as well
+   u       - Up: do not debug this word any more, and run it to its end
+   c       - Continue without stopping, but show the steps. This is the same
+             as tracing, use stepping to stop again.
+   f       - Start a Forth interpreter, to look around or to change the stack
+   q       - Quit, back to the prompt
+
+Any other key shows this list. An example, with the keys on the right:
+
+0 > : square dup * ;  ok
+0 > : area square 3 * dup 100 > if ." big" then ;  ok
+0 > debug area  ok
+0 > 5 area .
+( 5 ) square            d
+( 5 ) DUP               <space>
+( 5 5 ) *               u
+( 19 ) 3                <space>
+( 19 3 ) *              f
+2 > .s <2> 19 3
  ok
-0 > debug boot 
-Stepper keys: <space>/<enter> Up Down Trace Rstack Forth
- ok
-0 > boot 
-: boot  ( Empty ) 
-00000000ffe26b08: linefeed  ( a ) 
-00000000ffe26b10: parse  ( ffec6e24 0 ) 
-00000000ffe26b18: cr 
- ( ffec6e24 0 ) 
-00000000ffe26b20: (")  ( ffec6e24 0 ffe26b30 d ) 
-00000000ffe26b40: $find  ( ffec6e24 0 ffe31710 ffffffffffffffff ) 
-00000000ffe26b48: do?branch  ( ffec6e24 0 ffe31710 ) 
-00000000ffe26b58: execute [sparc64] Booting file 'cdrom' with parameters ''
-Not a bootable ELF image
-Not a Linux kernel image
-Not a bootable a.out image
-Loading FCode image...
-Loaded 5936 bytes
-entry point is 0x4000
-Evaluating FCode...
-open isn't unique.
-Boot load failed.
- ( Empty ) 
-00000000ffe26b60: dobranch  ( Empty ) 
-00000000ffe26bf8: (semis) 
-[ Finished boot ]  ok
-0 > 
+2 > resume  ok
+                        c
+( 4B ) DUP
+( 4B 4B ) 100
+( 4B 4B 100 ) >
+( 4B 0 ) if 4B  ok
+0 > debug-off stepping  ok
+
+To debug a method, select its device node first:
+
+0 > dev /packages/deblocker
+0 > debug open
+
+Constants, variables and the primitives of the kernel can not be debugged, and
+neither can words that are too short.
+
+To debug a program that OpenBIOS has loaded, there are the words of IEEE 1275
+section 7.6: .registers, dis, +bp, -bp, .bp, bpoff, step, go and others.
+
+
+Forth words in gdb
+------------------
+
+The words are machine code, so gdb can stop in them, but it does not know their
+names. utils/forth-gdb.py reads them from the dictionary in the memory of the
+machine. Start QEMU with the option -s, then gdb with the file that still has
+the symbols. For PowerPC:
+
+   $ qemu-system-ppc -bios obj-ppc/openbios-qemu.elf -s ...
+   $ gdb-multiarch obj-ppc/openbios-qemu.elf.nostrip
+   (gdb) source utils/forth-gdb.py
+   (gdb) target remote :1234
+
+On the other architectures, the file is openbios-builtin.elf.nostrip. There
+is no support for x86 yet, where OpenBIOS moves itself to another address when
+it starts. The script adds these commands:
+
+   forth-break [-a] <name> - Set a breakpoint at a word
+   forth-words [<regexp>]  - List words with their address and code size
+   forth-stack             - Show the data stack and the return stack
+   forth-bt                - Show which words have called each other
+   forth-where [<address>] - Show which word an address belongs to
+   forth-wait              - Continue until the built-in words are loaded
+
+"help forth-break" and so on tell more. The path of a node selects one of
+several methods with the same name:
+
+   (gdb) forth-break /packages/cmdline:open
+   Breakpoint 1 at 0xf784278
+   (gdb) continue
+
+   Breakpoint 1, 0x0f784278 in ?? ()
+   Forth word /packages/cmdline:open ( )
+   (gdb) forth-bt
+   #0  0xf784278 /packages/cmdline:open
+   #1  0xf72dc00 call-package+56
+   #2  0xf72dcd8 $call-method+160
+   #3  0xf71d2fc catch+36
+   #4  0xf72e30c open-package+188
+
+$forth(0) is the top of the data stack, $forth(1) the cell below it. This can
+be the condition of a breakpoint:
+
+   (gdb) condition 1 $forth(0) == 7
+
+A word has to exist before you can set a breakpoint. To stop in a package or a
+driver while OpenBIOS starts, set the breakpoint when it is at its prompt, and
+restart it:
+
+   (gdb) monitor system_reset
+   (gdb) continue
+
+The words get the same addresses again, as long as nothing else has changed.
