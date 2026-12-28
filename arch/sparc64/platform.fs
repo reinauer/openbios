@@ -166,7 +166,7 @@ h# 3fd8 constant idprom-port           \ in the NVRAM on the EBus
 : sparc64-boot-device ( -- str len )
   h# c cfg-w@
   case
-    ascii a of " /obio/SUNW,fdtwo" endof
+    ascii a of " floppy" endof
     ascii c of " disk:a" endof
     ascii n of " net" endof
     " cdrom:f cdrom:" rot

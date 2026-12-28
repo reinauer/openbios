@@ -4846,7 +4846,7 @@ def test_sun_paths(t, _):
         out = c.command('show-devs')
         got = re.findall(re.escape(ide) + r'(\S+)', out)
         equal(got, ['disk@0,0', 'disk@1,0', 'cdrom@2,0'], 'drives')
-        assert re.search(r'/fdthree@14,3f0\s', out), out
+        assert re.search(r'/floppy@14,3f0\s', out), out
         out = c.command('devalias')
         assert re.search(r'disk +%sdisk@0,0\s' % ide, out), out
         assert re.search(r'cdrom +%scdrom@2,0:f\s' % ide, out), out

@@ -2,7 +2,7 @@
 \
 \ FCode bus driver for the Sun PCIO EBus bridge (pci108e,1000) on UltraSPARC
 \ sun4u machines. Exposes EBus 2-cell decode-unit/encode-unit, builds ranges
-\ and interrupt-map, and probes eeprom (mk48t59), power button, fdthree
+\ and interrupt-map, and probes eeprom (mk48t59), power button, floppy
 \ floppy, su NS16550 serial, and 8042 PS/2 keyboard children.
 \
 \ Copyright (C) 2026 Stefan Reinauer
@@ -285,17 +285,18 @@ false value eio-ok?
   power-virt encode-int " address" property
   finish-device
 
-  \ fdthree (floppy)
+  \ Not called fdthree like the one of Sun. That has registers for DMA, which
+  \ QEMU does not have, and the driver of Solaris crashes without them.
   " floppy" has-fcode-module? if
     new-device
-    " fdthree" device-name " block" device-type
+    " floppy" device-name " block" device-type
     h# 14 encode-int h# 3f0 encode-int encode+ 8 encode-int encode+ " reg" property
     h# 3f0 encode-int " io-base" property
     0 encode-int " mmio?" property
     is-deblocker-xt ?dup if execute then
     " floppy" run-fcode-module drop
     finish-device
-    " /fdthree" make-cur-child-path " floppy" set-alias
+    " /floppy" make-cur-child-path " floppy" set-alias
   then
 
   \ su (serial)
