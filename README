@@ -89,7 +89,7 @@ Building & Usage
    include/config.h
    
  * use "openbios-unix" to run OpenBIOS as a program:
-   $ obj-x86/openbios-unix obj-x86/openbios-unix.dict
+   $ obj-x86/openbios-unix
    This is useful for testing
  
  * booting openbios

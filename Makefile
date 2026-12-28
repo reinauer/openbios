@@ -39,7 +39,7 @@ check:
 run:
 	@echo "Running..."
 	@for dir in $(ODIRS); do \
-		$$dir/openbios-unix $$dir/openbios-unix.dict; \
+		$$dir/openbios-unix; \
 	done
 
 $(ODIR)/openbios.iso: $(ODIR)/openbios-builtin.elf

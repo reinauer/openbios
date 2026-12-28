@@ -88,7 +88,7 @@ In this example we will be using the unix program version of OpenBIOS.
 
 We run the program like this:
 
-    ./obj-amd64/openbios-unix ./obj-amd64/openbios-unix.dict
+    ./obj-amd64/openbios-unix
 
 We should then be greeted by the OpenBIOS Banner:
 

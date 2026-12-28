@@ -16,7 +16,6 @@
 #include <unistd.h>
 #include <termios.h>
 #include <sys/types.h>
-#include <sys/stat.h>
 #include <stdarg.h>
 #include <setjmp.h>
 #include <time.h>
@@ -43,6 +42,7 @@
 #include "libopenbios/openbios.h"
 #include "libopenbios/arch.h"
 #include "openbios-version.h"
+#include "unix-dict.h"
 
 #include "blk.h"
 #include "libopenbios/ofmem.h"
@@ -101,79 +101,6 @@ int is_newworld(void)
     return 0;
 }
 #endif
-
-#if 0
-static void write_dictionary(char *filename)
-{
-	FILE *f;
-	xt_t initxt;
-
-	initxt = findword("initialize-of");
-	if (!initxt)
-		printk("warning: dictionary needs word called initialize-of\n");
-
-	f = fopen(filename, "w");
-	if (!f) {
-		printk("panic: can't open dictionary.\n");
-		exit_terminal();
-		exit(1);
-	}
-
-	fwrite(DICTID, 16, 1, f);
-	fwrite(dict, dicthead, 1, f);
-
-	/* Write start address and last to relocate on load */
-	fwrite(&dict, sizeof(ucell), 1, f);
-	fwrite(&last, sizeof(ucell), 1, f);
-
-	fclose(f);
-
-#ifdef CONFIG_DEBUG_DICTIONARY
-	printk("wrote dictionary to file %s.\n", filename);
-#endif
-}
-#endif
-
-static ucell read_dictionary(char *fil)
-{
-	int ilen;
-	ucell ret;
-	char *mem;
-	FILE *f;
-	struct stat finfo;
-
-	if (stat(fil, &finfo))
-		return 0;
-
-	ilen = finfo.st_size;
-
-	if ((mem = malloc(ilen)) == NULL) {
-		printk("panic: not enough memory.\n");
-		exit_terminal();
-		exit(1);
-	}
-
-	f = fopen(fil, "r");
-	if (!f) {
-		printk("panic: can't open dictionary.\n");
-		exit_terminal();
-		exit(1);
-	}
-
-	if (fread(mem, ilen, 1, f) != 1) {
-		printk("panic: can't read dictionary.\n");
-		fclose(f);
-		exit_terminal();
-		exit(1);
-	}
-	fclose(f);
-
-	ret = load_dictionary(mem, ilen);
-
-	free(mem);
-	return ret;
-}
-
 
 /*
  * functions used by primitives
@@ -692,7 +619,7 @@ read_from_disk( int channel, int unit, int blk, unsigned long mphys, int size )
 		"All rights reserved.\n\n"
 
 
-#define USAGE   "usage: %s [options] [dictionary file|source file]\n\n"
+#define USAGE   "usage: %s [options]\n\n"
 
 static xt_t entry_xt = 0;
 
@@ -705,12 +632,9 @@ static void run_forth_entry(void *arg)
 int main(int argc, char *argv[])
 {
 	struct sigaction sa;
-#if 0
-	unsigned char *dictname = NULL;
-#endif
 	int c;
 
-	const char *optstring = "VvhsD:P:p:f:?";
+	const char *optstring = "VvhsP:p:f:?";
 
 	while (1) {
 #ifdef __GLIBC__
@@ -719,7 +643,6 @@ int main(int argc, char *argv[])
 			{"version", 0, NULL, 'V'},
 			{"verbose", 0, NULL, 'v'},
 			{"help", 0, NULL, 'h'},
-//			{"dictionary", 1, NULL, 'D'},
 			{"segfault", 0, NULL, 's'},
 #ifdef CONFIG_PLUGINS
 			{"plugin-path", 1, NULL, 'P'},
@@ -752,12 +675,6 @@ int main(int argc, char *argv[])
 		case 's':
 			segfault = 1;
 			break;
-#if 0
-		case 'D':
-			printk("Dumping final dictionary to '%s'\n", optarg);
-			dictname = optarg;
-			break;
-#endif
 #ifdef CONFIG_PLUGINS
 		case 'P':
 			printk("Plugin search path is now '%s'\n", optarg);
@@ -781,7 +698,7 @@ int main(int argc, char *argv[])
 		}
 	}
 
-	if (argc < optind + 1) {
+	if (argc > optind) {
 		printk(USAGE, argv[0]);
 		return 1;
 	}
@@ -817,7 +734,8 @@ int main(int argc, char *argv[])
         if (verbose)
             printk("done.\n");
 
-	entry_xt = (xt_t)read_dictionary(argv[optind]);
+	entry_xt = (xt_t)load_dictionary((const char *)openbios_dict_data,
+					 openbios_dict_data_len);
 	forth_init();
 
 	if (entry_xt) {
@@ -825,9 +743,6 @@ int main(int argc, char *argv[])
 		fword("PREPOST-initializer");
 
 		if (verbose) {
-			if (optind + 1 != argc)
-				printk("Warning: only first dictionary used.\n");
-
 			printk("dictionary loaded.\n");
 			printk("Initializing memory...");
 		}
@@ -848,8 +763,8 @@ int main(int argc, char *argv[])
 
 		free(memory);
 
-	} else {		/* input file is not a dictionary */
-		printk("not supported.\n");
+	} else {
+		printk("panic: no dictionary entry point.\n");
 	}
 
 	exit_terminal();
