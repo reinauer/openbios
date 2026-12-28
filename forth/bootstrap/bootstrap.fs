@@ -611,6 +611,10 @@ variable #overload
   xt>hdr hdr-body + @ (ival-addr) ! ;
 
 : (to-xt) ( xt -- )
+  \ the number of a constant is part of the code that uses it
+  dup flags? flg-const and if
+    drop s" to: cannot change a constant" type cr abort
+  then
   state @ if
     dup instance-xt? swap postpone literal
     if ['] (ito) else ['] (to) then compile,

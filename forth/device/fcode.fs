@@ -483,10 +483,11 @@ variable fc-tmp-depth
   ;
 
 \ b(constant) ( n -- ) ( E: -- n )
-\   Defines type of new FCode function as constant
+\   Defines type of new FCode function as constant. The boot blocks of
+\   Solaris change constants with b(to), so that this has to work like a value.
 
 : b(constant)
-  fc-def-name $constant
+  fc-def-name ob-mk-value drop
   last-hdr @ hdr-xt + @ fc-bind-xt
   ;
 

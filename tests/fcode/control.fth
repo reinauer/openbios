@@ -76,4 +76,10 @@ while-if encode-int " t-while-if" property
 0 begin dup 9 < while 1+ dup 6 <> while repeat then
 encode-int " t-whiles-now" property
 
+\ The boot blocks of Solaris change a constant. toke does not allow that, so
+\ the test makes this value a constant
+5 value changed
+: change ( -- n ) changed 8 lshift 7 to changed changed or ;
+change encode-int " t-constant" property
+
 end0

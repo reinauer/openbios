@@ -638,6 +638,9 @@ def link_branches(code):
         else:
             at += 1
     assert not open_ifs
+    at = code.index(b'changed') + 9             # after the name and its number
+    equal(code[at], 0xb8, 'b(value)')
+    code[at] = 0xba                             # b(constant)
     code[2:4] = (sum(code[8:]) & 0xffff).to_bytes(2, 'big')
     return bytes(code)
 
@@ -684,9 +687,14 @@ def test_fcode(t):
                            ('t-inner', 13), ('t-while-if', 3),
                            ('t-whiles-1', 0x303), ('t-whiles-2', 0x105),
                            ('t-whiles-3', 0x109), ('t-if-while', 3),
-                           ('t-whiles-now', 6)):
+                           ('t-whiles-now', 6), ('t-constant', 0x507)):
             got = prop(c, node, name)
             equal(got and cells(got), [want], name)
+        c.command('5 constant fixed')
+        for text in '7 to fixed', ': change-it 7 to fixed ;':
+            out = c.command(text)
+            assert 'cannot change a constant' in out, out
+        equal(number(c, 'fixed'), 5, 'constant')
 
 
 @case('loops')
