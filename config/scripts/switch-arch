@@ -6,7 +6,8 @@ if [ x"$1" = x -o "$1" = "-help" ]; then
   printf " amd64, arm, arm64, ppc, ppc64, riscv64, sparc32, sparc64, x86\n\n"
   printf "Add \"unix-\" prefix to compile openbios-unix executable (native only)\n"
   printf "Add \"builtin-\" prefix to compile openbios-builtin executables\n\n"
-  printf "Without prefixes, builtin and unix targets are selected\n\n"
+  printf "Without prefixes, builtin and unix targets are selected,\n"
+  printf "for amd64 and arm64 only the builtin target\n\n"
   printf "Special targets: qemu-ppc qemu-ppc64 eve-amd64 riscv-server-ref visionfive2 hype-amd64 hype-ppc64 hype-sparc64 hype-arm64 hype-riscv64\n\n"
   printf "Example: $0 builtin-sparc32 unix-amd64 builtin-amd64\n"
   exit 0
@@ -182,6 +183,10 @@ for target in $*; do
         target=`echo $target | sed s/cross-//g`
         target_list="$target_list builtin-$target"
         ;;
+        amd64|arm64)
+        # The firmware and the unix program need different compiler flags
+        target_list="$target_list builtin-$target"
+        ;;
         *)
         #default: build builtin and if possible, unix target
         target_list="$target_list builtin-$target unix-$target"
@@ -263,6 +268,15 @@ for ARCH in $arch_list; do
             ;;
         esac
     done
+
+    if [ "$unix$builtin" = "yesyes" ]; then
+        case $ARCH in
+            amd64|arm64)
+            echo "builtin-$ARCH and unix-$ARCH need build directories of their own" >&2
+            exit 1
+            ;;
+        esac
+    fi
 
     case $ARCH in
         amd64)

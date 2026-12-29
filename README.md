@@ -129,9 +129,8 @@ make -j4                                  # build all of them
 each one, `obj-amd64` for example, and deletes what was in there. To build
 somewhere else, call it from another directory and run `make` there.
 
-A name without prefix selects the firmware, and also the Unix program if it is
-for the CPU that you are using. `builtin-amd64` is only the firmware and
-`unix-amd64` only the program.
+`amd64` and `arm64` select the firmware, `unix-amd64` and `unix-arm64` the
+program for Linux or macOS. The program needs a build directory of its own.
 
 If something fails, the messages are in `obj-<target>/build.log`. `make
 build-verbose` shows them directly, and `V=1` the commands, too.

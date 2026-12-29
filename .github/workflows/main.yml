@@ -32,6 +32,12 @@ jobs:
       - name: Move debug build
         run: "mkdir -p debug && mv obj-* debug"
 
+      - name: Build Unix program
+        run: |
+          mkdir unix && cd unix
+          ../config/scripts/switch-arch unix-amd64
+          make V=1
+
       - name: Configure release
         run: |
           cp Makefile.target.orig Makefile.target
