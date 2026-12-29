@@ -24,7 +24,7 @@ jobs:
       - name: Configure debug
         run: |
           sed 's/^CFLAGS += -Os /CFLAGS += -O0 /' Makefile.target.orig > Makefile.target
-          ./config/scripts/switch-arch amd64 ppc sparc32 sparc64 x86
+          ./config/scripts/switch-arch amd64 ppc sparc64 x86
 
       - name: Build debug
         run: "make V=1"
