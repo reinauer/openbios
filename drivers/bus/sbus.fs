@@ -628,12 +628,22 @@ headerless
   disp-found?
 ;
 
-\ The registers of a cgthree are where a tcx has nothing
-: cgthree? ( slot -- flag )
-  h# 400000 swap 4 sbus-map-in         ( virt )
-  dup cpeek dup if nip then            ( virt flag )
-  swap 4 sbus-map-out
+: sbus-peek ( offset slot -- byte true | false )
+  h# 20 sbus-map-in                    ( virt )
+  dup >r cpeek r> h# 20 sbus-map-out
 ;
+
+\ The registers of cgthree and bwtwo are where a tcx has nothing, and their
+\ status tells which one it is. A cgsix has its configuration at 300000.
+: sbus-display-driver ( slot -- name-str name-len )
+  h# 400011 over sbus-peek if
+    nip h# f and 1 = if " QEMU,cgthree" else " bwtwo" then exit
+  then
+  h# 300000 swap sbus-peek if drop " cgsix" else " QEMU,tcx" then
+;
+
+0 value disp-name
+0 value disp-name-len
 
 : sbus-probe-display-fallback ( slot -- )
   \ Under QEMU, skip display fallback when fw_cfg reports -nographic mode.
@@ -643,11 +653,11 @@ headerless
   sbus-slot-answers? 0= if drop exit then
   sbus-has-display? if drop exit then
   push-sbus-context
-  dup cgthree? >r                      ( slot  R: cgthree? )
+  dup sbus-display-driver              ( slot name-str name-len )
+  to disp-name-len to disp-name
   new-device
   0 0 0 3 roll sbus-slot-buf fmt-sbus-unit set-args
-  r> if " QEMU,cgthree" else " QEMU,tcx" then
-  run-fcode-module drop
+  disp-name disp-name-len run-fcode-module drop
   finish-device
   pop-sbus-context
 ;

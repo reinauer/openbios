@@ -4482,15 +4482,22 @@ def screendump(monitor, name):
     raise ConsoleError('no picture of the display')
 
 
-@case('sbus-display', params=lambda m: ('tcx', 'cg3')
+@case('sbus-display', params=lambda m: ('tcx', 'cg3', 'cg3-1152x900',
+                                        'bw2-1152x900', 'cg6-1280x1024')
       if m.name == 'sparc32-ss5' else ())
-def test_sbus_display(t, card):
+def test_sbus_display(t, param):
     """A display on SBus without FCode of its own gets the right driver."""
+    card, _, size = param.partition('-')
+    known = subprocess.run([t.machine.command('')[0], '-vga', 'help'],
+                           stdout=subprocess.PIPE, text=True).stdout
+    if card not in known.split():
+        raise Skip('this version of QEMU does not have the card')
     for name in 'tcx', 'cgthree':
         with open(t.path('QEMU,%s.bin' % name), 'wb') as f:
             f.write(bytes(4))
     path = os.path.join(t.dir, 'mon')
-    with t.boot(['-L', t.dir, '-vga', card, '-display', 'none', '-chardev',
+    with t.boot(['-L', t.dir, '-g', size or '1024x768', '-vga', card,
+                 '-display', 'none', '-chardev',
                  'socket,id=mon,server=on,wait=off,path=' + path,
                  '-mon', 'chardev=mon'], without=['-nographic'],
                 prompt=False) as c, \
@@ -4501,7 +4508,8 @@ def test_sbus_display(t, card):
         end = time.monotonic() + 40
         while True:
             pixels = screendump(monitor, t.path('screen'))[2]
-            if pixels[-3:] == b'\xff\xff\xff' and len(set(pixels)) > 2:
+            if pixels[-3:] == b'\xff\xff\xff' and \
+                    len(set(pixels)) > (1 if card == 'bw2' else 2):
                 break
             assert 'Exception' not in c.text(), c.text()[-200:]
             assert time.monotonic() < end, 'nothing on the screen'
