@@ -38,6 +38,9 @@ h# 00400000 constant slavio-fd
 d# 15       constant fd-regs
 h# 2b       constant fd-intr
 
+h# 00500000 constant am7930-offset
+h# 2d       constant am7930-intr
+
 h# 00800000 constant slavio-sconfig
 1           constant sconfig-regs
 
@@ -459,6 +462,22 @@ headerless
   " /obio/SUNW,fdtwo" " floppy" set-alias
 ;
 
+\ Am7930 sound chip of the SPARCserver 600MP
+: obio-audio-init ( -- )
+  am7930-offset 0 8 obio-map-in        ( virt )
+  dup cpeek dup if nip then swap       ( there? virt )
+  8 obio-map-out
+  0= if exit then
+  new-device
+  " audio" device-name
+  am7930-offset 8 encode-obio-reg
+  am7930-intr encode-obio-intr
+  d# 13 encode-int " interrupts" property
+  " am7930" run-fcode-module drop
+  finish-device
+  " /obio/audio" " audio" set-alias
+;
+
 \ SS-5 / SS-4 / Tadpole SLAVIO config register
 : obio-slavioconfig-init ( -- )
   new-device
@@ -724,6 +743,7 @@ headerless
     d# 32 of obio-slavioconfig-init endof
     d# 35 of obio-slavioconfig-init endof
     d# 37 of obio-slavioconfig-init endof
+    d# 66 of obio-audio-init endof
   endcase
 
   obio-auxio-init

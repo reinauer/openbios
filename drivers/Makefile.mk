@@ -56,6 +56,7 @@ drv-fcode-$(CONFIG_DRIVER_SBUS)       += display/tcx.fs:QEMU,tcx
 drv-fcode-$(CONFIG_DRIVER_SBUS)       += display/cgthree.fs:QEMU,cgthree
 drv-fcode-$(CONFIG_DRIVER_SBUS)       += display/bwtwo.fs:bwtwo
 drv-fcode-$(CONFIG_DRIVER_SBUS)       += display/cgsix.fs:cgsix
+drv-fcode-$(CONFIG_DRIVER_SBUS)       += audio/am7930.fs:am7930
 drv-fcode-$(CONFIG_DRIVER_VGA)        += display/vga.fs:pci1234,1111:pciclass,030000
 drv-fcode-$(CONFIG_DRIVER_INTEL_BACKLIGHT) += display/intel-backlight.fs:$(subst $(space),:,$(addprefix pci8086$(comma),$(GFX_IDS)))
 drv-fcode-$(CONFIG_DRIVER_RAMFB)      += display/ramfb.fs:ramfb

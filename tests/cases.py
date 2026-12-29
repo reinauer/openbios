@@ -4520,6 +4520,27 @@ def test_sbus_display(t, param):
             time.sleep(.5)
 
 
+@case('am7930', params=lambda m: ('ss600mp',) if m.name == 'sparc32-ss5'
+      else ())
+def test_am7930(t, param):
+    """The sound chip of the 600MP plays what the driver writes."""
+    path = t.path('sound.wav')
+    args = ['-M', 'SS-600MP', '-audiodev', 'wav,id=snd,path=' + path,
+            '-global', 'am7930.audiodev=snd']
+    with t.boot(args) as c:
+        if '/obio/audio' not in c.command('show-devs', 60):
+            raise Skip('this version of QEMU does not have the chip')
+        out = c.command('test /obio/audio', 20)
+        assert 'ok.' in out, out
+    with open(path, 'rb') as f:
+        data = f.read()[44:]
+    left = [s[0] for s in struct.iter_unpack('<hh', data[:len(data) & ~3])]
+    assert max(left) > 4000 and min(left) < -4000, (min(left), max(left))
+    # 0.2 seconds with 500 Hz
+    periods = sum(a <= 0 < b for a, b in zip(left, left[1:]))
+    assert 80 <= periods <= 110, periods
+
+
 @case('two-consoles', 'sound')
 def test_two_consoles(t):
     """The screen and the serial port show the same, and both can be used."""
