@@ -119,6 +119,9 @@
 : SP-UDIVX  (: rd:int rs1:int rs2:int -- ) >R >R 2 $0D ROT R> R> SP-F3-R ;
 : SP-SDIVX  (: rd:int rs1:int rs2:int -- ) >R >R 2 $2D ROT R> R> SP-F3-R ;
 : SP-RDY    (: rd:int -- ) 2 $28 ROT 0 0 SP-F3-R ;
+: SP-WRY    (: rs1:int -- ) >R 2 $30 0 R> 0 SP-F3-R ;
+: SP-ANDCC  (: rd:int rs1:int rs2:int -- ) >R >R 2 $11 ROT R> R> SP-F3-R ;
+: SP-MULSCC (: rd:int rs1:int rs2:int -- ) >R >R 2 $24 ROT R> R> SP-F3-R ;
 
 : SP-SLL    (: rd:int rs1:int rs2:int -- ) >R >R 2 $25 ROT R> R> SP-F3-R ;
 : SP-SLLI   (: rd:int rs1:int sh:int -- )  31 AND >R >R 2 $25 ROT R> R> SP-F3-I ;

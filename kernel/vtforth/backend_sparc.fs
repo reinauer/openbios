@@ -208,6 +208,45 @@ VARIABLE S32-TRAP-NULL-VA
   S-O0 S-O0 S-G1 SP-XOR S-O0 S-O0 S-G1 SP-SUB
   S32-EPILOGUE SP-RETL ;
 
+\ SPARC V7 has no UMUL and SMUL. Firmware must also run on such a machine and
+\ cannot trap on them: the trap table may belong to the operating system.
+: S32-V7? (: -- flag:bool ) OS-NAME S" openbios" ISTR= ;
+
+\ g2 * tos -> (o0=hi, g3=lo) in 32 steps, which take g2 as unsigned and tos as
+\ signed. The callers correct the upper half.
+: S32-MUL-STEPS (: -- )
+  S-G2 SP-WRY SP-NOP SP-NOP SP-NOP
+  S-O0 S-G0 S-G0 SP-ANDCC
+  32 0 DO S-O0 S-O0 S-TOS SP-MULSCC LOOP
+  S-O0 S-O0 S-G0 SP-MULSCC
+  S-G3 SP-RDY ;
+
+: S32-EMIT-MUL (: -- )
+  S-G2 S32-POP-REG
+  S32-V7? IF S32-MUL-STEPS S-TOS S-G3 SP-MV ELSE S-TOS S-G2 S-TOS SP-UMUL THEN ;
+
+: S32-EMIT-UM* (: -- )
+  S-G2 S-DSP 0 SP-LD
+  S32-V7? IF
+    S32-MUL-STEPS
+    S-O1 S-TOS 31 SP-SRAI S-O1 S-O1 S-G2 SP-AND
+    S-TOS S-O0 S-O1 SP-ADD
+  ELSE
+    S-G3 S-G2 S-TOS SP-UMUL S-TOS SP-RDY
+  THEN
+  S-G3 S-DSP 0 SP-ST ;
+
+: S32-EMIT-M* (: -- )
+  S-G2 S-DSP 0 SP-LD
+  S32-V7? IF
+    S32-MUL-STEPS
+    S-O1 S-G2 31 SP-SRAI S-O1 S-O1 S-TOS SP-AND
+    S-TOS S-O0 S-O1 SP-SUB
+  ELSE
+    S-G3 S-G2 S-TOS SP-SMUL S-TOS SP-RDY
+  THEN
+  S-G3 S-DSP 0 SP-ST ;
+
 \ Primitives that are a few instructions with no call, in tiers by body
 \ length (INLINE-TIERS, backend.fs): colon words emit the bodies up to
 \ the --inline tier in place of a call (S32-CALL), and the primitive
@@ -232,7 +271,6 @@ VARIABLE S32-TRAP-NULL-VA
   2DUP S" L@" ISTR= IF 2DROP R> DROP S-TOS S-TOS 0 SP-LDUW TRUE EXIT THEN
   2DUP S" +" ISTR= IF 2DROP R> DROP S32-BIN-START S-TOS S-G2 S-TOS SP-ADD TRUE EXIT THEN
   2DUP S" -" ISTR= IF 2DROP R> DROP S32-BIN-START S-TOS S-G2 S-TOS SP-SUB TRUE EXIT THEN
-  2DUP S" *" ISTR= IF 2DROP R> DROP S32-BIN-START S-TOS S-G2 S-TOS SP-UMUL TRUE EXIT THEN
   2DUP S" 1+" ISTR= IF 2DROP R> DROP S-TOS S-TOS 1 SP-ADDI TRUE EXIT THEN
   2DUP S" 1-" ISTR= IF 2DROP R> DROP S-TOS S-TOS -1 SP-ADDI TRUE EXIT THEN
   2DUP S" 2*" ISTR= IF 2DROP R> DROP S-TOS S-TOS 1 SP-SLLI TRUE EXIT THEN
@@ -383,7 +421,7 @@ VARIABLE S32-TRAP-NULL-VA
 
   S" +"      S32-INLINE-PRIM
   S" -"      S32-INLINE-PRIM
-  S" *"      S32-INLINE-PRIM
+  S" *"      TGT-MK-PRIM S32-EMIT-MUL SP-RETL
   S" 1+"     S32-INLINE-PRIM
   S" 1-"     S32-INLINE-PRIM
   S" 2*"     S32-INLINE-PRIM
@@ -418,10 +456,10 @@ VARIABLE S32-TRAP-NULL-VA
   S32-PUSH-TOS S-TOS S-G2 SP-MV SP-RETL
 
   S" UM*"   TGT-MK-PRIM
-  S-G2 S-DSP 0 SP-LD S-G3 S-G2 S-TOS SP-UMUL S-TOS SP-RDY S-G3 S-DSP 0 SP-ST SP-RETL
+  S32-EMIT-UM* SP-RETL
 
   S" M*"    TGT-MK-PRIM
-  S-G2 S-DSP 0 SP-LD S-G3 S-G2 S-TOS SP-SMUL S-TOS SP-RDY S-G3 S-DSP 0 SP-ST SP-RETL
+  S32-EMIT-M* SP-RETL
 
   S" UM/MOD" TGT-MK-PRIM
   S32-PROLOGUE
