@@ -347,15 +347,15 @@ create esp-alias-buf d# 48 allot
 : esp-wait-irq ( -- intr | 0 )
   0
   esp-irq-timeout 0 do
-    esp-status esp-reg@ dup esp-stat-intr and 0<>
+    esp-status esp-reg@ esp-stat-intr and 0<>
     dma-cond-reg dma-reg@ dma-intr and 0<> or if
-      to cmd-stat
+      esp-status esp-reg@ to cmd-stat
       esp-intrpt esp-reg@
       dup esp-intr-bserv esp-intr-fdone or esp-intr-dc or and if
         nip leave
       then
+      drop
     then
-    drop
   loop
 ;
 
