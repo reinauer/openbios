@@ -1,0 +1,32 @@
+OUTPUT_FORMAT(elf32-sparc)
+OUTPUT_ARCH(sparc)
+
+ENTRY(rom_start)
+
+/* ROM_VA and RAM_VA come from the command line */
+SECTIONS
+{
+	. = ROM_VA;
+	.text : {
+		*(.text.start)
+		*(.text .text.*)
+		*(.rodata .rodata.*)
+		. = ALIGN(8);
+		_payload = .;
+		*(.payload)
+		_rom_end = .;
+	}
+	. = RAM_VA + 0x2000;
+	.data : {
+		*(.data .data.*)
+	}
+	.bss : {
+		*(.bss .bss.* COMMON)
+		. = ALIGN(8);
+		. += 0x4000;
+		_stack_top = .;
+	}
+	/* Nobody copies it */
+	ASSERT(SIZEOF(.data) == 0, "The ROM cannot have initialized data")
+	/DISCARD/ : { *(.comment*) *(.note*) }
+}

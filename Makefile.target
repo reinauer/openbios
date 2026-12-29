@@ -34,6 +34,7 @@ endif
 AS     := $(TARGET)as
 AR     := $(TARGET)ar
 NM     := $(TARGET)nm
+OBJCOPY := $(TARGET)objcopy
 STRIP  := $(TARGET)strip
 RANLIB := $(TARGET)ranlib
 

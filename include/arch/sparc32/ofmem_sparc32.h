@@ -19,7 +19,7 @@
 #define OF_CODE_START 0xffd00000
 #define OFMEM_VIRT_TOP 0xffff0000
 
-/* In mmu-srmmu.c: memory that nobody else can have */
+/* In mmu-srmmu.c or mmu-sun4c.c: memory that nobody else can have */
 void ofmem_claim_reserved(void);
 
 struct mem;

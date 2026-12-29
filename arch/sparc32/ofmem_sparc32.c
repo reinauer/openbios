@@ -19,7 +19,11 @@
 
 #define OF_MALLOC_BASE		((char*)OFMEM + ALIGN_SIZE(sizeof(ofmem_t), 8))
 
+#ifdef CONFIG_SUN4C
+#define MEMSIZE (48 * 1024)
+#else
 #define MEMSIZE (96 * 1024)
+#endif
 static union {
 	char memory[MEMSIZE];
 	ofmem_t ofmem;

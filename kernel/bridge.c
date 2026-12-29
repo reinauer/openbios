@@ -163,6 +163,9 @@ static void vtf_icache_flush(void *addr, uintptr_t len)
 			__asm__ __volatile__("icbi 0, %0" :: "r"(p) : "memory");
 		__asm__ __volatile__("sync\n\tisync" ::: "memory");
 	}
+#elif defined(CONFIG_SUN4C)
+	/* One cache for both, and the processor may trap on a flush */
+	(void)addr;
 #elif defined(__sparc__)
 	{
 		uintptr_t p = (uintptr_t)addr & ~(uintptr_t)7;

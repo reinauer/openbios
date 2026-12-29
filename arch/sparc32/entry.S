@@ -8,6 +8,7 @@
  */
 
 #define __ASSEMBLY
+#include "autoconf.h"
 #include "psr.h"
 #include "asm/asi.h"
 #include "asm/crs.h"
@@ -15,6 +16,7 @@
 #define NO_QEMU_PROTOS
 #define NO_OPENBIOS_PROTOS
 #include "arch/common/fw_cfg.h"
+#include "arch/sparc32/rominfo.h"
 
 #define CFG_ADDR 0x00000510
 #define CFG_ASI  0x2d
@@ -36,7 +38,7 @@
 	.section ".text", "ax"
 	.align	8
 
-        /* Memory map:
+        /* Memory map (sun4m):
 	 *
 	 * Top +-------------------------+
 	 *     | SMP CPU table           |
@@ -83,6 +85,27 @@ entry:
          * Main context is statically defined in C.
          */
 
+#ifdef CONFIG_SUN4C
+        /* The starter in the ROM has set up the MMU, and passes what it has
+         * found out in %g1. Its memory gets another use soon. */
+        set     rom_info, %g2
+        mov     ROM_INFO_SIZE, %g3
+1:      subcc   %g3, 4, %g3
+        ld      [%g1 + %g3], %g4
+        bnz     1b
+         st     %g4, [%g2 + %g3]
+
+        ! The end of the last bank is the end of the memory
+        ld      [%g2 + 4], %g3
+        sll     %g3, 3, %g3
+        add     %g2, %g3, %g2
+        ld      [%g2], %g6
+        ld      [%g2 + 4], %g3
+        add     %g6, %g3, %g6
+        wr      %g0, 0, %y
+        ba      highmem
+         nop
+#else
         ! Check signature "QEMU"
         set     CFG_ADDR, %g5
         mov     FW_CFG_SIGNATURE, %g2
@@ -378,6 +401,7 @@ first_cpu:
         or      %g1, 1, %g1
         jmp     %g2
          sta    %g1, [%g0] ASI_M_MMUREGS	! enable mmu
+#endif
 highmem:
         /*
          * The code which enables traps is a simplified version of
@@ -415,9 +439,14 @@ highmem:
         set     _end, %o0                       ! Store va->pa conversion factor
         set     _start, %o2
         sub     %o0, %o2, %o0
+#ifdef CONFIG_SUN4C
+        set     ROM_IMAGE_SPAN, %o0
+        sub     %g6, %o0, %o0                   ! start of the image
+#else
         sub     %g6, %o0, %o0
         set     0x2000, %o1
         sub     %o0, %o1, %o0                   ! start of ROM copy
+#endif
         sub     %o2, %o0, %o0                   ! start of ROM copy
         set     va_shift, %g1
         st      %o0, [%g1]
@@ -504,6 +533,7 @@ highmem:
         ret
          nop
 
+#ifndef CONFIG_SUN4C
 ss2_ss1000_halt:
         set     SER_ADDR2, %o0
         set     SER_ADDR1000, %o1
@@ -530,6 +560,7 @@ bad_conf:
 
         .section .rodata
 ss2_error:
-        .string "Sun4c machines are not supported by OpenBIOS yet, freezing\r\n"
+        .string "This is not the OpenBIOS for sun4c machines, freezing\r\n"
 ss1000_error:
         .string "Sun4d machines are not supported by OpenBIOS yet, freezing\r\n"
+#endif

@@ -141,6 +141,13 @@ create esp-alias-buf d# 48 allot
 : sd-sectors@ ( id -- n )    7 and cells sd-sectors + @ ;
 : sd-sectors! ( n id -- )    7 and cells sd-sectors + ! ;
 
+\ On sun4c the DMA controller is not above the SCSI controller
+false value sun4c?
+
+: sbus$ ( -- path$ ) sun4c? if " /sbus" else " /iommu/sbus" then ;
+: esp$ ( -- path$ ) sun4c? if " /sbus/esp" else " /iommu/sbus/espdma/esp" then ;
+: dma$ ( -- path$ ) sun4c? if " /sbus/dma" else " /iommu/sbus/espdma" then ;
+
 \ -------------------------------------------------------------------------
 \ Helpers for packages, properties, and registers
 \ -------------------------------------------------------------------------
@@ -248,10 +255,10 @@ create esp-alias-buf d# 48 allot
 ;
 
 : sbus-map-region ( off slot size -- virt )
-  " /iommu/sbus" do-find-dev if
+  sbus$ do-find-dev if
     " map-in" 2 pick find-method if
       nip
-      " /iommu/sbus" do-open-dev ?dup if
+      sbus$ do-open-dev ?dup if
         >r r@ call-package
         r> do-close-dev
         exit
@@ -343,7 +350,8 @@ create esp-alias-buf d# 48 allot
 
 \ Reading the interrupt register clears the status register, so the status
 \ must be read first. It is left in cmd-stat. The first version of the chip
-\ does not show an interrupt there, but the DMA controller does.
+\ does not show an interrupt there, but the DMA controller does. Read the
+\ status only when the interrupt is there: it can change up to that moment.
 : esp-wait-irq ( -- intr | 0 )
   0
   esp-irq-timeout 0 do
@@ -761,8 +769,10 @@ headerless
 
 : build-child-path ( id type$ -- path$ )
   rot to fn-id
-  " /iommu/sbus/espdma/esp/" dup to fn-p
+  esp$ dup to fn-p
   esp-path-buf swap move
+  h# 2f esp-path-buf fn-p + c!
+  fn-p 1+ to fn-p
   dup >r
   esp-path-buf fn-p + swap move
   fn-p r> + to fn-p
@@ -862,13 +872,13 @@ headerless
 ;
 
 : esp-detect-regs ( -- )
-  " /iommu/sbus/espdma" do-find-dev if
+  dma$ do-find-dev if
     read-reg-pair if
       to esp-slot
       to dma-off
     then
   then
-  " /iommu/sbus/espdma/esp" do-find-dev if
+  esp$ do-find-dev if
     read-reg-pair if
       to esp-slot
       to esp-off
@@ -883,7 +893,7 @@ headerless
 ;
 
 : esp-setup-node-props ( -- )
-  " /iommu/sbus/espdma/esp" do-find-dev if
+  esp$ do-find-dev if
     set-active-pkg
   then
   " name" has-prop? 0= if
@@ -928,7 +938,7 @@ headerless
 
   8 0 do
     i sd-present@ if
-      " /iommu/sbus/espdma/esp" do-find-dev if
+      esp$ do-find-dev if
         set-active-pkg
         i sd-media@ scsi-type-tape = if
           i " st" build-child-path do-find-dev if
@@ -969,6 +979,7 @@ headerless
   active-pkg-xt ?dup if execute else 0 then to esp-saved-pkg
   my-self to esp-saved-self
 
+  " /iommu" do-find-dev if drop else true to sun4c? then
   esp-install-compat-words
   esp-detect-regs
   esp-setup-node-props
@@ -985,7 +996,7 @@ headerless
   dma-cond-reg dma-reg@ dma-device-id and to dma-rev
 
   \ Open ESP node as my-self so DVMA calls traverse espdma -> sbus -> iommu
-  " /iommu/sbus/espdma/esp" do-open-dev ?dup if
+  esp$ do-open-dev ?dup if
     " to my-self" evaluate
   then
 

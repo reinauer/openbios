@@ -24,8 +24,20 @@
  */
 
 #define __ASSEMBLY
+#include "autoconf.h"
 #include "psr.h"
 #include "asm/asi.h"
+#ifdef CONFIG_SUN4C
+#include "arch/sparc32/sun4c.h"
+#endif
+/* Registers of the level 10 and level 14 counters */
+#ifdef CONFIG_SUN4C
+#define TIMER_L10  4
+#define TIMER_L14  12
+#else
+#define TIMER_L10  0x10000
+#define TIMER_L14  0
+#endif
 #define SER_ADDR5  0x71100004
 #define SER_ADDR10 0xf1100004
 
@@ -83,7 +95,11 @@ t_nmi:          BAD_TRAP(0x1f)                      /* Level 15 (NMI)           
 t_irq10:        TRAP_ENTRY_INTERRUPT(10)            /* IRQ Timer #1 (one we use)     */
                 BTRAP(0x1b) BTRAP(0x1c) BTRAP(0x1d)
 t_irq14:        TRAP_ENTRY_INTERRUPT(14)            /* IRQ Timer #2                  */
+#ifdef CONFIG_SUN4C
+                rd %psr, %l0; b handle_async; mov 0x1f, %l7; nop;
+#else
                 BTRAP(0x1f)
+#endif
 #endif
                 BTRAPS(0x20)
                 BTRAP(0x28)
@@ -107,6 +123,21 @@ t_irq14:        TRAP_ENTRY_INTERRUPT(14)            /* IRQ Timer #2             
         .align 4
 __divide_error:
 bug:
+#ifdef CONFIG_SUN4C
+        /* The MMU stays on, so C code can print a message */
+        wr      %g0, 0, %wim
+        nop; nop; nop
+        mov     %g1, %o0
+        mov     %l1, %o1
+        mov     %l2, %o2
+        set     _estack - 0x80, %sp
+        rd      %psr, %g1
+        or      %g1, PSR_PIL, %g1
+        wr      %g1, PSR_ET, %psr               ! in the same window
+        nop; nop; nop
+        call    sun4c_exception
+         nop
+#else
         /* Dump the exception and its context */
         ! Set up CPU state
         rd      %psr, %g2
@@ -194,11 +225,12 @@ _forever:
         /* Loop forever */
         b       _forever                                  ;
          nop
+#endif
 
 irq_entry10:
         sethi   %hi(counter_regs), %l7
         ld      [%l7 + %lo(counter_regs)], %l7
-        sethi   0x10000, %l6
+        set     TIMER_L10, %l6
         ld      [%l7 + %l6], %g0
         jmp     %l1
          rett   %l2
@@ -206,7 +238,7 @@ irq_entry10:
 irq_entry14:
         sethi   %hi(counter_regs), %l7
         ld      [%l7 + %lo(counter_regs)], %l7
-        ld      [%l7], %g0
+        ld      [%l7 + TIMER_L14], %g0
         sethi   %hi(obp_ticks), %l7
         ld      [%l7 + %lo(obp_ticks)], %l7
         ld      [%l7], %l6
@@ -254,3 +286,29 @@ _BUG_message_2:
         .string " NPC = 0x"
 _BUG_message_3:
         .string "\r\nStopping execution\r\n"
+
+#ifdef CONFIG_SUN4C
+        .section ".text", "ax"
+/*
+ * A write is over for the processor before the bus has taken it. If nobody
+ * takes it, a level 15 interrupt says so some instructions later.
+ */
+handle_async:
+        sethi   %hi(ignore_dfault), %l5
+        ld      [%l5 + %lo(ignore_dfault)], %l4
+        tst     %l4
+        be,a    bug
+         mov    %l7, %g1
+        mov     1, %l4
+        st      %l4, [%l5 + %lo(ignore_dfault)]
+        set     S4C_ASYNC_ERROR, %l4            ! reading them ends the interrupt
+        lda     [%l4] 2, %g0
+        add     %l4, 4, %l4
+        lda     [%l4] 2, %g0
+        wr      %l0, 0, %psr
+        nop
+        nop
+        nop
+        jmp     %l1
+         rett   %l2
+#endif

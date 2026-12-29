@@ -63,6 +63,7 @@ $(ODIR)/target/lib/efi/runtime_load.o: $(EFI_RT_HDR)
 # Freestanding compiler runtime helpers (linked after --no-whole-archive)
 
 rt-y := \
+	__muldi3.o \
 	__udivdi3.o \
 	__udivmoddi4.o \
 	__umoddi3.o

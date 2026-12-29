@@ -68,6 +68,10 @@ h# ff000000 constant le-dvma-base
 h# 0004     constant fw-cfg-nographic
 h# 0006     constant fw-cfg-machine-id
 
+\ The sun4c machines have no IOMMU, and what is on the board is in slot 0
+h# 02000000 constant sun4c-slot-size
+h# f8000000 constant sun4c-sbus
+
 headerless
 
 \ -------------------------------------------------------------------------
@@ -217,6 +221,12 @@ create sbus-slot-buf d# 16 allot
   r> swap                              ( buf len )
 ;
 
+false value sun4c?
+
+: sbus$ ( -- path$ )
+  sun4c? if " /sbus" else " /iommu/sbus" then
+;
+
 \ -------------------------------------------------------------------------
 \ SBus address translation & mapping
 \ -------------------------------------------------------------------------
@@ -235,7 +245,7 @@ create sbus-slot-buf d# 16 allot
       2drop exit
     then
   then
-  " /iommu/sbus" do-find-dev if exit then
+  sbus$ do-find-dev if exit then
   0
 ;
 
@@ -574,10 +584,10 @@ headerless
   active-pkg-xt ?dup if execute else 0 then to sb-saved-pkg
   my-self to sb-saved-self
   0 to sb-opened-ih
-  " /iommu/sbus" do-find-dev if
+  sbus$ do-find-dev if
     set-active-pkg
   then
-  " /iommu/sbus" do-open-dev ?dup if
+  sbus$ do-open-dev ?dup if
     dup to sb-opened-ih
     " to my-self" evaluate
   then
@@ -614,12 +624,16 @@ headerless
 
 : sbus-has-display? ( -- flag )
   false to disp-found?
-  " /iommu/sbus" do-find-dev 0= if false exit then
+  sbus$ do-find-dev 0= if false exit then
   child
   begin ?dup while
     " device_type" 2 pick get-package-property 0= if
       decode-string 2swap 2drop
-      " display" comp 0= if
+      " display" rot over = if
+        comp 0=
+      else
+        2drop drop false
+      then if
         true to disp-found?
       then
     then
@@ -635,7 +649,9 @@ headerless
 
 \ A cgsix has its configuration at 300000. The registers of cgthree and bwtwo
 \ are where a tcx has nothing, and their status tells which one it is.
+\ The display on the board of an IPX is a cgsix.
 : sbus-display-driver ( slot -- name-str name-len )
+  sun4c? sbus-mach-id h# 57 = and if drop " cgsix" exit then
   h# 300000 over sbus-peek if 2drop " cgsix" exit then
   h# 400011 swap sbus-peek if
     h# f and 1 = if " QEMU,cgthree" else " bwtwo" then
@@ -667,7 +683,7 @@ headerless
 
 : sbus-cs4231-init ( slot -- )
   to cs-slot
-  " /iommu/sbus" do-find-dev 0= if exit then
+  sbus$ do-find-dev 0= if exit then
   set-active-pkg
   " /iommu/sbus/SUNW,CS4231" " SUNW,CS4231" enter-or-create-child >r
   " serial" device-type
@@ -685,7 +701,7 @@ headerless
 : sbus-apc-init ( slot base -- )
   to apc-base
   to apc-slot
-  " /iommu/sbus" do-find-dev 0= if exit then
+  sbus$ do-find-dev 0= if exit then
   set-active-pkg
   " /iommu/sbus/power-management" " power-management" enter-or-create-child >r
   apc-base apc-slot apc-regs-sz encode-sbus-reg
@@ -704,7 +720,7 @@ headerless
   to le-dma-off
   to le-off
   to le-slot
-  " /iommu/sbus" do-find-dev 0= if exit then
+  sbus$ do-find-dev 0= if exit then
   set-active-pkg
 
   " /iommu/sbus/ledma" " ledma" enter-or-create-child to le-dma-new?
@@ -744,7 +760,7 @@ headerless
   to esp-dma-off
   to esp-off
   to esp-slot
-  " /iommu/sbus" do-find-dev 0= if exit then
+  sbus$ do-find-dev 0= if exit then
   set-active-pkg
 
   " /iommu/sbus/espdma" " espdma" enter-or-create-child to esp-dma-new?
@@ -771,6 +787,36 @@ headerless
   sm-slot sm-base macio-le  + sm-base macio-ledma  + sbus-setup-le
 ;
 
+\ sun4c: DMA controller, SCSI and Ethernet are siblings. The Ethernet chip
+\ uses the MMU without the DMA controller.
+: sbus-sun4c-init ( -- )
+  sbus$ do-find-dev 0= if exit then
+  set-active-pkg
+  new-device
+    " dma" device-name
+    macio-espdma 0 espdma-regs-sz encode-sbus-reg
+  finish-device
+  new-device
+    " esp" device-name
+    " scsi" device-type
+    macio-esp 0 h# 40 encode-sbus-reg
+    3 encode-int 0 encode-int encode+ " intr" property
+    3 encode-int " interrupts" property
+    d# 25000000 encode-int " clock-frequency" property
+    install-child-dma
+    " esp" run-fcode-module drop
+  finish-device
+  new-device
+    " le" device-name
+    " network" device-type
+    le-busmaster-val encode-int " busmaster-regval" property
+    macio-le 0 le-regs-sz encode-sbus-reg
+    5 encode-int 0 encode-int encode+ " intr" property
+    4 encode-int " interrupts" property
+    install-child-dma
+  finish-device
+;
+
 \ -------------------------------------------------------------------------
 \ Platform detection, SBus ranges setup, and slot probing
 \ -------------------------------------------------------------------------
@@ -788,7 +834,8 @@ headerless
   0       encode-int encode+           ( child.lo = 0 )
   sr-phi  encode-int encode+           ( parent.hi )
   sr-plo  encode-int encode+           ( parent.lo )
-  sbus-slot-size encode-int encode+    ( size )
+  sun4c? if sun4c-slot-size else sbus-slot-size then
+  encode-int encode+                   ( size )
   sr-len if
     sr-buf sr-len 2swap encode+
   then
@@ -799,6 +846,12 @@ headerless
   " ranges" has-prop? if exit then
   0 to sr-buf
   0 to sr-len
+  sun4c? if
+    4 0 do
+      i 1 sun4c-sbus i sun4c-slot-size * + append-sbus-range
+    loop
+    sr-buf sr-len " ranges" property exit
+  then
   sbus-mach-id d# 64 >= if
     0 h# 0e h# 00000000 append-sbus-range
     1 h# 0e h# 10000000 append-sbus-range
@@ -843,6 +896,7 @@ headerless
   then
 
   sbus-build-ranges
+  sun4c? if exit then
 
   " reg" cur-phandle ?dup if
     get-package-property 0= if
@@ -912,10 +966,17 @@ headerless
 ;
 
 : sbus-probe-slot ( slot -- )
-  dup 0< over sbus-slots >= or if drop exit then
+  dup 0< over sun4c? if 4 else sbus-slots then >= or if drop exit then
   1 over lshift
   sbus-probed-mask over and if 2drop exit then
   sbus-probed-mask or to sbus-probed-mask
+
+  sun4c? if
+    dup 0= if drop sbus-sun4c-init exit then
+    dup sbus-probe-slot-rom
+    sbus-probe-fcode? if drop else sbus-probe-display-fallback then
+    exit
+  then
 
   dup sbus-probe-slot-rom
   sbus-probe-fcode? 0= if
@@ -971,6 +1032,7 @@ headerless
     2 sbus-probe-slot
     3 sbus-probe-slot
   then
+  sun4c? if 0 sbus-probe-slot exit then
   \ Probe built-in motherboard slots if not already covered by sbus-probe-list
   sbus-mach-id d# 64 >= if
     h# f sbus-probe-slot
@@ -1005,7 +1067,8 @@ headerless
 
 : sbus-init ( -- )
   active-pkg-xt ?dup if execute else 0 then to sbus-init-saved-pkg
-  " /iommu/sbus" do-find-dev if
+  " /iommu" do-find-dev if drop else true to sun4c? then
+  sbus$ do-find-dev if
     set-active-pkg
   then
   sbus-detect-machine

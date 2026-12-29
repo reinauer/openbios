@@ -17,6 +17,9 @@
 #include "libopenbios/sys_info.h"
 #include "boot.h"
 #include "romvec.h"
+#ifdef CONFIG_SUN4C
+#include "arch/sparc32/sun4c.h"
+#endif
 
 #ifdef CONFIG_DEBUG_OBP
 #define DPRINTF(fmt, args...)                   \
@@ -230,8 +233,19 @@ int obp_nbgetchar(void)
     return (int)POP();
 }
 
+#ifndef CONFIG_SUN4C
+static int screen_lost(const char *text, int len)
+{
+    return 0;
+}
+#endif
+
 int obp_nbputchar(int ch)
 {
+    char c = ch;
+
+    if (screen_lost(&c, 1))
+        return 0;
     PUSH(ch);
     fword("emit");
     return 0;
@@ -239,6 +253,8 @@ int obp_nbputchar(int ch)
 
 void obp_putstr(char *str, int len)
 {
+    if (screen_lost(str, len))
+        return;
     PUSH(pointer2cell(str));
     PUSH(len);
     fword("type");
@@ -340,6 +356,8 @@ int obp_devwrite(int dev_desc, char *buf, int nbytes)
     int ret;
 #endif
 
+    if (screen_lost(buf, nbytes))
+        return nbytes;
     PUSH((int)buf);
     PUSH(nbytes);
     push_str("write");
@@ -453,6 +471,18 @@ void obp_fortheval_v2(char *str, int arg0, int arg1, int arg2, int arg3, int arg
   dstackcnt = dstacktmp;
 }
 
+#ifdef CONFIG_SUN4C
+/* Kernels call this while their own segment maps are not ready */
+static void obp_setctxt(int ctxt, char *va, int pmeg)
+{
+    unsigned int context = s4c_control_byte(S4C_CONTEXT);
+
+    s4c_set_control_byte(S4C_CONTEXT, ctxt);
+    s4c_set_segment((unsigned long)va, pmeg);
+    s4c_set_control_byte(S4C_CONTEXT, context);
+}
+#endif
+
 volatile uint32_t *obp_ticks;
 
 void *
@@ -464,9 +494,16 @@ init_openprom(void)
 
     // Linux wants a R/W romvec table
     romvec0.pv_magic_cookie = LINUX_OPPROM_MAGIC;
+#ifdef CONFIG_SUN4C
+    romvec0.pv_romvers = 2;
+    romvec0.pv_plugin_revision = 2;
+    romvec0.pv_printrev = 0x20009;
+    romvec0.pv_setctxt = obp_setctxt;
+#else
     romvec0.pv_romvers = 3;
     romvec0.pv_plugin_revision = 2;
     romvec0.pv_printrev = 0x20019;
+#endif
     romvec0.pv_v0mem.v0_totphys = NULL;
     romvec0.pv_v0mem.v0_prommap = NULL;
     romvec0.pv_v0mem.v0_available = NULL;

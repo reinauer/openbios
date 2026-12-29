@@ -8,7 +8,7 @@ ifeq ($(ARCH),arm64)
 VTF_ARCH := aarch64
 else ifeq ($(ARCH),x86)
 VTF_ARCH := i386
-else ifeq ($(ARCH),sparc32)
+else ifeq ($(CONFIG_SPARC32),y)
 VTF_ARCH := sparc
 else ifeq ($(CONFIG_RISCV64),y)
 VTF_ARCH := riscv64
