@@ -58,7 +58,6 @@ h# 400000 constant cg3-off-dac
 h# 20 constant /cg3-off-dac
 
 h# 800000 constant cg3-off-fb
-h# c0000 constant /cg3-off-fb
 
 : >cg3-reg-spec ( offset size -- encoded-reg )
   >r 0 my-address d+ my-space encode-phys r> encode-int encode+
@@ -111,7 +110,7 @@ headerless
 ;
 
 : fb-map
-  cg3-off-fb h# c0000 do-map-in to fb-addr
+  cg3-off-fb line-bytes openbios-video-height * do-map-in to fb-addr
 ;
 
 : map-regs

@@ -522,8 +522,8 @@ static ucell ofmem_claim_io_( ucell virt, ucell size, ucell align,
 
 	virt = find_area( align, size, ofmem->io_range, min, max, reverse );
 	if( virt == -1 ) {
-		printk("ofmem_claim_io - out of space (failed request for " FMT_ucellx " bytes)\n", size);
-		return -1;
+		/* A display can be larger than all of the I/O range */
+		return ofmem_claim_virt( -1, size, align );
 	}
 	add_entry( virt, size, &ofmem->io_range );
 	return virt;
@@ -904,7 +904,12 @@ void ofmem_release_io( ucell virt, ucell size )
                 virt, size);
 
     ofmem_t *ofmem = ofmem_arch_get_private();
-    remove_range(virt, size, &ofmem->io_range);
+    if (virt >= ofmem_arch_get_iomem_base() &&
+        virt < ofmem_arch_get_iomem_top()) {
+        remove_range(virt, size, &ofmem->io_range);
+    } else {
+        ofmem_release_virt(virt, size);
+    }
 }
 
 /* release memory allocated by ofmem_claim - 6.3.2.4 */
