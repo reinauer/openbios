@@ -3464,7 +3464,7 @@ def test_interrupt_map(t):
         assert 0x15 in slots, slots
 
 
-@case('interrupt-map', 'sparc', 'pci')
+@case('interrupt-map', 'sparc', 'simba')
 def test_sparc_interrupt_map(t):
     """The bridges have entries as in the firmware of Sun, without the address
     of the interrupt parent. OpenBSD takes other cells for a node."""
@@ -4436,11 +4436,15 @@ SPARC_CPUS = {
 def test_sparc_cpus(t):
     """The properties of the CPUs fit the CPU type and number."""
     args, name, numbers, props = SPARC_CPUS[t.machine.target]
+    number_prop = 'mid' if t.machine.target == 'sparc32' else 'upa-portid'
+    if t.machine.name in ('sparc64-schizo', 'sparc64-tomatillo'):
+        # The older CPUs cannot reach the addresses of these bridges
+        args, name, props = [], 'SUNW,UltraSPARC-III', {}
+        number_prop = 'portid'
     with t.boot(args) as c:
         words = c.command('show-devs', 60).split()
         nodes = [n for n in words if n.startswith('/' + name)]
         equal(len(nodes), len(numbers), 'CPUs')
-        number_prop = 'mid' if t.machine.target == 'sparc32' else 'upa-portid'
         # Unit addresses do not tell the nodes apart, so walk the children
         out = c.command('hex 0 begin " cpu" iterate-device-type ?dup while '
                         '" %s" 2 pick get-package-property 0= if '
@@ -5414,7 +5418,7 @@ def pci_errors(path, props, config, machine):
               'pciclass,%06x' % code, 'pciclass,%04x' % (code >> 8)]
     got = props.get('compatible', b'').decode('latin-1').split('\0')[:-1]
     got = [n for n in got if n.startswith('pci')]
-    if machine.name in ('ppc-40p', 'sparc64-sun4u') and \
+    if (machine.name == 'ppc-40p' or machine.target == 'sparc64') and \
             'pci%x,%x' % (vendor, device) in got:
         names = [n for n in names if n in got]  # as the real machines do
     if 'mac' not in machine.traits and got != names:

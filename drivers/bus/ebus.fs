@@ -19,6 +19,7 @@ headerless
 ;
 
 " active-package"     (find-xt) value active-pkg-xt
+" parent"             (find-xt) value parent-xt
 " find-dev"           (find-xt) value find-dev-xt
 " get-package-path"   (find-xt) value get-pkg-path-xt
 " (property)"         (find-xt) value (property)-xt
@@ -244,7 +245,11 @@ false value eio-ok?
   1 encode-int " #size-cells" property
   1 encode-int " #interrupt-cells" property
 
-  " /pci" do-find-dev if to pci-host-ph else 0 to pci-host-ph then
+  \ The host bridge is the ancestor below the root
+  cur-phandle begin dup parent-xt execute dup parent-xt execute while
+    nip
+  repeat
+  drop to pci-host-ph
 
   h# 14 encode-int h# 3f8 encode-int encode+ 1 encode-int encode+
   pci-host-ph encode-int encode+ h# 2b encode-int encode+

@@ -109,9 +109,17 @@ MACHINES = [
     Machine('sparc32-ss5', 'sparc32', 'sparc', '-M SS-5 -m 128', SPARC,
             'sparc', big=True, disks=('sbus',)),
     Machine('sparc64-sun4u', 'sparc64', 'sparc64', '-M sun4u -m 256', SPARC,
-            'pci sparc', 64, big=True, disks=('ide', 'virtio', 'lsi'),
-            pci_bus='pciB',
+            'pci sparc simba', 64, big=True,
+            disks=('ide', 'virtio', 'lsi'), pci_bus='pciB',
             nics=('sunhme', 'virtio-net-pci', 'e1000', 'rtl8139')),
+    # The host bridges of an Ultra 60, a Blade 1000 and a Blade 1500. The
+    # devices of the board are on one bus, and cards on the other. QEMU itself
+    # does not have these machines.
+    *(Machine('sparc64-' + bridge, 'sparc64', 'sparc64',
+              '-M sun4u-%s -m 256' % bridge, SPARC, 'pci sparc', 64, big=True,
+              disks=('ide', 'virtio', 'lsi'), pci_bus='pciA',
+              nics=('sunhme', 'virtio-net-pci', 'e1000'))
+      for bridge in ('psycho', 'schizo', 'tomatillo')),
 ]
 
 DISK_ARGS = {

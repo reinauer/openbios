@@ -103,13 +103,32 @@ set_trap_table(void)
     ctx->tba = (uint64_t)addr;
 }
 
-/* Reset control register is defined in 17.2.7.3 of US IIi User Manual */
+/* The host bridges, by their PCI ID. The I/O ports are those of the bus with
+ * the devices of the board. */
+static const struct host_bridge {
+    unsigned int id;
+    unsigned long io_base;
+    const char *power;
+} host_bridges[] = {
+    { 0xa000, 0x1fe02000000ULL, "/pci/pci@1,1/ebus/power" },    /* sabre */
+    { 0x8000, 0x1fe02010000ULL, "/pci@1f,4000/ebus/power" },    /* psycho */
+    { 0x8001, 0x7ffef000000ULL, "/pci@8,700000/ebus/power" },   /* schizo */
+    { 0xa801, 0x7fe01000000ULL, "/pci@1e,600000/ebus/power" },  /* tomatillo */
+}, *host_bridge = host_bridges;
+
+/* Reset control register is defined in 17.2.7.3 of US IIi User Manual. The
+ * bridges of UltraSPARC III have none: there the CPU starts again at the
+ * vector for a software reset. */
 static void
 sparc64_reset_all(void)
 {
     unsigned long addr = 0x1fe0000f020ULL;
     unsigned long val = 1 << 29;
 
+    if (host_bridge->id == 0x8001 || host_bridge->id == 0xa801) {
+        asm volatile("sir 0");
+        return;
+    }
     asm("stxa %0, [%1] 0x15\n\t"
         : : "r" (val), "r" (addr) : "memory");
 }
@@ -124,7 +143,7 @@ sparc64_power_off(void)
     volatile uint32_t *p;
     int len;
 
-    ph = find_dev("/pci/pci@1,1/ebus/power");
+    ph = find_dev(host_bridge->power);
     if (ph) {
         addr = get_int_property(ph, "address", &len);
 
@@ -152,6 +171,21 @@ sparc64_set_tas_register(unsigned long val)
 
 /* PCI Bus I/O space */
 unsigned long isa_io_base = APB_SPECIAL_BASE + 0x2000000ULL;
+
+/* This is the configuration space of sabre and psycho. A board with another
+ * bridge has its PCI ID there, too. */
+static void
+find_host_bridge(void)
+{
+    unsigned int id = in_le32((unsigned *)(APB_SPECIAL_BASE + 0x1000000ULL));
+    unsigned int i;
+
+    for (i = 0; i < sizeof(host_bridges) / sizeof(host_bridges[0]); i++) {
+        if (id == (host_bridges[i].id << 16 | 0x108e))
+            host_bridge = &host_bridges[i];
+    }
+    isa_io_base = host_bridge->io_base;
+}
 
 /* Move a block through a 16 bit port. ( port buf bytes -- ) */
 static void
@@ -416,6 +450,8 @@ static void sparc64_boot_config_init(void)
         : "=r"(ver) :);
     bind_func("(sparc64-start-cpu)", start_cpu);
     feval("['] (sparc64-start-cpu) to (cpu-go)");
+    if (host_bridge->id == 0x8001 || host_bridge->id == 0xa801)
+        feval("true to safari?");
     PUSH(ver);
     fword("sparc64-make-cpus");
 
@@ -597,6 +633,7 @@ sparc64_pci_init(void)
     device_end();
     bind_func("(pci-map-io)", sparc64_pci_map_io);
     bind_func("(ofmem-map-io)", sparc64_ofmem_map_io);
+    PUSH(host_bridge->id);
     fword("sparc64-probe-pci");
 }
 
@@ -638,7 +675,8 @@ arch_init( void )
 
         /* Set TAS register to match the virtual-dma properties
            set during sabre configure */
-        sparc64_set_tas_register(PBM_PCI_TARGET_AS_CD_ENABLE);
+        if (host_bridge->id == 0xa000)
+            sparc64_set_tas_register(PBM_PCI_TARGET_AS_CD_ENABLE);
 #endif
         fword("(nvconf-init)");
         sparc64_boot_config_init();
@@ -657,6 +695,8 @@ extern struct _console_ops arch_console_ops;
 
 int openbios(void)
 {
+        find_host_bridge();
+
 #ifdef CONFIG_DEBUG_CONSOLE
         init_console(arch_console_ops);
 #ifdef CONFIG_DEBUG_CONSOLE_SERIAL

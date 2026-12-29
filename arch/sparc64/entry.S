@@ -18,6 +18,7 @@
 
 #define PROM_ADDR 0x1fff0000000
 #define CFG_ADDR  0x1fe02000510
+#define PCI_ID_ADDR 0x1fe01000002
 #define HZ        1 * 1000 * 1000
 /* Physical address where the first processor passes the end of the memory (in
  * the 8 bytes before it) to the others. Their answers are behind it. */
@@ -67,6 +68,15 @@ entry:
 
         ! Check signature "QEMU"
         setx    CFG_ADDR, %g2, %g5
+        ! A psycho has the devices of the board on its bus B
+        setx    PCI_ID_ADDR, %g2, %g3
+        lduha   [%g3] ASI_PHYS_BYPASS_EC_E_L, %g3
+        sethi   %hi(0x8000), %g2
+        cmp     %g3, %g2
+        bne     1f
+         sethi  %hi(0x10000), %g2
+        add     %g5, %g2, %g5
+1:
         mov     FW_CFG_SIGNATURE, %g2
         stha    %g2, [%g5] ASI_PHYS_BYPASS_EC_E_L
         inc     %g5

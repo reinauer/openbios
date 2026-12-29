@@ -101,6 +101,7 @@ h# 80 constant pci-sub-other
 4 constant plat-heathrow
 5 constant plat-sabre
 6 constant plat-gpex
+7 constant plat-pbm                    \ one bus of a psycho or schizo
 
 \ Config access modes
 0 constant cfg-mode-pio                \ 0xcf8 / 0xcfc x86 PIO
@@ -207,6 +208,7 @@ cfg-mode-pio  value pci-cfg-mode
 0             value pci-io-base          \ host I/O aperture base
 0             value pci-io-first         \ first port for BARs
 0             value pci-io-limit
+0             value pci-root-bus         \ number of the bus below the bridge
 0             value pci-bus-cursor
 0             value pci-mem64-base       \ window above 4 GiB
 0             value pci-mem64-limit
@@ -1635,7 +1637,7 @@ defer size-window-vec
 ;
 
 : place-root ( type -- )
-  begin 0 over next-res ?dup while     ( type res )
+  begin pci-root-bus over next-res ?dup while ( type res )
     dup res-empty? if
       drop
     else
@@ -1699,7 +1701,7 @@ defer size-window-vec
 
 : place-resources ( -- )
   res-count 0 ?do
-    i res dup res-window res-flag? over res>bus @ 0= and
+    i res dup res-window res-flag? over res>bus @ pci-root-bus = and
     over res-placed res-flag? 0= and if
       size-window
     else
@@ -2506,6 +2508,7 @@ defer scan-pci-bus-vec
 \ the host bridge. The board code makes that one from a device tree for gpex.
 : no-interrupt-map? ( -- flag )
   pci-plat plat-heathrow = pci-plat plat-sabre = or
+  pci-plat plat-pbm = or
   pci-plat plat-x86 = or
   pci-plat plat-gpex = if
     " interrupt-map" pci-host-ph get-package-property if
@@ -2637,7 +2640,7 @@ defer scan-pci-bus-vec
 ;
 
 : set-host-bridge-reg ( -- )
-  pci-plat plat-sabre = if exit then
+  pci-plat plat-sabre = pci-plat plat-pbm = or if exit then
   pci-cfg-len 0= if exit then
   \ The board code has set it
   pci-plat plat-gpex = " reg" has-prop? and if exit then
@@ -3095,7 +3098,8 @@ defer scan-pci-bus-vec
 
 : detect-pci-platform ( -- )
   " sun4u" root-has-compat? if
-    plat-sabre to pci-plat exit
+    " ranges" has-prop? if plat-pbm else plat-sabre then
+    to pci-plat exit
   then
   " qemu,riscv-server-ref" root-has-compat? if
     plat-gpex to pci-plat exit
@@ -3209,7 +3213,7 @@ defer scan-pci-bus-vec
 : remove-kept-ranges ( -- )
   keep-allocation? 0= if exit then
   res-count 0 ?do
-    i res dup res>bus @ 0= over res-assigned res-flag? and if
+    i res dup res>bus @ pci-root-bus = over res-assigned res-flag? and if
       dup res>base @ over res>size @ over + 1- ( res first last )
       2 pick res>type @ res-io = if
         io-ranges remove-range
@@ -3242,6 +3246,13 @@ defer scan-pci-bus-vec
     decode-int >r decode-int r> mk64 >r
     decode-u64 >r decode-u64           ( prop len size  R: space child parent )
     r> r> r> case                      ( prop len size parent child )
+      pci-space-cfg of
+        pci-plat plat-pbm = if
+          drop dup to pci-cfg-addr to pci-cfg-base to pci-cfg-len
+        else
+          3drop
+        then
+      endof
       pci-space-io of
         drop to pci-io-base to pci-io-limit
       endof
@@ -3347,6 +3358,19 @@ defer scan-pci-bus-vec
       0 pci-irq-map ! 1 pci-irq-map 1 cells + !
       2 pci-irq-map 2 cells + ! 3 pci-irq-map 3 cells + !
     endof
+    \ The board code has set the properties of the bus
+    plat-pbm of
+      cfg-mode-mmio to pci-cfg-mode
+      use-bridge-props
+      " bus-range" cur-phandle get-package-property 0= if
+        decode-int to pci-root-bus 2drop
+      then
+      \ Leave the addresses of VGA free, and those for DMA
+      h# 00100000             to pci-mem-base
+      h# 80000000 u32         to pci-mem-limit
+      0                       to pci-io-first
+      h# 00010000             to pci-io-limit
+    endof
     plat-gpex of
       cfg-mode-ecam to pci-cfg-mode
       h# 30000000             to pci-cfg-addr
@@ -3391,11 +3415,11 @@ defer scan-pci-bus-vec
   3 encode-int " #address-cells" property
   2 encode-int " #size-cells" property
   1 encode-int " #interrupt-cells" property
-  0 encode-int " bus-range" property
+  pci-root-bus encode-int " bus-range" property
 
   init-ranges
-  0 to pci-bus-cursor
-  pci-plat plat-sabre = if scan-sabre-bus else 0 scan-bus then
+  pci-root-bus to pci-bus-cursor
+  pci-plat plat-sabre = if scan-sabre-bus else pci-root-bus scan-bus then
   allocate-resources
   remove-kept-ranges
 
@@ -3406,12 +3430,13 @@ defer scan-pci-bus-vec
     pci-plat case
       plat-gpex of " ranges" has-prop? 0= if set-host-ranges-gpex then endof
       plat-x86  of set-host-ranges-x86 endof
+      plat-pbm  of endof
       set-host-ranges-ppc
     endcase
-    0 scan-pci-bus-vec
+    pci-root-bus scan-pci-bus-vec
   then
 
-  0 encode-int pci-bus-cursor encode-int encode+ " bus-range" property
+  pci-root-bus encode-int pci-bus-cursor encode-int encode+ " bus-range" property
   set-host-available
   build-host-interrupt-map
 ;

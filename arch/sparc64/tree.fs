@@ -6,20 +6,41 @@ include config.fs
 
 \ The unit address of a UPA device is its port and the offset there. Port n
 \ starts at 1c0.00000000 + n * 2.00000000. Take the upper half of the address
-\ itself, too: older versions used it in device paths.
+\ itself, too: older versions used it in device paths. On the Safari bus and
+\ JBus of later machines, port n starts at 400.00000000 + n * 800000, and
+\ addresses in memory begin with an m.
+false value safari?
+
 : decode-unit-upa ( str len -- lo hi )
+  dup if
+    over c@ [char] m = if 1 /string 2 parse-nhex exit then
+  then
   2 parse-nhex
+  safari? if
+    dup h# 20 u< if d# 23 lshift + h# 400 then exit
+  then
   dup 1 h# 1f between if 2* h# 1c0 or then
 ;
 
-: encode-unit-upa ( lo hi -- str len )
-  dup h# 1c0 h# 1ff between if
-    dup 1 and 0= if h# 1c0 - 2/ then
-  then
+: encode-hi,lo ( lo hi -- str len )
   swap
   pocket tohexstr
   " ," pocket tmpstrcat >r
   rot pocket tohexstr r> tmpstrcat drop
+;
+
+: encode-unit-upa ( lo hi -- str len )
+  safari? if
+    dup h# 400 = if
+      drop dup h# 7fffff and swap d# 23 rshift
+    else
+      encode-hi,lo " m" pocket tmpstrcat drop exit
+    then
+  then
+  dup h# 1c0 h# 1ff between if
+    dup 1 and 0= if h# 1c0 - 2/ then
+  then
+  encode-hi,lo
 ;
 
 \ ---------

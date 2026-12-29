@@ -107,8 +107,14 @@
     cpu# " cpuid" int-prop
     cpu# " upa-portid" int-prop
     #cpus 1 > if
-      h# 1c0 cpu# 2* + encode-int 0 encode-int encode+
-      0 encode-int encode+ 8 encode-int encode+ " reg" property
+      safari? if
+        h# 400 encode-int cpu# d# 23 lshift encode-int encode+
+        0 encode-int encode+ h# 10000 encode-int encode+
+      else
+        h# 1c0 cpu# 2* + encode-int 0 encode-int encode+
+        0 encode-int encode+ 8 encode-int encode+
+      then
+      " reg" property
     then
     d# 100000000 " clock-frequency" int-prop
     sparc64-cpu-props

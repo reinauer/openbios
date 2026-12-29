@@ -124,6 +124,18 @@ def has_qemu(machine):
     return shutil.which(exe) is not None
 
 
+@functools.lru_cache(maxsize=None)
+def machine_list(exe):
+    out = subprocess.run([exe, '-M', 'help'], stdout=subprocess.PIPE,
+                         stderr=subprocess.STDOUT, text=True).stdout
+    return {line.split()[0] for line in out.splitlines()[1:] if line.strip()}
+
+
+def has_machine(machine):
+    exe, _, name = machine.command('')[:3]
+    return name.split(',')[0] in machine_list(exe)
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__,
                                 formatter_class=argparse.RawTextHelpFormatter)
@@ -156,6 +168,8 @@ def main():
             missing.append('%s: obj-%s is not built' % (m.name, m.target))
         elif not has_qemu(m):
             missing.append('%s: no qemu-system-%s' % (m.name, m.qemu))
+        elif not has_machine(m):
+            missing.append('%s: this QEMU does not have the machine' % m.name)
         else:
             for name, fn, param in cases.cases_for(m):
                 if options.filter in name:
