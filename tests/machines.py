@@ -111,7 +111,7 @@ MACHINES = [
     Machine('sparc64-sun4u', 'sparc64', 'sparc64', '-M sun4u -m 256', SPARC,
             'pci sparc', 64, big=True, disks=('ide', 'virtio', 'lsi'),
             pci_bus='pciB',
-            nics=('virtio-net-pci', 'e1000', 'rtl8139')),
+            nics=('sunhme', 'virtio-net-pci', 'e1000', 'rtl8139')),
 ]
 
 DISK_ARGS = {
