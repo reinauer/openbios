@@ -583,6 +583,15 @@ VARIABLE BFH-U
 CREATE INLINE-TIERS 3 ,
 : B-SET-INLINE (: tiers:int -- ) INLINE-TIERS ! ;
 
+\ The optimizer puts the body of a colon word in place of a call if it has
+\ no more than this many operations.
+CREATE OPT-INLINE-MAX 12 ,
+
+\ --small: code that needs less memory, but more time. A call is as long as
+\ two operations. backend_openbios.fs has a smaller memory layout, too.
+: B-SET-SMALL (: flag:int -- )
+  SMALL-MODE !  1 INLINE-TIERS !  2 OPT-INLINE-MAX ! ;
+
 \ Literal folding for the backends that call primitives: a literal
 \ without relocation followed by a call of the primitive +, - or *
 \ becomes one instruction. B-FOLD-CAND returns the literal and the
@@ -1037,7 +1046,7 @@ VARIABLE OCI-CLEN
       DROP 1 OCI-EFF +!
     THEN THEN THEN
   LOOP
-  OCI-EFF @ 12 <= DUP 0= IF DROP FALSE EXIT THEN
+  OCI-EFF @ OPT-INLINE-MAX @ <= DUP 0= IF DROP FALSE EXIT THEN
   DROP OCI-EFF @ TRUE ;
 
 VARIABLE OSP-IDX

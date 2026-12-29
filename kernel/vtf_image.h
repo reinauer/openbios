@@ -16,21 +16,33 @@
 #define VTF_FLAG_64BIT    (1U << 1)
 #define VTF_FLAG_PIE      (1U << 2)
 
-/* Fixed compact PIE arena layout shared by backend_openbios.fs. Data has
- * twice the room with 64-bit cells. */
+/* Fixed compact PIE arena layout shared by backend_openbios.fs: code and
+ * JIT, data, meta, stacks. Data has twice the room with 64-bit cells.
+ * CONFIG_SMALL_FORTH is the layout of images that are built with --small. */
+#ifdef CONFIG_SMALL_FORTH
+#define VTF_ARENA_CODE_MAX   0x000B8000UL
+#define VTF_ARENA_DATA_MAX   0x00054000UL
+#define VTF_ARENA_META_MAX   0x0005A000UL
+#define VTF_ARENA_STACK_MAX  0x00008000UL
+#define VTF_SP0_OFFSET       0x00004000UL
+#define VTF_RP0_OFFSET       0x00007FF0UL
+#else
+#define VTF_ARENA_CODE_MAX   0x00200000UL
 #if __SIZEOF_POINTER__ == 8
 #define VTF_ARENA_DATA_MAX   0x00200000UL
 #else
 #define VTF_ARENA_DATA_MAX   0x00100000UL
 #endif
-#define VTF_ARENA_CODE_OFF   0x00000000UL  /* 2 MiB Code + JIT */
-#define VTF_ARENA_DATA_OFF   0x00200000UL  /* Data */
-#define VTF_ARENA_META_OFF   (VTF_ARENA_DATA_OFF + VTF_ARENA_DATA_MAX) /* 1 MiB Meta */
-#define VTF_ARENA_STACK_OFF  (VTF_ARENA_META_OFF + 0x00100000UL)  /* 1 MiB Stack */
-#define VTF_ARENA_TOTAL_SIZE (VTF_ARENA_STACK_OFF + 0x00100000UL)
-
+#define VTF_ARENA_META_MAX   0x00100000UL
+#define VTF_ARENA_STACK_MAX  0x00100000UL
 #define VTF_SP0_OFFSET       0x00080000UL
 #define VTF_RP0_OFFSET       0x000FF000UL
+#endif
+#define VTF_ARENA_CODE_OFF   0x00000000UL
+#define VTF_ARENA_DATA_OFF   (VTF_ARENA_CODE_OFF + VTF_ARENA_CODE_MAX)
+#define VTF_ARENA_META_OFF   (VTF_ARENA_DATA_OFF + VTF_ARENA_DATA_MAX)
+#define VTF_ARENA_STACK_OFF  (VTF_ARENA_META_OFF + VTF_ARENA_META_MAX)
+#define VTF_ARENA_TOTAL_SIZE (VTF_ARENA_STACK_OFF + VTF_ARENA_STACK_MAX)
 
 /*
  * 80-byte header at offset 0 of every .vtf image (target byte order).

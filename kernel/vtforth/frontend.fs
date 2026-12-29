@@ -104,6 +104,11 @@ DEFER FE-TFLD       (: off:int -- off':int )
   >R 2DROP R> !
   1 R> 2 CELLS + +! ;
 
+\ An index is at most half full, or three quarters with SMALL-MODE.
+VARIABLE SMALL-MODE
+: INDEX-ROOM (: count:int -- slots:int )
+  SMALL-MODE @ IF 4 * 3 / ELSE 2* THEN ;
+
 : INDEX-RESET (: idx:addr -- )
   DUP @ ?DUP IF VT-FREE DROP THEN 3 CELLS ERASE ;
 
@@ -112,7 +117,7 @@ DEFER FE-TFLD       (: off:int -- off':int )
   OVER 256 SWAP BEGIN DUP WHILE
     SWAP 1+ SWAP 2 PICK INDEX-V>H HDR-LINK FE-TFLD + FE-T@
   REPEAT DROP
-  2* 512 BEGIN 2DUP > WHILE 2* REPEAT NIP
+  INDEX-ROOM 512 BEGIN 2DUP > WHILE 2* REPEAT NIP
   DUP 1- 2 PICK CELL+ !
   CELLS DUP VT-ALLOCATE 0<> IF ." Dictionary allocation failed" CR ABORT THEN
   DUP 3 PICK ! SWAP ERASE
@@ -122,7 +127,7 @@ DEFER FE-TFLD       (: off:int -- off':int )
 
 : INDEX-ADD (: hdr:addr idx:addr -- )
   DUP @ 0= IF 2DROP EXIT THEN
-  DUP 2 CELLS + @ 2* OVER CELL+ @ >= IF INDEX-BUILD EXIT THEN
+  DUP 2 CELLS + @ INDEX-ROOM OVER CELL+ @ >= IF INDEX-BUILD EXIT THEN
   TRUE INDEX-INSERT ;
 
 : INDEX-FIND (: a:addr u:int latest:any idx:addr -- hdr:any )

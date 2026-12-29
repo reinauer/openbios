@@ -9,12 +9,16 @@
 
 80 CONSTANT OB-HDR-SZ
 
+\ Data has 1 MiB, or 2 MiB with 64-bit cells (see kernel/vtf_image.h).
+\ With --small, all of it is 1.5 MiB.
 $00000000 CONSTANT OB-CODE-OFF
-$00200000 CONSTANT OB-DATA-OFF
-\ Data has 1 MiB, or 2 MiB with 64-bit cells (see kernel/vtf_image.h)
-: OB-DATA-MAX  (: -- n:int ) 1 CELLS FE-TFLD 8 = IF $00200000 ELSE $00100000 THEN ;
+: OB-DATA-OFF  (: -- n:int ) SMALL-MODE @ IF $000B8000 ELSE $00200000 THEN ;
+: OB-DATA-MAX  (: -- n:int )
+  SMALL-MODE @ IF $00054000 EXIT THEN
+  1 CELLS FE-TFLD 8 = IF $00200000 ELSE $00100000 THEN ;
+: OB-META-MAX  (: -- n:int ) SMALL-MODE @ IF $0005A000 ELSE $00100000 THEN ;
 : OB-META-OFF  (: -- n:int ) OB-DATA-OFF OB-DATA-MAX + ;
-: OB-STACK-OFF (: -- n:int ) OB-META-OFF $00100000 + ;
+: OB-STACK-OFF (: -- n:int ) OB-META-OFF OB-META-MAX + ;
 
 VARIABLE OB-CTX-SLOT
 VARIABLE OB-TRAMP-VA

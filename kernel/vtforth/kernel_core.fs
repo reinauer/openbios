@@ -306,6 +306,7 @@ DEFER HOOK-SET-NATIVE   (: flag:int -- )
 DEFER HOOK-SET-NOPOSIX  (: flag:int -- )
 DEFER HOOK-SET-PROFILE  (: a:addr u:int -- )
 DEFER HOOK-SET-INLINE   (: tiers:int -- )
+DEFER HOOK-SET-SMALL    (: flag:int -- )
 DEFER HOOK-PRINT-ARCHS  (: -- )
 DEFER HOOK-PRINT-OSES   (: -- )
 
@@ -754,6 +755,7 @@ VARIABLE KRP-PID   VARIABLE KRP-RFD   VARIABLE KRP-WFD
   ."   --pie             Emit position-independent (ASLR/PIE) executable" CR
   ."   --inline <0-3>    Primitive bodies inlined on call-only backends:" CR
   ."                     0 none, 1 short, 2 up to 3 instructions, 3 all" CR
+  ."   --small           Small code and a small memory layout" CR
   ."   --build-self      Cross-compile the full VTForth system to -o <file>" CR
   ."   -e <expr>         Evaluate Forth expression" CR
   ."   -h, --help        Show this help message" CR ;
@@ -820,6 +822,8 @@ VARIABLE CLI-ARG-IDX
     ELSE 2DUP S" --profile" ISTR= IF
       2DROP 1+ DUP ARGC@ >= IF DROP ." Error: --profile requires argument" CR ABORT THEN
       DUP CELLS ARGV@ + @ ZLEN HOOK-SET-PROFILE
+    ELSE 2DUP S" --small" ISTR= IF
+      2DROP 1 HOOK-SET-SMALL
     ELSE 2DUP S" --inline" ISTR= IF
       2DROP 1+ DUP ARGC@ >= IF DROP ." Error: --inline requires 0, 1, 2 or 3" CR ABORT THEN
       DUP CELLS ARGV@ + @ ZLEN 1 <> IF DROP ." Error: --inline requires 0, 1, 2 or 3" CR ABORT THEN
@@ -841,7 +845,7 @@ VARIABLE CLI-ARG-IDX
       2DROP 1+ 1 CLI-WORK !
     ELSE
       CLI-SRC-U ! CLI-SRC-A ! 1 CLI-HAS-SRC ! 1 CLI-WORK !
-    THEN THEN THEN THEN THEN THEN THEN THEN THEN THEN THEN THEN THEN THEN THEN THEN THEN THEN THEN
+    THEN THEN THEN THEN THEN THEN THEN THEN THEN THEN THEN THEN THEN THEN THEN THEN THEN THEN THEN THEN
     1+
   REPEAT DROP
 
@@ -893,7 +897,8 @@ VARIABLE CLI-ARG-IDX
     2DUP S" --no-verify"    ISTR= >R
     2DUP S" --native-only"  ISTR= >R
     2DUP S" --no-posix"     ISTR= >R
-    2DUP S" --firmware"     ISTR= R> R> R> R> R> R> R> R> R> R> OR OR OR OR OR OR OR OR OR OR IF
+    2DUP S" --small"        ISTR= >R
+    2DUP S" --firmware"     ISTR= R> R> R> R> R> R> R> R> R> R> R> OR OR OR OR OR OR OR OR OR OR OR IF
       2DROP
     ELSE 2DUP S" --arch" ISTR= >R 2DUP S" --os" ISTR= >R 2DUP S" --entry" ISTR= >R
          2DUP S" --profile" ISTR= >R 2DUP S" --inline" ISTR= R> R> R> R> OR OR OR OR IF

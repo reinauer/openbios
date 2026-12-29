@@ -50,7 +50,7 @@ $(VTF_HOST_BIN): $(VTF_BOOT_BIN) $(VTFORTH_SRCS)
 
 $(VTF_KERNEL_IMG): $(VTF_HOST_BIN) $(VTFORTH_SRCS)
 	@mkdir -p $(dir $@)
-	$(call quiet-command,cd $(VTFORTH_DIR) && $(abspath $(VTF_HOST_BIN)) --profile firmware --pie --arch $(VTF_ARCH) --os openbios --build-self -o $(abspath $@),"  VTF   $(TARGET_DIR)$@")
+	$(call quiet-command,cd $(VTFORTH_DIR) && $(abspath $(VTF_HOST_BIN)) --profile firmware --pie --arch $(VTF_ARCH) --os openbios $(if $(CONFIG_SMALL_FORTH),--small) --build-self -o $(abspath $@),"  VTF   $(TARGET_DIR)$@")
 
 # Loads the sources of a dictionary, to find unknown words
 DICTCHECK := $(ODIR)/host/dictcheck

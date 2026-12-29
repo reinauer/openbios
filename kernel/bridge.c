@@ -455,6 +455,11 @@ int vtf_load_image(const void *image, uintptr_t image_size)
 	vtf_set_variable("D-END", (uintptr_t)(vtf_arena + VTF_ARENA_META_OFF));
 	vtf_set_variable("M-END", (uintptr_t)(vtf_arena + VTF_ARENA_STACK_OFF));
 	vtf_set_variable("C-END", (uintptr_t)(vtf_arena + VTF_ARENA_DATA_OFF));
+#ifdef CONFIG_SMALL_FORTH
+	/* What --small does, for the words that this image compiles */
+	PUSH(1);
+	enterforth(findword("B-SET-SMALL"));
+#endif
 
 	/* Register architecture port I/O primitives used by pci.fs and table.fs */
 	vtf_bind_builtin_cfunc("ioc@", ob_ioc_fetch);
