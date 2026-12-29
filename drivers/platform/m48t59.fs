@@ -29,7 +29,7 @@ headers
 h# 0800 constant m48t02-size
 h# 2000 constant m48t08-size
 h# 2000 constant m48t59-size
-h# 1fd8 constant def-idprom-off
+h# 28   constant def-idprom-size        \ with the clock, at the end
 d# 1968 constant def-year-base
 
 \ Indexed register offsets (PPC PReP ISA 0x74..0x77)
@@ -458,7 +458,7 @@ headerless
       nv-indexed? 0= nv-chip-size m48t08-size = and
     then
     if
-      def-idprom-off
+      nv-chip-size def-idprom-size -
     else
       nv-chip-size 8 -
     then
