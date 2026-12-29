@@ -633,13 +633,13 @@ headerless
   dup >r cpeek r> h# 20 sbus-map-out
 ;
 
-\ The registers of cgthree and bwtwo are where a tcx has nothing, and their
-\ status tells which one it is. A cgsix has its configuration at 300000.
+\ A cgsix has its configuration at 300000. The registers of cgthree and bwtwo
+\ are where a tcx has nothing, and their status tells which one it is.
 : sbus-display-driver ( slot -- name-str name-len )
-  h# 400011 over sbus-peek if
-    nip h# f and 1 = if " QEMU,cgthree" else " bwtwo" then exit
-  then
-  h# 300000 swap sbus-peek if drop " cgsix" else " QEMU,tcx" then
+  h# 300000 over sbus-peek if 2drop " cgsix" exit then
+  h# 400011 swap sbus-peek if
+    h# f and 1 = if " QEMU,cgthree" else " bwtwo" then
+  else " QEMU,tcx" then
 ;
 
 0 value disp-name
