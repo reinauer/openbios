@@ -116,6 +116,10 @@ headerless
   xres encode-int " width" property
   yres encode-int " height" property
   xres encode-int " linebytes" property
+  xres encode-int " awidth" property
+  \ Megabytes of memory, and whether there is a second buffer in it
+  1 encode-int " vmsize" property
+  0 encode-int " dblbuf" property
   8 encode-int " depth" property
   revision encode-int " chiprev" property
   h# 39 encode-int 0 encode-int encode+ " intr" property

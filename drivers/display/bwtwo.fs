@@ -80,6 +80,7 @@ headerless
   yres encode-int " height" property
   xres 8 / encode-int " linebytes" property
   1 encode-int " depth" property
+  h# b encode-int " cursorshift" property
   status 4 rshift 7 and encode-int " monitor-sense" property
   h# 39 encode-int 0 encode-int encode+ " intr" property
   " SUNW" encode-string " manufacturer" property
