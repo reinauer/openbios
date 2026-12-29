@@ -143,6 +143,10 @@ unsigned int start_elf(void)
 {
     volatile struct context *ctx = __context;
 
+    /* A client that was running before does not return from its last call */
+    firmware_depth = 0;
+    firmware_owner = 0;
+
     ctx = switch_to((struct context *)ctx);
 
     return 0;

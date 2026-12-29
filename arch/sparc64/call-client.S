@@ -3,6 +3,7 @@
 #include <asm/asi.h>
 
 	.globl	sparc64_of_client_interface, client_tba
+	.globl	firmware_owner, firmware_depth
 
 
 /*
@@ -15,6 +16,18 @@
 
 	.data
 	.align	8
+
+/*
+ * There is one Forth engine, and one place each to save the state of the
+ * caller. Only the processor whose number + 1 is here may be in the firmware.
+ * It can come in again, for example with a TLB miss, and leaves with the last
+ * return. We cannot rely on a lock of the operating system: a processor that
+ * was just started has TLB misses before it could take one.
+ */
+firmware_owner:
+	.xword	0
+firmware_depth:
+	.xword	0
 
 client_context:
 	.xword	0
@@ -54,6 +67,21 @@ sparc64_of_client_interface:
 	stx	%g5, [%sp + 2047 - 248 + 224]
 	stx	%g6, [%sp + 2047 - 248 + 232]
 	stx	%g7, [%sp + 2047 - 248 + 240]
+
+	/* Wait until no other processor is in the firmware */
+	setx	firmware_owner, %g6, %g7
+	CPU_NUMBER(%g5)
+	add	%g5, 1, %g5
+1:	mov	%g5, %g4
+	casx	[%g7], %g0, %g4
+	brz,pt	%g4, 2f
+	 cmp	%g4, %g5
+	bne,pn	%xcc, 1b
+	 nop
+2:	membar	#LoadLoad | #LoadStore
+	ldx	[%g7 + 8], %g4
+	add	%g4, 1, %g4
+	stx	%g4, [%g7 + 8]
 
 	/* Save existing stack */
 	setx	client_stack, %g6, %g7
@@ -145,7 +173,16 @@ sparc64_of_client_interface:
 	/* Restore stack */
 	setx	client_stack, %g6, %g7
 	ldx	[%g7], %sp
-	
+
+	/* Let the other processors in */
+	setx	firmware_owner, %g6, %g7
+	ldx	[%g7 + 8], %g5
+	subcc	%g5, 1, %g5
+	stx	%g5, [%g7 + 8]
+	membar	#StoreStore | #LoadStore
+	be,a,pt	%xcc, 1f
+	 stx	%g0, [%g7]
+1:
 	/* Restore %pc */
 	ldx	[%g1 + 0x4d0], %o7
 	

@@ -25,6 +25,13 @@
 #define CPU_MAILBOX_SHIFT 5
 #define CPU_MAILBOX_MAGIC 0x4f42735461724355
 
+#ifndef __ASSEMBLER__
+/* Only one processor at a time may be in the firmware, see call-client.S */
+extern volatile unsigned long firmware_owner, firmware_depth;
+void firmware_lock(void);
+void firmware_unlock(void);
+#endif
+
 #ifdef __ASSEMBLER__
 /* The number of this processor, in the UPA, Safari or JBUS configuration */
 #define CPU_NUMBER(reg) \

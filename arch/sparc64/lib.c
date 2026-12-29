@@ -14,6 +14,8 @@
 #include "spitfire.h"
 #include "libopenbios/sys_info.h"
 #include "boot.h"
+#include "cpustate.h"
+#include "asm/asi.h"
 
 #include "arch/sparc64/ofmem_sparc64.h"
 
@@ -146,6 +148,33 @@ extern int sparc64_probe_write(unsigned long addr, int size, uint64_t val);
 void sparc64_arch_peek(void);
 void sparc64_arch_poke(void);
 
+void
+firmware_lock(void)
+{
+	unsigned long me, old;
+
+	asm volatile("ldxa [%%g0] %1, %0" : "=r" (me) : "i" (ASI_UPA_CONFIG));
+	me = ((me >> 17) & (MAX_CPUS - 1)) + 1;
+	do {
+		old = me;
+		asm volatile("casx [%1], %%g0, %0"
+			     : "+r" (old) : "r" (&firmware_owner) : "memory");
+	} while (old != 0 && old != me);
+	asm volatile("membar #LoadLoad | #LoadStore" : : : "memory");
+	firmware_depth++;
+}
+
+void
+firmware_unlock(void)
+{
+	unsigned long depth = firmware_depth - 1;
+
+	firmware_depth = depth;
+	asm volatile("membar #StoreStore | #LoadStore" : : : "memory");
+	if (depth == 0)
+		firmware_owner = 0;
+}
+
 /* The operating system can set va>tte-data to a word of its own. It finds the
    translations then: ( addr cnum -- false | tte-data true ) */
 static unsigned long
@@ -158,25 +187,38 @@ client_tte(unsigned long va)
 	return results[0] ? results[1] : 0;
 }
 
+/* The translation of a page, or 0 */
+static unsigned long
+miss_tte(unsigned long va)
+{
+	unsigned long tte_data;
+
+	/* Another processor can be changing the translations */
+	firmware_lock();
+	if (va2ttedata && *va2ttedata != 0) {
+		tte_data = client_tte(va);
+	} else {
+		/* Search the ofmem linked list for this virtual address */
+		tte_data = find_tte(va);
+		if (tte_data == -1UL)
+			tte_data = 0;
+	}
+	firmware_unlock();
+	return tte_data;
+}
+
 /* MMU D-TLB miss handler */
 void
 dtlb_miss_handler(void)
 {
-	unsigned long faultva, tte_data = 0;
+	unsigned long faultva, tte_data;
 
 	/* Grab fault address from MMU and round to nearest 8k page */
 	faultva = dtlb_faultva();
 	faultva >>= 13;
 	faultva <<= 13;
 
-	if (va2ttedata && *va2ttedata != 0) {
-		tte_data = client_tte(faultva);
-	} else {
-		/* Search the ofmem linked list for this virtual address */
-		tte_data = find_tte(faultva);
-		if (tte_data == -1UL)
-			tte_data = 0;
-	}
+	tte_data = miss_tte(faultva);
 
 	if (tte_data) {
 		/* Update MMU */
@@ -253,21 +295,14 @@ itlb_load(void)
 void
 itlb_miss_handler(void)
 {
-	unsigned long faultva, tte_data = 0;
+	unsigned long faultva, tte_data;
 
 	/* Grab fault address from MMU and round to nearest 8k page */
 	faultva = itlb_faultva();
 	faultva >>= 13;
 	faultva <<= 13;
 
-	if (va2ttedata && *va2ttedata != 0) {
-		tte_data = client_tte(faultva);
-	} else {
-		/* Search the ofmem linked list for this virtual address */
-		tte_data = find_tte(faultva);
-		if (tte_data == -1UL)
-			tte_data = 0;
-	}
+	tte_data = miss_tte(faultva);
 
 	if (tte_data) {
 		/* Update MMU */

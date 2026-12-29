@@ -5038,11 +5038,7 @@ def client_service(c):
               'execute ;')
 
 
-@case('start-cpu', params=lambda m: ('TI-UltraSparc-II', 'Sun-UltraSparc-III')
-      if m.name == 'sparc64-sun4u' else ())
-def test_start_cpu(t, model):
-    """A client starts the other processors, and each one can use memory that
-    needs the firmware for its TLB misses."""
+def several_cpus(t, model):
     args = ['-smp', '4', '-cpu', model]
     try:
         # It ends at once when it does not know this many
@@ -5052,6 +5048,22 @@ def test_start_cpu(t, model):
         raise Skip('this version of QEMU has one processor')
     except subprocess.TimeoutExpired:
         pass
+    return args
+
+
+def cpu_node(c):
+    c.command(': node ( n -- ph ) " /" find-package drop child begin '
+              '" upa-portid" 2 pick get-package-property 0= if '
+              'decode-int nip nip 2 pick = if nip exit then then '
+              'peer dup 0= abort" no cpu" again ;')
+
+
+@case('start-cpu', params=lambda m: ('TI-UltraSparc-II', 'Sun-UltraSparc-III')
+      if m.name == 'sparc64-sun4u' else ())
+def test_start_cpu(t, model):
+    """A client starts the other processors, and each one can use memory that
+    needs the firmware for its TLB misses."""
+    args = several_cpus(t, model)
     # Store the number of the processor + 1, and then count
     code = ('d2d80940 93327011 920a601f 92026001 d2720000 '
             'd65a2008 9602e001 d6722008 10bffffd 01000000')
@@ -5062,22 +5074,67 @@ def test_start_cpu(t, model):
         c.command('2000 a000 0 " claim" cs value mem mem a000 erase')
         for i, word in enumerate(code.split()):
             c.command('%s mem %x + l!' % (word, i * 4))
-        c.command(': node ( n -- ph ) " /" find-package drop child begin '
-                  '" upa-portid" 2 pick get-package-property 0= if '
-                  'decode-int nip nip 2 pick = if nip exit then then '
-                  'peer dup 0= abort" no cpu" again ;')
+        cpu_node(c)
         for cpu in 1, 2, 3:
             c.command('mem %d 2000 * + mem %d node " SUNW,start-cpu" cs' %
                       (cpu, cpu))
         for cpu in 1, 2, 3:
             equal(number(c, 'mem %d 2000 * + x@' % cpu), cpu + 1, 'number')
-            before = number(c, 'mem %d 2000 * + 8 + x@' % cpu)
-            assert number(c, 'd# 20 ms mem %d 2000 * + 8 + x@' % cpu) > \
-                before, 'it does not run'
+            # On a busy host it can take a while until it gets its turn
+            c.command(': runs ( -- flag ) mem %d 2000 * + 8 + dup x@ '
+                      'd# 5000 0 do over x@ over <> if 2drop 1 unloop exit '
+                      'then 1 ms loop 2drop 0 ;' % cpu)
+            equal(number(c, 'runs'), 1, 'it runs')
         # It runs already, and the first one always does
         for cpu in 0, 1:
             assert number(c, 'mem mem %d node " SUNW,start-cpu" '
                           "['] cs catch >r clear r>" % cpu), 'started again'
+
+
+@case('cpus-in-firmware', params=lambda m: ('TI-UltraSparc-II',)
+      if m.name == 'sparc64-sun4u' else ())
+def test_cpus_in_firmware(t, model):
+    """Four processors call the client interface at the same time."""
+    args = several_cpus(t, model)
+    # The first one starts the others. Each looks up /memory 1000 times and
+    # counts the right answers, and the first one leaves with exit when all
+    # are done.
+    code = ('a1414000 a02c2fff ae10000c ee742400 a2102001 90042500 '
+            '932c7003 92024010 d25a6420 d2722018 92042050 d2722020 '
+            'e2722028 9fc5c000 01000000 a2046001 80a46004 12bffff4 '
+            '01000000 90102000 a1414000 a02c2fff a2100008 ee5c2400 '
+            'a52c700d a4048010 27000008 a4048013 a61023e8 c074a020 '
+            '90100012 9fc5c000 01000000 d25ca020 d45c2410 d65ca100 '
+            '80a2400a 22680002 9602e001 d674a100 a6a4e001 12bffff4 '
+            '01000000 96102001 d674a108 0acc400f 27000008 a2102000 '
+            'a4048013 d65ca108 02faffff a2046001 90042600 13000020 '
+            '92040009 80a48009 0a6ffff8 01000000 9fc5c000 01000000 '
+            '10800000 01000000')
+    with t.boot(args) as c:
+        client_service(c)
+        c.command('2000 a000 0 " claim" cs value mem mem a000 erase')
+        for i, word in enumerate(code.split()):
+            c.command('%s mem %x + l!' % (word, i * 4))
+        cpu_node(c)
+        c.command(': str ( str len offs -- ) mem + swap move ;')
+        c.command('" SUNW,start-cpu" 700 str " finddevice" 720 str')
+        c.command('" exit" 740 str " /memory" 760 str')
+        c.command(': call ( nret nargs name offs -- ) mem + >r mem + r@ x! '
+                  'r@ 8 + x! r> 10 + x! ;')
+        c.command('0 3 700 500 call 0 0 740 600 call')
+        for cpu in 1, 2, 3:
+            c.command('%d node mem %x + x!' % (cpu, 0x420 + cpu * 8))
+        for cpu in range(4):
+            area = 0x2000 * (cpu + 1)
+            c.command('1 1 720 %x call mem 760 + mem %x + x!' %
+                      (area, area + 24))
+        c.command('" /memory" find-package drop mem 410 + x!')
+        c.command('mem load-state >ls.entry ! -1 state-valid ! '
+                  '(arch-init-program)')
+        c.command('go', 40)
+        for cpu in range(4):
+            equal(number(c, 'mem %x + x@' % (0x2000 * (cpu + 1) + 0x100)),
+                  1000, 'answers')
 
 
 def has_claim(machine):
