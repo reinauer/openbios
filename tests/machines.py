@@ -11,7 +11,8 @@ import os
 
 class Machine:
     def __init__(self, name, target, qemu, args, firmware, traits='',
-                 bits=32, big=False, disks=('ide',), nics=(), pci_bus=None):
+                 bits=32, big=False, disks=('ide',), nics=(), pci_bus=None,
+                 released=True):
         self.name = name
         self.target = target            # obj-<target>
         self.qemu = qemu
@@ -23,6 +24,7 @@ class Machine:
         self.disks = disks
         self.nics = nics
         self.pci_bus = pci_bus          # where to add PCI cards
+        self.released = released        # False: only in a changed QEMU
 
     def disk_args(self, kind, path):
         args = [a.replace('{}', path) for a in DISK_ARGS[kind]]
@@ -90,7 +92,7 @@ MACHINES = [
     Machine('visionfive2', 'visionfive2', 'riscv64',
             '-M visionfive2 -global jh7110-display.connected=off',
             '-kernel {}/openbios-sbi.elf', 'pci usb visionfive2 mmio-only', 64,
-            disks=('nvme', 'usb')),
+            disks=('nvme', 'usb'), released=False),
     Machine('ppc-mac99', 'ppc', 'ppc', '-M mac99,via=pmu -m 512', PPC,
             'pci mac newworld usb', big=True, disks=('ide', 'virtio', 'usb'),
             nics=('sungem', 'virtio-net-pci', 'e1000', 'rtl8139')),
@@ -110,7 +112,7 @@ MACHINES = [
             'sparc', big=True, disks=('sbus',)),
     # QEMU itself does not have this one
     Machine('sparc32-ss1000', 'sparc32', 'sparc', '-M SS-1000 -m 128', SPARC,
-            'sparc', big=True, disks=('sbus',)),
+            'sparc', big=True, disks=('sbus',), released=False),
     Machine('sparc64-sun4u', 'sparc64', 'sparc64', '-M sun4u -m 256', SPARC,
             'pci sparc simba', 64, big=True,
             disks=('ide', 'virtio', 'lsi'), pci_bus='pciB',
@@ -121,7 +123,7 @@ MACHINES = [
     *(Machine('sparc64-' + bridge, 'sparc64', 'sparc64',
               '-M sun4u-%s -m 256' % bridge, SPARC, 'pci sparc', 64, big=True,
               disks=('ide', 'virtio', 'lsi'), pci_bus='pciA',
-              nics=('sunhme', 'virtio-net-pci', 'e1000'))
+              nics=('sunhme', 'virtio-net-pci', 'e1000'), released=False)
       for bridge in ('psycho', 'schizo', 'tomatillo')),
 ]
 

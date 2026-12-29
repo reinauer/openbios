@@ -150,7 +150,9 @@ def main():
     p.add_argument('-l', '--logs', help='keep the output of failed tests here')
     p.add_argument('--list', action='store_true', help='only list the tests')
     p.add_argument('--strict', action='store_true',
-                   help='fail when a target or a QEMU is missing')
+                   help='fail when a target or a QEMU is missing, but\n'
+                        'only if you name it for the machines that no\n'
+                        'release of QEMU has')
     options = p.parse_args()
 
     known = {m.name for m in machines.MACHINES}
@@ -159,7 +161,7 @@ def main():
         if name not in known:
             p.error('unknown target or machine: ' + name)
 
-    tests, missing = [], []
+    tests, missing, required = [], [], 0
     for m in machines.MACHINES:
         if options.names and not {m.name, m.target} & set(options.names):
             continue
@@ -174,6 +176,8 @@ def main():
             for name, fn, param in cases.cases_for(m):
                 if options.filter in name:
                     tests.append(Test(m, objdir, name, fn, param, options))
+            continue
+        required += m.released or bool(options.names)
     for line in missing:
         print('skip  ' + line)
     if options.list:
@@ -193,7 +197,7 @@ def main():
             failed += state == 'FAIL'
     print('%d tests, %d failed, %d machines skipped' %
           (len(tests), failed, len(missing)))
-    return 1 if failed or not tests or (missing and options.strict) else 0
+    return 1 if failed or not tests or (required and options.strict) else 0
 
 
 if __name__ == '__main__':

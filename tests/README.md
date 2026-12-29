@@ -24,8 +24,10 @@ tests/run.py --list               # show the tests
 tests/run.py --help               # everything else
 ```
 
-A target or QEMU that is missing is skipped, or an error with `--strict`. To
-use another QEMU, set `QEMU_PPC`, `QEMU_X86_64` and so on to its path.
+A target or QEMU that is missing is skipped, or an error with `--strict`. Some
+machines, such as `sparc32-ss1000`, are not in any release of QEMU. With
+`--strict`, these are an error only if you name them. To use another QEMU, set
+`QEMU_PPC`, `QEMU_X86_64` and so on to its path.
 
 ## Files
 
