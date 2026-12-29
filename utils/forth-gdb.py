@@ -6,7 +6,7 @@
 # the copyright and warranty status of this work.
 #
 # Load the ELF file with the symbols (*.nostrip in the obj-* directory) into
-# gdb, then "source utils/forth-gdb.py". See Documentation/README.debugger.
+# gdb, then "source utils/forth-gdb.py". See Documentation/debugger.md.
 
 import re
 
