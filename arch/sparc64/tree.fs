@@ -13,7 +13,7 @@ include config.fs
 ;
 
 : encode-unit-upa ( lo hi -- str len )
-  dup h# 1c1 h# 1ff between if
+  dup h# 1c0 h# 1ff between if
     dup 1 and 0= if h# 1c0 - 2/ then
   then
   swap

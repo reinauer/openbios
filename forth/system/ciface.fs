@@ -467,6 +467,11 @@ defer (start-cpu) ' no-start-cpu to (start-cpu)
   (start-cpu) 0= if -21 throw then
 ;
 
+[IFDEF] CONFIG_SPARC64
+\ The name of Sun's firmware for it
+: SUNW,start-cpu ( arg entry phandle -- ) start-cpu ;
+[THEN]
+
 \ -------------------------------------------------------------
 \ special
 \ -------------------------------------------------------------

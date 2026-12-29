@@ -354,7 +354,7 @@ fill_32bit:
 reload_DMMU_tlb:
 	
 	/* Save CPU state to stack */
-	setx	_fcstack_ptr, %g6, %g7
+	FCSTACK_PTR(%g6, %g7)
 	ldx	[%g7], %g1
 	add	%g1, -CONTEXT_STATE_SIZE, %g1
 	stx	%g1, [%g7]
@@ -382,7 +382,7 @@ reload_DMMU_tlb:
 	
 	/* Switch to 8K TLB locked OpenBIOS stack (note we add an additional 192 bytes required for
 	   gcc to save its arguments when building with -O0) */
-	setx	_fcstack_ptr, %g6, %g7
+	FCSTACK_PTR(%g6, %g7)
 	ldx	[%g7], %g6
 	setx	CONTEXT_STACK_SIZE, %g4, %g5
 	sub	%g6, %g5, %g6
@@ -406,7 +406,7 @@ reload_DMMU_tlb:
 	wrpr	%g7, %pstate
 	
 	/* Restore CPU state from stack */
-	setx	_fcstack_ptr, %g6, %g7
+	FCSTACK_PTR(%g6, %g7)
 	ldx	[%g7], %g1
 	setx	CONTEXT_STACK_SIZE, %g4, %g5
 	add	%g1, %g5, %g1
@@ -430,7 +430,7 @@ reload_DMMU_tlb:
 	
 	RESTORE_CPU_STATE(dtlb)
 	
-	setx	_fcstack_ptr, %g6, %g7
+	FCSTACK_PTR(%g6, %g7)
 	ldx	[%g7], %g1
 	add	%g1, CONTEXT_STATE_SIZE, %g1
 	stx	%g1, [%g7]
@@ -453,7 +453,7 @@ reload_DMMU_tlb:
 reload_IMMU_tlb:
 	
 	/* Save CPU state to stack */
-	setx	_fcstack_ptr, %g6, %g7
+	FCSTACK_PTR(%g6, %g7)
 	ldx	[%g7], %g1
 	add	%g1, -CONTEXT_STATE_SIZE, %g1
 	stx	%g1, [%g7]
@@ -481,7 +481,7 @@ reload_IMMU_tlb:
 	
 	/* Switch to 8K TLB locked OpenBIOS stack (note we add an additional 192 bytes required for
 	   gcc to save its arguments when building with -O0) */
-	setx	_fcstack_ptr, %g6, %g7
+	FCSTACK_PTR(%g6, %g7)
 	ldx	[%g7], %g6
 	setx	CONTEXT_STACK_SIZE, %g4, %g5
 	sub	%g6, %g5, %g6
@@ -505,7 +505,7 @@ reload_IMMU_tlb:
 	wrpr	%g7, %pstate
 	
 	/* Restore CPU state from stack */
-	setx	_fcstack_ptr, %g6, %g7
+	FCSTACK_PTR(%g6, %g7)
 	ldx	[%g7], %g1
 	setx	CONTEXT_STACK_SIZE, %g4, %g5
 	add	%g1, %g5, %g1
@@ -529,7 +529,7 @@ reload_IMMU_tlb:
 	
 	RESTORE_CPU_STATE(itlb)
 	
-	setx	_fcstack_ptr, %g6, %g7
+	FCSTACK_PTR(%g6, %g7)
 	ldx	[%g7], %g1
 	add	%g1, CONTEXT_STATE_SIZE, %g1
 	stx	%g1, [%g7]
@@ -562,7 +562,7 @@ prom_debug:
 	rdpr	%tnpc, %g5
 
 	/* Save CPU state to stack */
-	setx	_fcstack_ptr, %g6, %g7
+	FCSTACK_PTR(%g6, %g7)
 	ldx	[%g7], %g1
 	add	%g1, -CONTEXT_STATE_SIZE, %g1
 	stx	%g1, [%g7]
@@ -597,7 +597,7 @@ prom_debug:
 
 	/* Switch to TLB locked OpenBIOS stack space (note we add an additional 192 bytes required for
 	   gcc to save its arguments when building with -O0) */
-	setx	_fcstack_ptr, %g6, %g7
+	FCSTACK_PTR(%g6, %g7)
 	ldx	[%g7], %g6
 	setx	CONTEXT_STACK_SIZE, %g4, %g5
 	sub	%g6, %g5, %g6
@@ -621,7 +621,7 @@ prom_debug:
 	wrpr	%g7, %pstate
 	
 	/* Restore CPU state from stack */
-	setx	_fcstack_ptr, %g6, %g7
+	FCSTACK_PTR(%g6, %g7)
 	ldx	[%g7], %g1
 	setx	CONTEXT_STACK_SIZE, %g4, %g5
 	add	%g1, %g5, %g1
@@ -651,7 +651,7 @@ prom_debug:
 	setx	__context, %g6, %g7
 	stx	%g3, [%g7]
 
-	setx	_fcstack_ptr, %g6, %g7
+	FCSTACK_PTR(%g6, %g7)
 	ldx	[%g7], %g1
 	add	%g1, CONTEXT_STATE_SIZE, %g1
 	stx	%g1, [%g7]

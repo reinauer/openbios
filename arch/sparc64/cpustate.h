@@ -17,6 +17,30 @@
 /* Stack size for context (allocated inline of the context stack) */
 #define CONTEXT_STACK_SIZE 0x2000
 
+/* The number of processors that can be told apart (UltraSPARC and later) */
+#define MAX_CPUS 32
+
+/* A processor waits here until another one starts it: magic, entry, argument
+ * and stack */
+#define CPU_MAILBOX_SHIFT 5
+#define CPU_MAILBOX_MAGIC 0x4f42735461724355
+
+#ifdef __ASSEMBLER__
+/* The number of this processor, in the UPA, Safari or JBUS configuration */
+#define CPU_NUMBER(reg) \
+	ldxa	[%g0] ASI_UPA_CONFIG, reg; \
+	srlx	reg, 17, reg; \
+	and	reg, MAX_CPUS - 1, reg
+
+/* The address of the pointer to the context stack. Each processor has its own
+ * stack, because more than one can have a TLB miss at the same time. */
+#define FCSTACK_PTR(tmp, reg) \
+	setx	_fcstack_ptr, tmp, reg; \
+	CPU_NUMBER(tmp); \
+	sllx	tmp, 3, tmp; \
+	add	reg, tmp, reg
+#endif
+
 /* %cwp save/restore direction */
 #if defined(CONFIG_QEMU)
     /* QEMU SPARCv9 %cwp save/restore direction is reversed compared to real hardware */

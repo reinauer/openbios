@@ -19,6 +19,9 @@
 #define PROM_ADDR 0x1fff0000000
 #define CFG_ADDR  0x1fe02000510
 #define HZ        1 * 1000 * 1000
+/* Physical address where the first processor passes the end of the memory (in
+ * the 8 bytes before it) to the others. Their answers are behind it. */
+#define EARLY_BOX 0x108
 #define TICK_INT_DIS 0x8000000000000000
 
         .globl	entry, _entry
@@ -57,6 +60,11 @@ entry:
         ! Disable I/D MMUs and caches
         stxa    %g0, [%g0] ASI_LSU_CONTROL
 
+        ! Only one processor can use the configuration device
+        CPU_NUMBER(%g1)
+        brnz,pn %g1, clear_tlb
+         nop
+
         ! Check signature "QEMU"
         setx    CFG_ADDR, %g2, %g5
         mov     FW_CFG_SIGNATURE, %g2
@@ -79,6 +87,7 @@ entry:
         bne     bad_conf
          nop
 
+clear_tlb:
         ! Clear ITLB
         mov     6 << 3, %g1
         stxa    %g0, [%g1] ASI_IMMU
@@ -94,6 +103,10 @@ entry:
 1:      stxa    %g0, [%g1] ASI_DTLB_DATA_ACCESS
         subcc   %g1, 1 << 3, %g1
         bpos    1b
+         nop
+
+        CPU_NUMBER(%g1)
+        brnz,pn %g1, other_cpu
          nop
 
         ! Get memory size from configuration device
@@ -131,6 +144,57 @@ entry:
         lduba   [%g5] ASI_PHYS_BYPASS_EC_E, %g3
         sllx    %g3, 56, %g3
         or      %g3, %g4, %g1
+
+        ! Tell it to the other processors
+        mov     FW_CFG_NB_CPUS, %g2
+        dec     %g5
+        stha    %g2, [%g5] ASI_PHYS_BYPASS_EC_E_L
+        inc     %g5
+        lduba   [%g5] ASI_PHYS_BYPASS_EC_E, %g6
+        lduba   [%g5] ASI_PHYS_BYPASS_EC_E, %g3
+        sllx    %g3, 8, %g3
+        or      %g3, %g6, %g6
+        deccc   %g6
+        ble,pt  %xcc, have_memory
+         sllx   %g6, 3, %g6
+
+        set     EARLY_BOX, %g2
+        setx    CPU_MAILBOX_MAGIC, %g4, %g3
+        mov     %g6, %g4
+1:      add     %g2, %g4, %g7                   ! clear their answers
+        stxa    %g0, [%g7] ASI_PHYS_USE_EC
+        subcc   %g4, 8, %g4
+        bne,pt  %xcc, 1b
+         nop
+        sub     %g2, 8, %g7
+        stxa    %g1, [%g7] ASI_PHYS_USE_EC
+        membar  #StoreStore
+        stxa    %g3, [%g2] ASI_PHYS_USE_EC
+
+        ! Wait for all of them, so that no one looks at this memory when it
+        ! belongs to a system. One that does not answer must not stop us.
+        rd      %tick, %g4
+        sllx    %g4, 1, %g4
+        srlx    %g4, 1, %g4
+        setx    1000000000, %g7, %g5
+        add     %g4, %g5, %g5
+2:      add     %g2, %g6, %g7
+3:      ldxa    [%g7] ASI_PHYS_USE_EC, %g4
+        cmp     %g4, %g3
+        be,pt   %xcc, 4f
+         rd     %tick, %g4
+        sllx    %g4, 1, %g4
+        srlx    %g4, 1, %g4
+        cmp     %g4, %g5
+        bl,pt   %xcc, 3b
+         nop
+4:      subcc   %g6, 8, %g6
+        bne,pt  %xcc, 2b
+         nop
+        stxa    %g0, [%g2] ASI_PHYS_USE_EC
+        membar  #Sync
+
+have_memory:
         ! %g1 contains end of memory
 
         setx    _end, %g7, %g3
@@ -221,6 +285,11 @@ entry:
          stxa	%g2, [%g0] ASI_LSU_CONTROL
 
 lowmem:
+        /* Only the first processor starts the firmware */
+        CPU_NUMBER(%g1)
+        brnz,pn %g1, cpu_wait
+         nop
+
         /* Copy the DATA section from ROM. */
         setx	_data - 8, %o7, %o0             ! First address of DATA
         setx	_bss, %o7, %o1                  ! Last address of DATA
@@ -302,3 +371,77 @@ lowmem:
 bad_conf:
         b       bad_conf
          nop
+
+        /* The other processors wait for the size of the memory */
+other_cpu:
+        sllx    %g1, 3, %g6
+        set     EARLY_BOX, %g2
+        setx    CPU_MAILBOX_MAGIC, %g4, %g3
+1:      set     100, %g5
+2:      deccc   %g5
+        bne     2b
+         nop
+        ldxa    [%g2] ASI_PHYS_USE_EC, %g4
+        cmp     %g4, %g3
+        bne     %xcc, 1b
+         sub    %g2, 8, %g7
+        ldxa    [%g7] ASI_PHYS_USE_EC, %g1
+        add     %g2, %g6, %g7
+        stxa    %g3, [%g7] ASI_PHYS_USE_EC
+        membar  #Sync
+        ba,pt   %xcc, have_memory
+         nop
+
+        /* The other processors come here with their number in %g1. The memory
+         * is not set up yet, so what is in the mailbox can be anything.
+         * Everything that was started has left a zero there, also when a
+         * system was running before a reset. */
+cpu_wait:
+        setx    cpu_mailbox, %g3, %g2
+        sllx    %g1, CPU_MAILBOX_SHIFT, %g1
+        add     %g2, %g1, %g2
+        setx    CPU_MAILBOX_MAGIC, %g3, %g4
+1:      set     1000, %g5
+2:      deccc   %g5
+        bne     2b
+         nop
+        ldx     [%g2], %g3
+        cmp     %g3, %g4
+        bne     %xcc, 1b
+         nop
+        membar  #LoadLoad
+        ldx     [%g2 + 8], %l0                  ! entry
+        ldx     [%g2 + 16], %l1                 ! argument
+        ldx     [%g2 + 24], %l2                 ! stack
+        stx     %g0, [%g2]
+        membar  #StoreLoad
+
+        ! The heap, as init_memory() maps it for the first processor
+        setx    heap_tlb_virt, %g3, %g2
+        ldx     [%g2], %g2
+        setx    heap_tlb_data, %g3, %g4
+        ldx     [%g4], %g4
+        mov     48, %g5
+        set     0x400000, %g6
+        stxa    %g2, [%g5] ASI_DMMU
+        stxa    %g4, [%g0] ASI_DTLB_DATA_IN
+        stxa    %g2, [%g5] ASI_IMMU
+        stxa    %g4, [%g0] ASI_ITLB_DATA_IN
+        membar  #Sync
+        add     %g2, %g6, %g2
+        add     %g4, %g6, %g4
+        stxa    %g2, [%g5] ASI_DMMU
+        stxa    %g4, [%g0] ASI_DTLB_DATA_IN
+        stxa    %g2, [%g5] ASI_IMMU
+        stxa    %g4, [%g0] ASI_ITLB_DATA_IN
+        membar  #Sync
+
+        setx    trap_table, %g2, %g1
+        wrpr    %g1, %tba
+        wr      %g0, -1, %clear_softint
+        wrpr    %g0, (PSTATE_PRIV|PSTATE_PEF), %pstate
+        sub     %l2, 2047 + 192, %sp
+        mov     0, %fp
+        mov     %g0, %o7
+        jmpl    %l0, %g0
+         mov    %l1, %o0

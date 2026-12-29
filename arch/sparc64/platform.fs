@@ -57,6 +57,9 @@
   " #dtlb-entries" int-prop
 ;
 
+0 value cpu#
+1 value #cpus
+
 : ultrasparc ( ecache-size -- )
   >r 1 h# 40 r> ecache
   1 h# 20 h# 4000 dcache
@@ -65,7 +68,7 @@
 ;
 
 : ultrasparc-iii ( associativity ecache-size -- )
-  0 " portid" int-prop
+  cpu# " portid" int-prop
   h# 40 swap ecache
   4 h# 20 h# 10000 dcache
   4 h# 20 h# 8000 icache
@@ -92,12 +95,7 @@
   endcase
 ;
 
-: sparc64-make-cpu ( ver -- )
-  dup d# 32 rshift h# ffffff and       ( ver id )
-  ." CPUs: " h# 5 cfg-w@ (.) type
-  dup sparc64-cpu-name                 ( ver id str len )
-  dup 0= if ." , unknown version " 2drop .h drop .freezing then
-  ."  x " 2dup type cr
+: sparc64-make-cpu ( ver id name-str name-len -- )
   " /" find-device
   new-device
     device-name                        ( ver id )
@@ -106,12 +104,36 @@
     dup h# ff and " implementation#" int-prop
     swap d# 24 rshift h# ff and " mask#" int-prop
     9 " sparc-version" int-prop
-    0 " cpuid" int-prop
-    0 " upa-portid" int-prop
+    cpu# " cpuid" int-prop
+    cpu# " upa-portid" int-prop
+    #cpus 1 > if
+      h# 1c0 cpu# 2* + encode-int 0 encode-int encode+
+      0 encode-int encode+ 8 encode-int encode+ " reg" property
+    then
     d# 100000000 " clock-frequency" int-prop
     sparc64-cpu-props
   finish-device
   device-end
+;
+
+\ The other processors wait until a system starts them
+defer (cpu-go)                         ( cpu# entry arg -- started? )
+
+: sparc64-start-cpu ( phandle entry arg -- started? )
+  rot " upa-portid" rot get-package-property if 2drop false exit then
+  decode-int nip nip                   ( entry arg cpu# )
+  -rot (cpu-go)
+;
+
+: sparc64-make-cpus ( ver -- )
+  h# 5 cfg-w@ 1 max to #cpus
+  dup d# 32 rshift h# ffffff and       ( ver id )
+  ." CPUs: " #cpus (.) type
+  dup sparc64-cpu-name                 ( ver id str len )
+  dup 0= if ." , unknown version " 2drop .h drop .freezing then
+  ."  x " 2dup type cr
+  #cpus 0 do i to cpu# 2over 2over sparc64-make-cpu loop
+  2drop 2drop
 ;
 
 \ -------------------------------------------------------------------------

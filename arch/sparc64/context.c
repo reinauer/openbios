@@ -6,6 +6,7 @@
 #include "config.h"
 #include "kernel/kernel.h"
 #include "context.h"
+#include "cpustate.h"
 #include "libopenbios/bindings.h"
 #include "libopenbios/initprogram.h"
 #include "libopenbios/sys_info.h"
@@ -44,8 +45,8 @@ static uint8_t image_stack[IMAGE_STACK_SIZE];
 /* Pointer to startup context (physical address) */
 unsigned long __boot_ctx;
 
-/* Pointer to Forth context stack */
-void *_fcstack_ptr = &_efcstack;
+/* Pointers to the Forth context stacks of all processors */
+void *_fcstack_ptr[MAX_CPUS] = { &_efcstack };
 
 
 /*

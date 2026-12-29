@@ -1,5 +1,6 @@
 #include "cpustate.h"
 #include "pstate.h"
+#include <asm/asi.h>
 
 	.globl	sparc64_of_client_interface, client_tba
 
@@ -59,7 +60,7 @@ sparc64_of_client_interface:
 	stx	%sp, [%g7]
 
 	/* Save windows */
-	setx	_fcstack_ptr, %g6, %g7
+	FCSTACK_PTR(%g6, %g7)
 	ldx	[%g7], %g1
 	add	%g1, -CONTEXT_STATE_SIZE, %g1
 	stx	%g1, [%g7]
@@ -97,7 +98,7 @@ sparc64_of_client_interface:
 	stx	%g1, [%g7]
 	
 	/* Move to OpenBIOS context stack */
-	setx	_fcstack_ptr, %g6, %g7
+	FCSTACK_PTR(%g6, %g7)
 	ldx	[%g7], %g6
 	setx	CONTEXT_STACK_SIZE, %g4, %g5
 	sub	%g6, %g5, %g6
@@ -120,7 +121,7 @@ sparc64_of_client_interface:
 	wrpr	%g7, 0, %pstate
 
 	/* Restore windows */
-	setx	_fcstack_ptr, %g6, %g7
+	FCSTACK_PTR(%g6, %g7)
 	ldx	[%g7], %g1
 	setx	CONTEXT_STACK_SIZE, %g4, %g5
 	add	%g1, %g5, %g1
@@ -138,7 +139,7 @@ sparc64_of_client_interface:
 	RESTORE_CPU_STATE(cif)
 	
 	add	%g1, CONTEXT_STATE_SIZE, %g5
-	setx	_fcstack_ptr, %g6, %g7
+	FCSTACK_PTR(%g6, %g7)
 	stx	%g5, [%g7]
 	
 	/* Restore stack */

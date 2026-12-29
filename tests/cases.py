@@ -5038,6 +5038,48 @@ def client_service(c):
               'execute ;')
 
 
+@case('start-cpu', params=lambda m: ('TI-UltraSparc-II', 'Sun-UltraSparc-III')
+      if m.name == 'sparc64-sun4u' else ())
+def test_start_cpu(t, model):
+    """A client starts the other processors, and each one can use memory that
+    needs the firmware for its TLB misses."""
+    args = ['-smp', '4', '-cpu', model]
+    try:
+        # It ends at once when it does not know this many
+        subprocess.run(t.machine.command(t.objdir, args + ['-S']),
+                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL, timeout=2)
+        raise Skip('this version of QEMU has one processor')
+    except subprocess.TimeoutExpired:
+        pass
+    # Store the number of the processor + 1, and then count
+    code = ('d2d80940 93327011 920a601f 92026001 d2720000 '
+            'd65a2008 9602e001 d6722008 10bffffd 01000000')
+    with t.boot(args) as c:
+        client_service(c)
+        equal(len(re.findall(r'UltraSPARC-\S+@\S+ \(cpu\)',
+                             c.command('show-devs'))), 4, 'nodes')
+        c.command('2000 a000 0 " claim" cs value mem mem a000 erase')
+        for i, word in enumerate(code.split()):
+            c.command('%s mem %x + l!' % (word, i * 4))
+        c.command(': node ( n -- ph ) " /" find-package drop child begin '
+                  '" upa-portid" 2 pick get-package-property 0= if '
+                  'decode-int nip nip 2 pick = if nip exit then then '
+                  'peer dup 0= abort" no cpu" again ;')
+        for cpu in 1, 2, 3:
+            c.command('mem %d 2000 * + mem %d node " SUNW,start-cpu" cs' %
+                      (cpu, cpu))
+        for cpu in 1, 2, 3:
+            equal(number(c, 'mem %d 2000 * + x@' % cpu), cpu + 1, 'number')
+            before = number(c, 'mem %d 2000 * + 8 + x@' % cpu)
+            assert number(c, 'd# 20 ms mem %d 2000 * + 8 + x@' % cpu) > \
+                before, 'it does not run'
+        # It runs already, and the first one always does
+        for cpu in 0, 1:
+            assert number(c, 'mem mem %d node " SUNW,start-cpu" '
+                          "['] cs catch >r clear r>" % cpu), 'started again'
+
+
 def has_claim(machine):
     return [256, 4096] if machine.name == 'sparc64-sun4u' else \
         ['default'] if 'newworld' in machine.traits else []

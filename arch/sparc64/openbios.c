@@ -27,11 +27,65 @@
 #include "libopenbios/heap.h"
 #include "spitfire.h"
 #include "pstate.h"
+#include "cpustate.h"
 #include "libc/vsprintf.h"
 
 #define APB_SPECIAL_BASE     0x1fe00000000ULL
 
 #define MEMORY_SIZE     (8*1024*1024)   /* 8M ram for hosted system */
+
+/* Processors that wait in entry.S */
+struct cpu_mailbox {
+    volatile uint64_t magic, entry, arg, stack;
+} cpu_mailbox[MAX_CPUS];
+
+/* The entries for the heap, that each processor has to lock in its TLB */
+unsigned long heap_tlb_virt, heap_tlb_data;
+
+#define CPU_STACK_SIZE 0x8000
+
+/* ( cpu entry arg -- started? ) */
+static void
+start_cpu(void)
+{
+    ucell arg = POP();
+    ucell entry = POP();
+    ucell cpu = POP();
+    struct cpu_mailbox *box;
+    int i;
+
+    if (cpu == 0 || cpu >= MAX_CPUS) {
+        PUSH(0);
+        return;
+    }
+    box = &cpu_mailbox[cpu];
+    if (!_fcstack_ptr[cpu]) {
+        /* For its TLB misses, and until the program has its own */
+        char *stack = malloc(CPU_STACK_SIZE);
+
+        if (!stack) {
+            PUSH(0);
+            return;
+        }
+        stack = (char *)(((unsigned long)stack + CPU_STACK_SIZE) & ~15UL);
+        box->stack = (unsigned long)stack;
+        _fcstack_ptr[cpu] = stack - 2048;
+    }
+    box->entry = entry;
+    box->arg = arg;
+    asm volatile("membar #StoreStore" : : : "memory");
+    box->magic = CPU_MAILBOX_MAGIC;
+
+    /* One that is not there, or runs already, does not answer */
+    for (i = 0; i < 300 && box->magic; i++)
+        mdelay(1);
+    if (box->magic) {
+        box->magic = 0;
+        PUSH(0);
+    } else {
+        PUSH(-1);
+    }
+}
 
 /*
   ( addr -- ? )
@@ -360,12 +414,15 @@ static void sparc64_boot_config_init(void)
 
     asm("rdpr %%ver, %0\n"
         : "=r"(ver) :);
+    bind_func("(sparc64-start-cpu)", start_cpu);
+    feval("['] (sparc64-start-cpu) to (cpu-go)");
     PUSH(ver);
-    fword("sparc64-make-cpu");
+    fword("sparc64-make-cpus");
 
     push_str("/openprom/client-services");
     fword("find-device");
     bind_func("SUNW,set-trap-table", set_trap_table);
+    feval("['] sparc64-start-cpu to (start-cpu)");
 
     fword("sparc64-set-root");
 
@@ -416,6 +473,10 @@ static void init_memory(void)
 
     ofmem_map(phys, virt, MEMORY_SIZE,
               ofmem_arch_default_translation_mode(phys) | SPITFIRE_TTE_LOCKED);
+
+    heap_tlb_virt = virt;
+    heap_tlb_data = SPITFIRE_TTE_VALID | 6ULL << 60 /* 4 MiB */ | phys |
+        ofmem_arch_default_translation_mode(phys) | SPITFIRE_TTE_LOCKED;
 
     sparc64_register_heap_slab(virt, phys, MEMORY_SIZE);
     heap_add_region(cell2pointer(virt), MEMORY_SIZE);
