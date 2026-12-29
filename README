@@ -62,7 +62,7 @@ Requirements
  * gcc
  * gnu make
  * OpenBIOS FCode Utils
-   Download with svn co svn://openbios.org/openbios/fcode-utils
+   Download with git clone https://github.com/openbios/fcode-utils.git
  * xsltproc
  
 Building & Usage
