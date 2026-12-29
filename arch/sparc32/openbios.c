@@ -24,11 +24,13 @@
 #include "arch/common/fw_cfg.h"
 #include "arch/sparc32/ofmem_sparc32.h"
 #include "iommu.h"
+#include "sun4d.h"
+#include "asm/asi.h"
 
 int qemu_machine_type;
 
 struct hwdef {
-    uint64_t iommu_base, serial_base;
+    uint64_t iommu_base, iounit_base, serial_base;
     uint32_t simm_size;
     int machine_id_low, machine_id_high;
 };
@@ -51,6 +53,14 @@ static const struct hwdef hwdefs[] = {
         .simm_size    = 0x4000000,
         .machine_id_low = 64,
         .machine_id_high = 66,
+    },
+    /* SS-1000, whose IOMMU has its page table in memory of its own */
+    {
+        .iounit_base  = 0xf02000000ULL,
+        .serial_base  = 0xf00200000ULL,
+        .simm_size    = 0x2000000,
+        .machine_id_low = SUN4D_MACHINE_ID,
+        .machine_id_high = SUN4D_MACHINE_ID,
     },
 };
 
@@ -77,7 +87,7 @@ static struct smp_cfg *smp_header;
 
 int start_cpu(unsigned int pc, unsigned int context_ptr, unsigned int context, int cpu)
 {
-    if (!cpu || !smp_header || !intregs_base)
+    if (!cpu || !smp_header || !(intregs_base || hwdef->iounit_base))
         return -1;
 
     cpu &= 7;
@@ -86,6 +96,16 @@ int start_cpu(unsigned int pc, unsigned int context_ptr, unsigned int context, i
     smp_header->smp_ctxtbl = context_ptr;
     smp_header->smp_ctx = context;
     smp_header->valid = cpu;
+
+    if (hwdef->iounit_base) {
+        /* Level 15 for one CPU, by the number it has on the bus */
+        uint32_t message = (cpu << 3) << 23 | 1 << (15 - 1);
+
+        __asm__ __volatile__("sta %0, [%1] %2"
+                             : : "r" (message), "r" (SUN4D_CC_IGEN),
+                             "i" (ASI_CONTROL));
+        return 0;
+    }
 
     *(volatile uint32_t *)(intregs_base + (cpu * PAGE_SIZE) + 8) = (1U << (16 + 14));
 
@@ -144,7 +164,11 @@ arch_init( void )
 #endif
         ucell saved_self;
         ob_init_mmu();
-        ob_init_iommu(hwdef->iommu_base);
+        fword("sparc32-choose-tree");
+        if (hwdef->iounit_base)
+            ob_init_iounit(hwdef->iounit_base);
+        else
+            ob_init_iommu(hwdef->iommu_base);
         device_end();
         feval("my-self");
         saved_self = POP();
@@ -158,8 +182,12 @@ arch_init( void )
         mem_size = fw_cfg_read_i32(FW_CFG_RAM_SIZE);
         fword("sparc32-set-machine");
 
-        PUSH(qemu_machine_type);
-        fword("sparc32-probe-obio");
+        if (hwdef->iounit_base) {
+            fword("sun4d-probe-bootbus");
+        } else {
+            PUSH(qemu_machine_type);
+            fword("sparc32-probe-obio");
+        }
         start_ticks();
 
         ob_smp_init(mem_size);
@@ -170,7 +198,7 @@ arch_init( void )
 	fword("setup-video");
 #endif
         PUSH(qemu_machine_type);
-        fword("sparc32-probe-sbus");
+        fword(hwdef->iounit_base ? "sun4d-probe-sbus" : "sparc32-probe-sbus");
 #endif
 	device_end();
         PUSH(saved_self);

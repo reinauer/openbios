@@ -551,7 +551,7 @@ NOTHING = {
     'ppc-mac99': ('70000000',), 'ppc-g3beige': ('70000000',),
     'ppc-40p': ('70000000',), 'ppc-g5': ('70000000',),
     'ppc64-g5': ('70000000', '123456789000'),
-    'sparc32-ss5': ('10000000',),
+    'sparc32-ss5': ('10000000',), 'sparc32-ss1000': ('10000000',),
     'sparc64-sun4u': ('70000000', '123456789000'),
 }
 
@@ -4441,9 +4441,12 @@ def test_sparc_cpus(t):
         # The older CPUs cannot reach the addresses of these bridges
         args, name, props = [], 'SUNW,UltraSPARC-III', {}
         number_prop = 'portid'
+    if t.machine.name == 'sparc32-ss1000':
+        args, numbers, number_prop = ['-smp', '2'], [0, 1], 'cpu-id'
     with t.boot(args) as c:
         words = c.command('show-devs', 60).split()
-        nodes = [n for n in words if n.startswith('/' + name)]
+        nodes = [n for n in words
+                 if re.match(r'(/cpu-unit@[^/]*)?/' + name, n)]
         equal(len(nodes), len(numbers), 'CPUs')
         # Unit addresses do not tell the nodes apart, so walk the children
         out = c.command('hex 0 begin " cpu" iterate-device-type ?dup while '
@@ -4472,7 +4475,9 @@ def test_sparc_client(t, cpus):
         words = re.search(r'own tables.*', c.text()).group().split('|')
         assert words[1] and words[1].isprintable(), words
         assert words[3], words
-        equal(words[-4:-1], ['123 ', 'ticks', 'end'], 'output')
+        # Linux does not expect our interrupts any more on a sun4d machine
+        ticks = 'no ticks' if t.machine.name == 'sparc32-ss1000' else 'ticks'
+        equal(words[-4:-1], ['123 ', ticks, 'end'], 'output')
 
 
 @case('no-display', 'sparc')
@@ -5681,8 +5686,10 @@ def test_clock(t):
 @case('sbus', 'sparc', unless=('pci',))
 def test_sbus(t):
     """Methods and commands of the SBus binding."""
+    sun4d = t.machine.name == 'sparc32-ss1000'
     with t.boot() as c:
-        c.command('0 value sb " /iommu/sbus" open-dev to sb')
+        c.command('0 value sb " %s" open-dev to sb' %
+                  ('/io-unit/sbi' if sun4d else '/iommu/sbus'))
         c.command(': key? " unique-key" sb $call-method ;')
         out = c.command('hex key? key? swap - . key? 1 f0 within .')
         equal(out.split()[:2], ['1', '-1'], 'keys')
@@ -5690,6 +5697,8 @@ def test_sbus(t):
         c.command('1 probe-slot')
         c.command('0 0 " 1,0" 2dup " probe-self" sb $call-method')
         equal(c.command('depth .').split()[0], '0', 'stack depth')
+        if sun4d:
+            return
         # The display is found once more
         c.command('3 probe-slot')
         out = c.command('dev /iommu/sbus ls')

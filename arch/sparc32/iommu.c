@@ -26,7 +26,7 @@
  */
 struct iommu {
     struct iommu_regs *regs;
-    unsigned int *page_table;
+    volatile unsigned int *page_table;
     unsigned long plow;     /* Base bus address */
     unsigned long pphys;    /* Base phys address */
 };
@@ -53,7 +53,7 @@ dvma_alloc(int size)
     unsigned int npages;
     unsigned int mva, mpa;
     unsigned int i;
-    unsigned int *iopte;
+    volatile unsigned int *iopte;
     struct iommu *t = &ciommu;
 
     npages = (size + (PAGE_SIZE-1)) / PAGE_SIZE;
@@ -111,6 +111,22 @@ dvma_map_in(unsigned char *va)
 
 #define DVMA_SIZE 0x10000
 
+/* Memory for DMA, at the start of the range that the IOMMU maps */
+static void
+dvma_init(struct iommu *t)
+{
+    unsigned int pva;
+    int ret;
+
+    mem_init(&cdvmem, (char*)t->plow, (char *)(t->plow + DVMA_SIZE));
+    ret = ofmem_posix_memalign((void *)&pva, PAGE_SIZE, DVMA_SIZE);
+    if (ret != 0) {
+        DPRINTF("Cannot allocate IOMMU phys size [0x%x]\n", DVMA_SIZE);
+        arch_halt();
+    }
+    t->pphys = va2pa(pva);
+}
+
 /*
  * Initialize IOMMU
  * This looks like initialization of CPU MMU but
@@ -119,7 +135,7 @@ dvma_map_in(unsigned char *va)
 static struct iommu_regs *
 iommu_init(struct iommu *t, uint64_t base)
 {
-    unsigned int *ptab, pva;
+    unsigned int *ptab;
     int ptsize;
 #ifdef CONFIG_DEBUG_IOMMU
     unsigned int impl, vers;
@@ -170,14 +186,30 @@ iommu_init(struct iommu *t, uint64_t base)
     DPRINTF("IOMMU: impl %d vers %d page table at 0x%p (pa 0x%x) of size %d bytes\n",
             impl, vers, t->page_table, tmp, ptsize);
 
-    mem_init(&cdvmem, (char*)t->plow, (char *)(t->plow + DVMA_SIZE));
-    ret = ofmem_posix_memalign((void *)&pva, PAGE_SIZE, DVMA_SIZE);
-    if (ret != 0) {
-        DPRINTF("Cannot allocate IOMMU phys size [0x%x]\n", DVMA_SIZE);
+    dvma_init(t);
+    return regs;
+}
+
+/* The io-unit of a sun4d machine: the page table for the last 64 MB is in
+ * memory of its own, and there is nothing to invalidate. */
+#define IOUNIT_DVMA     0xfc000000
+#define IOUNIT_XPT_SIZE 0x10000
+
+void
+ob_init_iounit(uint64_t base)
+{
+    unsigned int i;
+
+    ciommu.page_table = (unsigned int *)ofmem_map_io(base, IOUNIT_XPT_SIZE);
+    if (ciommu.page_table == NULL) {
+        DPRINTF("Cannot map the page table of the io-unit\n");
         arch_halt();
     }
-    t->pphys = va2pa(pva);
-    return regs;
+    for (i = 0; i < IOUNIT_XPT_SIZE / sizeof(int); i++)
+        ciommu.page_table[i] = 0;
+
+    ciommu.plow = IOUNIT_DVMA;
+    dvma_init(&ciommu);
 }
 
 void

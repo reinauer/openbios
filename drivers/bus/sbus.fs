@@ -54,6 +54,9 @@ h# 00080000 constant ss600mp-esp
 h# 00060000 constant ss600mp-le
 h# 00081010 constant ss600mp-ledma
 
+h# 00040000 constant lebuffer-offset
+h# 00020000 constant lebuffer-size
+
 h# 10       constant espdma-regs-sz
 h# 10       constant esp-regs-sz
 h# 20       constant ledma-regs-sz
@@ -222,8 +225,14 @@ create sbus-slot-buf d# 16 allot
 ;
 
 false value sun4c?
+false value sun4d?
+
+: iommu$ ( -- path$ )
+  sun4d? if " /io-unit" else " /iommu" then
+;
 
 : sbus$ ( -- path$ )
+  sun4d? if " /io-unit/sbi" exit then
   sun4c? if " /sbus" else " /iommu/sbus" then
 ;
 
@@ -300,10 +309,10 @@ false value sun4c?
   " map-in" parent-method? if
     my-parent call-package exit
   then
-  " /iommu" do-find-dev if
+  iommu$ do-find-dev if
     " map-in" 2 pick find-method if
       nip
-      " /iommu" do-open-dev ?dup if
+      iommu$ do-open-dev ?dup if
         >r r@ call-package
         r> do-close-dev
         exit
@@ -817,6 +826,49 @@ headerless
   finish-device
 ;
 
+: install-child-open ( -- )
+  " external" evaluate
+  " : open true ;" evaluate
+  " : close ;" evaluate
+;
+
+\ sun4d: the Ethernet chip only reaches the memory of its lebuffer
+: sbus-sun4d-init ( -- )
+  sbus$ do-find-dev 0= if exit then
+  set-active-pkg
+  new-device
+    " dma" device-name
+    ss600mp-espdma 0 espdma-regs-sz encode-sbus-reg
+    install-child-open
+    install-child-unit-sbus
+    install-child-dma
+    new-device
+      " esp" device-name
+      " scsi" device-type
+      ss600mp-esp 0 h# 40 encode-sbus-reg
+      5 encode-int 0 encode-int encode+ " intr" property
+      3 encode-int " interrupts" property
+      d# 40000000 encode-int " clock-frequency" property
+      " esp" run-fcode-module drop
+    finish-device
+  finish-device
+  new-device
+    " lebuffer" device-name
+    lebuffer-offset 0 lebuffer-size encode-sbus-reg
+    h# 3f encode-int " burst-sizes" property
+    install-child-open
+    install-child-unit-sbus
+    new-device
+      " le" device-name
+      " network" device-type
+      ss600mp-le 0 le-regs-sz encode-sbus-reg
+      5 encode-int " busmaster-regval" property
+      7 encode-int 0 encode-int encode+ " intr" property
+      4 encode-int " interrupts" property
+    finish-device
+  finish-device
+;
+
 \ -------------------------------------------------------------------------
 \ Platform detection, SBus ranges setup, and slot probing
 \ -------------------------------------------------------------------------
@@ -896,7 +948,7 @@ headerless
   then
 
   sbus-build-ranges
-  sun4c? if exit then
+  sun4c? sun4d? or if exit then
 
   " reg" cur-phandle ?dup if
     get-package-property 0= if
@@ -966,7 +1018,7 @@ headerless
 ;
 
 : sbus-probe-slot ( slot -- )
-  dup 0< over sun4c? if 4 else sbus-slots then >= or if drop exit then
+  dup 0< over sun4c? sun4d? or if 4 else sbus-slots then >= or if drop exit then
   1 over lshift
   sbus-probed-mask over and if 2drop exit then
   sbus-probed-mask or to sbus-probed-mask
@@ -975,6 +1027,13 @@ headerless
     dup 0= if drop sbus-sun4c-init exit then
     dup sbus-probe-slot-rom
     sbus-probe-fcode? if drop else sbus-probe-display-fallback then
+    exit
+  then
+
+  sun4d? if
+    dup sbus-probe-slot-rom
+    sbus-probe-fcode? if drop exit then
+    ?dup if sbus-probe-display-fallback else sbus-sun4d-init then
     exit
   then
 
@@ -1032,7 +1091,7 @@ headerless
     2 sbus-probe-slot
     3 sbus-probe-slot
   then
-  sun4c? if 0 sbus-probe-slot exit then
+  sun4c? sun4d? or if 0 sbus-probe-slot exit then
   \ Probe built-in motherboard slots if not already covered by sbus-probe-list
   sbus-mach-id d# 64 >= if
     h# f sbus-probe-slot
@@ -1067,7 +1126,8 @@ headerless
 
 : sbus-init ( -- )
   active-pkg-xt ?dup if execute else 0 then to sbus-init-saved-pkg
-  " /iommu" do-find-dev if drop else true to sun4c? then
+  " /io-unit" do-find-dev if drop true to sun4d? then
+  iommu$ do-find-dev if drop else true to sun4c? then
   sbus$ do-find-dev if
     set-active-pkg
   then

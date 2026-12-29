@@ -134,26 +134,32 @@
   endcase
 ;
 
-: sparc32-make-cpu ( mid version -- )
-  " /" find-device
-  new-device
-    dup sparc32-cpu-name device-name
-    " cpu" device-type
-    d# 4096 " page-size" int-prop
-    2 " ncaches" int-prop
-    8 " sparc-version" int-prop
-    " cache-coherence?" flag-prop
-    swap " mid" int-prop
-    sparc32-cpu-props 0= if
-      ." This CPU is not supported yet" .freezing
-    then
-  finish-device
+: sparc32-cpu-node ( version -- )
+  dup sparc32-cpu-name device-name
+  " cpu" device-type
+  d# 4096 " page-size" int-prop
+  2 " ncaches" int-prop
+  8 " sparc-version" int-prop
+  " cache-coherence?" flag-prop
+  sparc32-cpu-props 0= if
+    ." This CPU is not supported yet" .freezing
+  then
 ;
 
 \ The first machines with MBus modules number their CPUs from 8
 : sparc32-first-mid ( -- mid )
   h# 6 cfg-w@ d# 64 >= if 8 else 0 then
 ;
+
+: sparc32-make-cpu ( cpu version -- )
+  " /" find-device
+  new-device
+    sparc32-cpu-node
+    sparc32-first-mid + " mid" int-prop
+  finish-device
+;
+
+defer make-cpu ' sparc32-make-cpu to make-cpu
 
 : sparc32-make-cpus ( psr -- )
   d# 24 rshift                         ( version )
@@ -163,7 +169,7 @@
   dup 0= if ." , unknown version " 2drop drop .h .freezing then
   ."  x " type cr
   0 ?do
-    sparc32-first-mid i + over sparc32-make-cpu
+    i over make-cpu
   loop
   drop
   device-end
@@ -206,6 +212,10 @@
     endof
     d# 66 of
       >r " SPARCsystem 600(1 X 390Z55)" 0 0 " SUNW,SPARCsystem-600" r>
+    endof
+    d# 96 of
+      >r " SPARCserver 1000" " SUNW,SPARCserver-1000"
+      " SUNW,SPARCserver-1000" r>
     endof
     nip false swap
   endcase

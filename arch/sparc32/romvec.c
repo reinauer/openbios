@@ -436,6 +436,8 @@ int obp_cpustart(__attribute__((unused))unsigned int whichcpu,
 
     found = obp_getprop(whichcpu, "mid", (char *)&cpu);
     if (found == -1)
+        found = obp_getprop(whichcpu, "cpu-id", (char *)&cpu);
+    if (found == -1)
         return -1;
     DPRINTF("cpu found, id %d -> cpu %d\n", whichcpu, cpu);
 

@@ -145,17 +145,21 @@ create esp-alias-buf d# 48 allot
 \ the chips of a sun4 are not on SBus
 false value sun4c?
 false value sun4?
+false value sun4d?
 
 : sbus$ ( -- path$ )
   sun4? if " /obio" exit then
+  sun4d? if " /io-unit/sbi" exit then
   sun4c? if " /sbus" else " /iommu/sbus" then
 ;
 : esp$ ( -- path$ )
   sun4? if " /obio/esp" exit then
+  sun4d? if " /io-unit/sbi/dma/esp" exit then
   sun4c? if " /sbus/esp" else " /iommu/sbus/espdma/esp" then
 ;
 : dma$ ( -- path$ )
   sun4? if " /obio/dma" exit then
+  sun4d? if " /io-unit/sbi/dma" exit then
   sun4c? if " /sbus/dma" else " /iommu/sbus/espdma" then
 ;
 
@@ -990,7 +994,10 @@ headerless
   active-pkg-xt ?dup if execute else 0 then to esp-saved-pkg
   my-self to esp-saved-self
 
-  " /iommu" do-find-dev if drop else true to sun4c? then
+  " /io-unit" do-find-dev if drop true to sun4d? then
+  sun4d? 0= if
+    " /iommu" do-find-dev if drop else true to sun4c? then
+  then
   sun4c? if " /sbus" do-find-dev if drop else true to sun4? then then
   esp-install-compat-words
   esp-detect-regs

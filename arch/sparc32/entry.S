@@ -17,6 +17,7 @@
 #define NO_OPENBIOS_PROTOS
 #include "arch/common/fw_cfg.h"
 #include "arch/sparc32/rominfo.h"
+#include "sun4d.h"
 
 #define CFG_ADDR 0x00000510
 #define CFG_ASI  0x2d
@@ -27,9 +28,6 @@
 
 #define PHYS_SS2_INTR0 	0xf5000000
 #define SER_ADDR2       0xf1000004
-
-#define PHYS_SS1000_SBI         0x02800000
-#define SER_ADDR1000            0x00200004
 
 #define WRITE_PAUSE    nop; nop; nop; /* Have to do this after %wim/%psr chg */
 
@@ -241,6 +239,7 @@ ss10:
         add     %g2, 4, %g2
         sta     %g0, [%g2] ASI_M_CTL            ! clear softints
 
+smp_start:
         ! SMP init, jump to user specified address
         set     0x1f04, %g5
         add     %g6, %g5, %g5                 ! ctxtbl
@@ -266,14 +265,24 @@ ss10:
 ss2:
         ! Ok, this is SS-2
         set     ss2_error, %o2
-        b       ss2_ss1000_halt
+        b       ss2_halt
          nop
 
 ss1000:
-        ! Ok, this is SS-1000 or SS-2000
-        set     ss1000_error, %o2
-        b       ss2_ss1000_halt
+        ! Ok, this is SS-1000
+        tst     %g7
+        bz      first_cpu
          nop
+
+        ! Forget the interrupt that has started this CPU. The kernel turns on
+        ! the levels 10, 12, 14 and 15, the others are only off in the PSR.
+        set     0xd400, %g1
+        set     SUN4D_CC_IMSK, %g2
+        stha    %g1, [%g2] ASI_CONTROL
+        set     0xfffe, %g1
+        set     SUN4D_CC_ICLR, %g2
+        ba      smp_start
+         stha   %g1, [%g2] ASI_CONTROL
 
 first_cpu:
         /* Create temporary page tables and map the ROM area to end of
@@ -534,24 +543,19 @@ highmem:
          nop
 
 #ifndef CONFIG_SUN4C
-ss2_ss1000_halt:
+ss2_halt:
         set     SER_ADDR2, %o0
-        set     SER_ADDR1000, %o1
         mov     0x05, %o3 /* Reg 5, TXCTRL2 */
         stba    %o3, [%o0] ASI_M_BYPASS
-        stba    %o3, [%o1] ASI_M_CTL
         mov     0x68, %o3 /* 8 bits, Tx enabled */
         stba    %o3, [%o0] ASI_M_BYPASS
-        stba    %o3, [%o1] ASI_M_CTL
         add     %o0, 2, %o0
-        add     %o1, 2, %o1
 
 1:      lduba   [%o2] ASI_M_KERNELTXT, %o3
         cmp     %o3, 0
         be      2f
          nop
         stba    %o3, [%o0] ASI_M_BYPASS
-        stba    %o3, [%o1] ASI_M_CTL
         b       1b
          inc    %o2
 bad_conf:
@@ -561,6 +565,4 @@ bad_conf:
         .section .rodata
 ss2_error:
         .string "This is not the OpenBIOS for sun4c machines, freezing\r\n"
-ss1000_error:
-        .string "Sun4d machines are not supported by OpenBIOS yet, freezing\r\n"
 #endif

@@ -27,6 +27,7 @@
 #include "autoconf.h"
 #include "psr.h"
 #include "asm/asi.h"
+#include "sun4d.h"
 #ifdef CONFIG_SUN4C
 #include "arch/sparc32/sun4c.h"
 #endif
@@ -239,6 +240,22 @@ irq_entry14:
         sethi   %hi(counter_regs), %l7
         ld      [%l7 + %lo(counter_regs)], %l7
         ld      [%l7 + TIMER_L14], %g0
+#ifndef CONFIG_SUN4C
+        /* The cache controller of a sun4d CPU keeps the interrupt */
+        rd      %psr, %l0
+        sethi   %hi(qemu_machine_type), %l7
+        ld      [%l7 + %lo(qemu_machine_type)], %l7
+        cmp     %l7, SUN4D_MACHINE_ID
+        bne     1f
+         set    SUN4D_CC_ICLR, %l7
+        set     1 << 14, %l6
+        stha    %l6, [%l7] ASI_CONTROL
+1:
+        wr      %l0, 0, %psr                    ! the condition codes
+        nop
+        nop
+        nop
+#endif
         sethi   %hi(obp_ticks), %l7
         ld      [%l7 + %lo(obp_ticks)], %l6
         add     %l6, 10, %l6

@@ -16,8 +16,10 @@
 #include "asm/asi.h"
 #include "arch/sparc32/pgtsrmmu.h"
 #include "libopenbios/sys_info.h"
+#include "drivers/drivers.h"
 #include "boot.h"
 #include "romvec.h"
+#include "sun4d.h"
 
 #define NCTX_SWIFT  0x100
 #define LOWMEMSZ 32 * 1024 * 1024
@@ -276,6 +278,28 @@ phys_read(unsigned long pa)
     return val;
 }
 
+/*
+ * A kernel stops the timer of a sun4d machine, but it does not expect that the
+ * cache controller still holds one of our interrupts: Linux for more than one
+ * CPU crashes. So the first call of a kernel ends our time. Boot loaders use
+ * our page tables, they keep it.
+ */
+static void
+sun4d_stop_ticks(void)
+{
+    static int stopped;
+    volatile uint32_t *limit = (volatile uint32_t *)counter_regs;
+
+    if (stopped || qemu_machine_type != SUN4D_MACHINE_ID || !limit)
+        return;
+    stopped = 1;
+    limit[0] = 0;
+    (void)limit[0];
+    __asm__ __volatile__ ("stha %0, [%1] %2\n\t" : :
+                          "r" (1 << 14), "r" (SUN4D_CC_ICLR),
+                          "i" (ASI_CONTROL) : "memory");
+}
+
 /* Returns what client_leave() needs to know: were there other page tables? */
 int
 client_enter(void)
@@ -305,6 +329,7 @@ client_enter(void)
         srmmu_set_context(0);
     srmmu_set_ctable_ptr(va2pa((unsigned long)context_table));
     srmmu_flush_whole_tlb();
+    sun4d_stop_ticks();
     return 1;
 }
 

@@ -108,6 +108,9 @@ MACHINES = [
             nics=('sungem', 'e1000', 'rtl8139')),
     Machine('sparc32-ss5', 'sparc32', 'sparc', '-M SS-5 -m 128', SPARC,
             'sparc', big=True, disks=('sbus',)),
+    # QEMU itself does not have this one
+    Machine('sparc32-ss1000', 'sparc32', 'sparc', '-M SS-1000 -m 128', SPARC,
+            'sparc', big=True, disks=('sbus',)),
     Machine('sparc64-sun4u', 'sparc64', 'sparc64', '-M sun4u -m 256', SPARC,
             'pci sparc simba', 64, big=True,
             disks=('ide', 'virtio', 'lsi'), pci_bus='pciB',
