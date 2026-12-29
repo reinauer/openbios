@@ -21,6 +21,13 @@ gen-fonts.py
 Makes the fonts of the console (forth/device/font_*.bin) from the BDF
 files of the Terminus Font.
 
+copy-vpd.py
+-----------
+
+Copies the serial number, the limits for the Wi-Fi card and the other vital
+product data from a copy of the flash of a Chromebook into a coreboot image
+with OpenBIOS.
+
 romheaders
 ----------
 Romheaders is a small utility that dumps PCI expansion rom header
