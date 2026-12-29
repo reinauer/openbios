@@ -3571,6 +3571,138 @@ def test_open_close(t):
         equal(number(c, 'often 1 and'), 1, 'same place')
 
 
+@case('one-bit-screen', params=lambda m: (8, 10, 12))
+def test_one_bit_screen(t, width):
+    """Draw on a screen with one bit for each pixel, in memory, and compare
+    with the same picture made here pixel by pixel."""
+    xsize, ysize, columns, lines, height = 200, 60, 200 // width - 1, 5, 11
+    step = (width + 7) // 8
+    left = (xsize - columns * width) // 2
+    top = (ysize - lines * height) // 2
+    font = image.pattern(4 * (height - 1) * step, 9)
+    logo = image.pattern(3 * 7, 4)
+    screen = [[0] * xsize for y in range(ysize)]
+    text = dict(col=0, line=0)
+
+    def bit(data, base, x):
+        return data[base + x // 8] >> (7 - x % 8) & 1
+
+    def fill(x, y, w, h, value):
+        for row in screen[y:y + h]:
+            row[x:x + w] = [value] * w
+
+    def place(col, line):
+        return left + col * width, top + line * height
+
+    def draw(char, inverse):
+        x, y = place(text['col'], text['line'])
+        for j in range(height):
+            for i in range(width):
+                on = j < height - 1 and bit(
+                    font, (char * (height - 1) + j) * step, i)
+                screen[y + j][x + i] = int(on) ^ inverse
+
+    def characters(n, insert):
+        x, y = place(text['col'], text['line'])
+        end = left + columns * width
+        n = min(n * width, end - x)
+        for row in screen[y:y + height]:
+            old = row[x:end]
+            row[x:end] = ([0] * n + old[:len(old) - n] if insert else
+                          old[n:] + [0] * n)
+
+    def move_lines(n, insert):
+        y, end = top + text['line'] * height, top + lines * height
+        n = min(n * height, end - y)
+        old = [row[:] for row in screen[y:end]]
+        # The margins move with the lines
+        new = (old[:n] + old[:len(old) - n] if insert else
+               old[n:] + old[len(old) - n:])
+        screen[y:end] = [row[:] for row in new]
+        fill(left, y if insert else end - n, columns * width, n, 0)
+
+    with t.boot() as c:
+        def check(what):
+            out = c.command('dump-screen')
+            got = ''.join(re.findall(r'\b[0-9a-f]{50}\b', out.lower()))
+            want = ''.join('%02x' % int(''.join(map(str, row[i:i + 8])), 2)
+                           for row in screen for i in range(0, xsize, 8))
+            equal(got, want, what)
+
+        def store(name, data):
+            c.command('%x alloc-mem value %s' % (len(data), name))
+            c.command(name)
+            for i in range(0, len(data), 8):
+                c.command(' '.join('%x over c! 1+' % b
+                                   for b in data[i:i + 8]))
+            c.command('drop')
+
+        c.command('hex')
+        store('test-font', font)
+        store('test-logo', logo)
+        c.command('%x alloc-mem value pixels pixels %x 55 fill' %
+                  ((xsize * ysize // 8 + 8,) * 2))
+        c.command(': byte. ff and 100 + <# u# u# u#> type ;')
+        c.command(': dump-screen %x 0 do cr %x 0 do '
+                  'pixels j %x * + i + c@ byte. loop loop cr ;' %
+                  (ysize, xsize // 8, xsize // 8))
+        c.command('0 value old-self frame-buffer-adr value old-screen')
+        c.command('pixels to frame-buffer-adr test-font %x %x %x 0 4 '
+                  'set-font %x %x %x %x fb1-install' %
+                  (width, height, step, xsize, ysize, columns, lines))
+        check('empty')
+        equal(number(c, 'pixels %x + c@' % (xsize * ysize // 8)), 0x55,
+              'byte behind the screen')
+        for line in range(lines):
+            for col in range(columns):
+                text.update(col=col, line=line)
+                char, inverse = (col + line) % 4, int(col % 5 == 3)
+                c.command('%x to column# %x to line# %d to inverse? '
+                          '%x draw-character' % (col, line, -inverse, char))
+                draw(char, inverse)
+        check('characters')
+
+        def at(col, line):
+            text.update(col=col, line=line)
+            c.command('0 to inverse? %x to column# %x to line#' % (col, line))
+
+        for col, line, n, word in ((1, 0, 3, 'insert-characters'),
+                                   (3, 1, 2, 'delete-characters'),
+                                   (2, 2, 99, 'insert-characters'),
+                                   (4, 3, 99, 'delete-characters')):
+            at(col, line)
+            c.command('%x %s' % (n, word))
+            characters(n, word.startswith('insert'))
+            check(word)
+        for line, n, word in ((1, 1, 'insert-lines'), (0, 2, 'delete-lines'),
+                              (3, 99, 'delete-lines')):
+            at(0, line)
+            c.command('%x %s' % (n, word))
+            move_lines(n, word.startswith('insert'))
+            check(word)
+        at(3, 1)
+        c.command('toggle-cursor')
+        x, y = place(3, 1)
+        for row in screen[y:y + height - 1]:
+            row[x:x + width] = [1 - v for v in row[x:x + width]]
+        check('cursor')
+        c.command('blink-screen')
+        check('blink')
+        c.command('invert-screen')
+        for row in screen:
+            row[:] = [1 - v for v in row]
+        check('invert')
+        c.command('2 test-logo 13 7 draw-logo')
+        for j in range(7):
+            for i in range(19):
+                screen[top + 2 * height + j][left + i] = bit(logo, j * 3, i)
+        check('logo')
+        c.command('-1 to inverse-screen? erase-screen')
+        fill(0, 0, xsize, ysize, 1)
+        check('black')
+        equal(c.command('depth .').split()[0], '0', 'stack depth')
+
+
 @case('display-instance')
 def test_display_instance(t):
     """The instance to draw with is one that is still open, also after the

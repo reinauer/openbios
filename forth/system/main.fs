@@ -87,7 +87,7 @@ variable QUIESCE-list
   prompt-bg-color to default-bg-color
   default-bg-color to background-color
   default-fg-color to foreground-color
-  fb8-erase-screen
+  erase-screen
   (greeting)
 ;
 
@@ -136,7 +136,7 @@ variable QUIESCE-list
     s" (restore-levels)" $find if execute else 2drop then
     s" (start-auto-turn)" $find if execute else 2drop then
     boot-colors? (stdout-display?) and if
-      fb8-erase-screen                 \ this removes the cursor
+      erase-screen                     \ this removes the cursor
     else
       banner
     then

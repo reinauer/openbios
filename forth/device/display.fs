@@ -411,26 +411,249 @@ defer fb-emit ( x -- )
 
 \ 5.3.6.3.2 Generic one-bit frame-buffer support (optional)
 
-: fb1-nonimplemented
-  ." Monochrome framebuffer support is not implemented." cr
-  end0
-  ;
+\ The highest bit of a byte is the leftmost pixel. A set bit is black, the
+\ color of the text. Characters can start at any bit, because fonts can be 10
+\ or 12 pixels wide.
 
-: fb1-draw-character	fb1-nonimplemented ; \ historical
-: fb1-reset-screen	fb1-nonimplemented ;
-: fb1-toggle-cursor	fb1-nonimplemented ;
-: fb1-erase-screen	fb1-nonimplemented ;
-: fb1-blink-screen	fb1-nonimplemented ;
-: fb1-invert-screen	fb1-nonimplemented ;
-: fb1-insert-characters fb1-nonimplemented ;
-: fb1-delete-characters	fb1-nonimplemented ;
-: fb1-insert-lines	fb1-nonimplemented ;
-: fb1-delete-lines	fb1-nonimplemented ;
-: fb1-slide-up		fb1-nonimplemented ;
-: fb1-draw-logo		fb1-nonimplemented ;
-: fb1-install		fb1-nonimplemented ;
+0 value f1-op                          \ 0: clear, 1: set, 2: invert
+0 value f1-addr
+0 value f1-src
+0 value f1-step
+0 value f1-x
+0 value f1-w
+0 value f1-xor
+0 value f1-buf                         \ copy of one line
+0 value f1-buf-size
 
-  
+: (fb1-mask!) ( mask addr -- )
+  >r r@ c@ swap                        ( old mask )
+  f1-op case
+    0 of invert and endof
+    1 of or endof
+    >r xor r>
+  endcase
+  r> c!
+;
+
+\ Change pixels in one byte
+: (fb1-part) ( count bit addr -- )
+  >r >r h# ff00 swap rshift h# ff and r> rshift r> (fb1-mask!)
+;
+
+: (fb1-span) ( x width line-addr -- )
+  to f1-addr to f1-w
+  dup 3 rshift f1-addr + to f1-addr
+  7 and ?dup if                        ( bit )
+    8 over - f1-w min                  ( bit count )
+    tuck swap f1-addr (fb1-part)
+    f1-w swap - to f1-w
+    f1-addr 1+ to f1-addr
+  then
+  f1-w 3 rshift ?dup if                ( #bytes )
+    f1-op 2 = if
+      f1-addr over bounds do i c@ h# ff xor i c! loop
+    else
+      f1-addr over f1-op if h# ff else 0 then fill
+    then
+    f1-addr + to f1-addr
+  then
+  f1-w 7 and ?dup if 0 f1-addr (fb1-part) then
+;
+
+: (fb1-fillrect) ( op x y width height -- )
+  frame-buffer-adr 0= 2 pick 0<= or if 2drop 2drop drop exit then
+  >r >r line-bytes * frame-buffer-adr + r> r>
+  4 roll to f1-op                      ( x addr width height )
+  0 ?do
+    3dup swap (fb1-span)
+    swap line-bytes + swap
+  loop
+  3drop
+;
+
+: (fb1-put) ( bits mask addr -- )
+  >r invert r@ c@ and or r> c!
+;
+
+\ Write the upper count bits of a byte to any position
+: (fb1-bits!) ( byte count x line-addr -- )
+  over 3 rshift + to f1-addr           ( byte count x )
+  7 and 8 swap - >r                    ( byte count  R: shift )
+  h# ff00 swap rshift h# ff and        ( byte mask )
+  tuck and r@ lshift swap r> lshift    ( bits16 mask16 )
+  2dup 8 rshift swap 8 rshift swap f1-addr (fb1-put)
+  h# ff and ?dup if                    ( bits16 mask )
+    swap h# ff and swap f1-addr 1+ (fb1-put)
+  else
+    drop
+  then
+;
+
+: (fb1-bits@) ( x line-addr -- byte )
+  over 3 rshift +
+  dup c@ 8 lshift swap 1+ c@ or        ( x bits16 )
+  swap 7 and lshift 8 rshift h# ff and
+;
+
+\ Draw a picture. Its set bits are black, or white if black? is false.
+0 value f1-line
+
+: (fb1-blit) ( addr bytes/line x line-addr width height black? -- )
+  if 0 else h# ff then to f1-xor
+  >r to f1-w to f1-line to f1-x to f1-step to f1-src r>
+  0 ?do
+    f1-w 0 ?do
+      f1-src i 3 rshift + c@ f1-xor xor
+      f1-w i - 8 min
+      f1-x i + f1-line (fb1-bits!)
+    8 +loop
+    f1-src f1-step + to f1-src
+    f1-line line-bytes + to f1-line
+  loop
+;
+
+\ Move pixels within one line
+0 value f1-to
+
+: (fb1-move) ( from to width line-addr -- )
+  to f1-line to f1-w to f1-to to f1-x
+  f1-line f1-buf line-bytes move
+  f1-w 0 ?do
+    f1-x i + f1-buf (fb1-bits@)
+    f1-w i - 8 min
+    f1-to i + f1-line (fb1-bits!)
+  8 +loop
+;
+
+: (fb1-col>x) ( column -- x ) char-width * window-left + ;
+: (fb1-line>y) ( line -- y ) char-height * window-top + ;
+: (fb1-line>addr) ( line -- addr )
+  (fb1-line>y) line-bytes * frame-buffer-adr +
+;
+: (fb1-paper) ( -- op ) inverse-screen? 1 and ;
+
+: (fb1-move-chars) ( from to width -- )
+  char-height 0 ?do
+    3dup line# (fb1-line>addr) i line-bytes * + (fb1-move)
+  loop
+  3drop
+;
+
+: (fb1-clear-chars) ( column n -- )
+  >r (fb1-paper) swap (fb1-col>x) line# (fb1-line>y)
+  r> char-width * char-height (fb1-fillrect)
+;
+
+: (fb1-clear-lines) ( line n -- )
+  >r (fb1-paper) window-left rot (fb1-line>y)
+  #columns char-width * r> char-height * (fb1-fillrect)
+;
+
+: fb1-draw-character ( char -- )
+  \ erase the line below the glyph
+  inverse? 1 and column# (fb1-col>x) line# 1+ (fb1-line>y) 1-
+  char-width 1 (fb1-fillrect)
+  >font fontbytes column# (fb1-col>x) line# (fb1-line>addr)
+  char-width char-height 1- inverse? 0= (fb1-blit)
+;
+
+: fb1-reset-screen ( -- )
+  false to inverse?
+  false to inverse-screen?
+;
+
+: fb1-toggle-cursor ( -- )
+  2 column# (fb1-col>x) line# (fb1-line>y)
+  char-width char-height 1- (fb1-fillrect)
+;
+
+: fb1-erase-screen ( -- )
+  (fb1-paper) 0 0 screen-width screen-height (fb1-fillrect)
+;
+
+: fb1-invert-screen ( -- )
+  2 0 0 screen-width screen-height (fb1-fillrect)
+;
+
+: fb1-blink-screen ( -- )
+  fb1-invert-screen d# 50 ms
+  fb1-invert-screen
+;
+
+: fb1-insert-characters ( n -- )
+  #columns column# - min 0 max dup 0= if drop exit then
+  >r column# (fb1-col>x) column# r@ + (fb1-col>x)
+  #columns column# - r@ - char-width * (fb1-move-chars)
+  column# r> (fb1-clear-chars)
+;
+
+: fb1-delete-characters ( n -- )
+  #columns column# - min 0 max dup 0= if drop exit then
+  >r column# r@ + (fb1-col>x) column# (fb1-col>x)
+  #columns column# - r@ - char-width * (fb1-move-chars)
+  #columns r@ - r> (fb1-clear-chars)
+;
+
+: fb1-insert-lines ( n -- )
+  #lines line# - min 0 max dup 0= if drop exit then
+  >r line# (fb1-line>addr) line# r@ + (fb1-line>addr)
+  #lines line# - r@ - char-height * line-bytes * move
+  line# r> (fb1-clear-lines)
+;
+
+: fb1-delete-lines ( n -- )
+  #lines line# - min 0 max dup 0= if drop exit then
+  >r line# r@ + (fb1-line>addr) line# (fb1-line>addr)
+  #lines line# - r@ - char-height * line-bytes * move
+  #lines r@ - r> (fb1-clear-lines)
+;
+
+: fb1-draw-logo ( line# addr width height -- )
+  3 roll (fb1-line>addr) >r            ( addr width height  R: line-addr )
+  over 7 + 3 rshift window-left 2swap  ( addr bytes/line x width height )
+  r> -rot inverse-screen? 0= (fb1-blit)
+;
+
+: fb1-install ( width height #columns #lines -- )
+  to #lines to #columns to screen-height to screen-width
+  screen-width to openbios-video-width
+  screen-height to openbios-video-height
+  screen-width 7 + 3 rshift to line-bytes
+  1 to depth-bits
+
+  \ The copy needs one byte more, because pixels are read in pairs of bytes
+  line-bytes 1+ f1-buf-size > if
+    f1-buf ?dup if f1-buf-size free-mem then
+    line-bytes 1+ dup to f1-buf-size alloc-mem to f1-buf
+  then
+
+  screen-width #columns char-width * - 2/ to window-left
+  screen-height #lines char-height * - 2/ to window-top
+
+  0 to column#
+  0 to line#
+  fb1-reset-screen
+  (set-display)
+
+  ['] fb1-draw-character to draw-character
+  ['] fb1-toggle-cursor to toggle-cursor
+  ['] fb1-erase-screen to erase-screen
+  ['] fb1-blink-screen to blink-screen
+  ['] fb1-invert-screen to invert-screen
+  ['] fb1-insert-characters to insert-characters
+  ['] fb1-delete-characters to delete-characters
+  ['] fb1-insert-lines to insert-lines
+  ['] fb1-delete-lines to delete-lines
+  ['] fb1-draw-logo to draw-logo
+  ['] fb1-reset-screen to reset-screen
+
+  1 to default-fg-color
+  0 to default-bg-color
+  default-fg-color to foreground-color
+  default-bg-color to background-color
+  fb1-erase-screen
+;
+
 \ 5.3.6.3.3 Generic eight-bit frame-buffer support
 
 \ Framebuffer blitters (8/15/16/24/32 bpp)

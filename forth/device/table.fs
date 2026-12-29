@@ -319,7 +319,19 @@ create fcode-master-table
   ['], char-width
   ['], >font
   ['], fontbytes
-  10 n['], reserved-fcode             \ fb1 words
+  ['], fb1-draw-character
+  ['], fb1-reset-screen
+  ['], fb1-toggle-cursor
+  ['], fb1-erase-screen
+  ['], fb1-blink-screen
+  ['], fb1-invert-screen
+  ['], fb1-insert-characters
+  ['], fb1-delete-characters
+  ['], fb1-insert-lines
+  ['], fb1-delete-lines
+  ['], fb1-draw-logo
+  ['], fb1-install
+  4 n['], reserved-fcode             \ fb1-slide-up is historical
   ['], fb8-draw-character
   ['], fb8-reset-screen
   ['], fb8-toggle-cursor
