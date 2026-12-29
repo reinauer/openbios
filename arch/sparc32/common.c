@@ -51,11 +51,18 @@ void init_memory(ucell virt, ucell size)
     heap_add_region(cell2pointer(virt), size);
 }
 
+/* Milliseconds, counted by the timer. A kernel may keep our interrupt handler
+ * for a while with its own page tables, so this is not in Forth memory. */
+volatile uint32_t obp_ticks;
+
+unsigned long long get_ticks(void)
+{
+    return obp_ticks;
+}
+
 /* Let the timer, which has level 14, count the time. Drivers need that. */
 void start_ticks(void)
 {
-    fword("obp-ticks");
-    obp_ticks = cell2pointer(POP());
     put_psr((get_psr() & ~PSR_PIL) | (13 << 8));
 }
 

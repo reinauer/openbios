@@ -38,6 +38,7 @@ use another QEMU, set `QEMU_PPC`, `QEMU_X86_64` and so on to its path.
 | `image.py` | Makes the disk images: FAT, MBR, GPT, Sun label, Android boot images, and small UEFI programs |
 | `kernel.c` | One of them, it stands in for a Linux kernel |
 | `multicast.c` | Another one, it receives multicasts |
+| `client-sparc32.c` | Calls the sparc32 firmware like a kernel, with page tables of its own |
 | `forth/ieee1275.fs` | Forth tests for words the Hayes suite in `forth/bootstrap/hayes.fs` does not know |
 | `forth/devices.fs` | Forth tests for the device interface and the user interface |
 | `fcode/control.fth` | An FCode program |

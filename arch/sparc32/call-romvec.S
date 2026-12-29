@@ -35,6 +35,10 @@ type##_handler: \
 	st %g6, [ %sp + STACKFRAME_SZ + 0x14]; \
 	st %g7, [ %sp + STACKFRAME_SZ + 0x18]; \
 	\
+	call	client_enter; \
+	 nop; \
+	st %o0, [ %sp + STACKFRAME_SZ + 0x1c]; \
+	\
 	mov %i0, %o0; \
 	mov %i1, %o1; \
 	mov %i2, %o2; \
@@ -46,6 +50,9 @@ type##_handler: \
 	 nop; \
 	\
 	mov %o0, %i0; \
+	\
+	call	client_leave; \
+	 ld [ %sp + STACKFRAME_SZ + 0x1c], %o0; \
 	\
 	ld [ %sp + STACKFRAME_SZ + 0x0], %g1; \
 	ld [ %sp + STACKFRAME_SZ + 0x4], %g2; \

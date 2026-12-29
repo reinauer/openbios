@@ -17,6 +17,7 @@
 #include "arch/sparc32/pgtsrmmu.h"
 #include "libopenbios/sys_info.h"
 #include "boot.h"
+#include "romvec.h"
 
 #define NCTX_SWIFT  0x100
 #define LOWMEMSZ 32 * 1024 * 1024
@@ -218,8 +219,9 @@ init_mmu(void)
     context_table[0] = (((unsigned long)va2pa((unsigned long)l1)) >> 4) |
         SRMMU_ET_PTD;
 
+    // The same mappings in all contexts, for client_enter()
     for (i = 1; i < NCTX_SWIFT; i++) {
-        context_table[i] = SRMMU_ET_INVALID;
+        context_table[i] = context_table[0];
     }
     for (i = 0; i < 256; i++) {
         l1[i] = SRMMU_ET_INVALID;
@@ -247,5 +249,74 @@ init_mmu(void)
     }
     srmmu_set_context(0);
     srmmu_set_ctable_ptr(va2pa((unsigned long)context_table));
+    srmmu_flush_whole_tlb();
+}
+
+/*
+ * An operating system calls us with its own page tables. They only have those
+ * of our mappings that it has decided to keep: Linux leaves out the addresses
+ * from fef00000 to ffbfffff, and the Forth system is there. All of them keep
+ * the image from ffd00000 on, with this code.
+ *
+ * So use our page tables during the call. The last 16 MB are ours, and the
+ * addresses below are what the caller has there.
+ */
+#define CLIENT_PGDS (SRMMU_PTRS_PER_PGD - 1)
+
+static unsigned long client_table;
+static int client_context;
+
+static inline uint32_t
+phys_read(unsigned long pa)
+{
+    uint32_t val;
+
+    __asm__ __volatile__ ("lda [%1] %2, %0\n\t" : "=r" (val) :
+                          "r" (pa), "i" (ASI_M_BYPASS));
+    return val;
+}
+
+/* Returns what client_leave() needs to know: were there other page tables? */
+int
+client_enter(void)
+{
+    unsigned long table = srmmu_get_ctable_ptr();
+    unsigned long pgd;
+    uint32_t ptd;
+    int context, i;
+
+    if (table == va2pa((unsigned long)context_table))
+        return 0;
+
+    context = srmmu_get_context();
+    ptd = phys_read(table + context * sizeof(uint32_t));
+    if ((ptd & SRMMU_ET_MASK) != SRMMU_ET_PTD)
+        return 0;
+    pgd = (ptd & 0xfffffff0) << 4;
+    for (i = 0; i < CLIENT_PGDS; i++)
+        l1[i] = phys_read(pgd + i * sizeof(uint32_t));
+
+    client_table = table;
+    client_context = context;
+
+    /* The code has to be mapped all the time. Context 0 is the one of the
+     * kernel. */
+    if (context >= NCTX_SWIFT)
+        srmmu_set_context(0);
+    srmmu_set_ctable_ptr(va2pa((unsigned long)context_table));
+    srmmu_flush_whole_tlb();
+    return 1;
+}
+
+void
+client_leave(int switched)
+{
+    romvec_update();
+    if (!switched)
+        return;
+
+    srmmu_set_ctable_ptr(client_table);
+    if (client_context >= NCTX_SWIFT)
+        srmmu_set_context(client_context);
     srmmu_flush_whole_tlb();
 }

@@ -18,6 +18,7 @@
 #include "arch/sparc32/rominfo.h"
 #include "arch/sparc32/sun4c.h"
 #include "boot.h"
+#include "romvec.h"
 #include "iommu.h"
 
 /* What the kernels know as the memory of the firmware ends here. They leave
@@ -383,3 +384,14 @@ void dvma_leave(void)
 	}
 }
 #endif
+
+/* Kernels copy the segments of the firmware into each context */
+int client_enter(void)
+{
+	return 0;
+}
+
+void client_leave(int switched)
+{
+	romvec_update();
+}

@@ -14,6 +14,7 @@ extern const char *bootpath;
 extern void boot(void);
 extern void setup_romvec(void);
 extern void start_ticks(void);
+extern unsigned long long get_ticks(void);
 #ifdef CONFIG_SUN4C
 extern int screen_lost(const char *text, int len);
 #endif

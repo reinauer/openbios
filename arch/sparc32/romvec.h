@@ -2,7 +2,13 @@
  * romvec main C function and handler declarations
  */
 
-extern volatile uint32_t *obp_ticks;
+void romvec_update(void);
+
+/* mmu-srmmu.c or mmu-sun4c.c: around each call of a client */
+int client_enter(void);
+void client_leave(int switched);
+
+extern volatile uint32_t obp_ticks;
 void *init_openprom(void);
 
 int obp_devopen(char *str);

@@ -104,9 +104,9 @@ static void forth_set_int_regs(void)
     intregs_base = (uintptr_t)POP();
 }
 
-/* The obio driver provides the timer, power-off and reset-all */
+/* The obio driver provides power-off and reset-all */
 const struct arch_hooks arch_hooks = {
-	.msecs = 0,
+	.msecs = get_ticks,
 };
 
 static void
@@ -152,6 +152,7 @@ arch_init( void )
 
         sparc32_bind_words();
         bind_func("(set-int-regs)", forth_set_int_regs);
+        arch_bind_hooks();
 
 #ifdef CONFIG_DRIVER_OBIO
         mem_size = fw_cfg_read_i32(FW_CFG_RAM_SIZE);

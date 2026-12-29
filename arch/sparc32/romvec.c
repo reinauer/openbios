@@ -43,6 +43,15 @@ static void doublewalk(__attribute__((unused)) unsigned int ptab1,
 {
 }
 
+/* The caller may not see the memory of the Forth system */
+static const char *client_string(const char *str)
+{
+    static char copy[80];
+
+    strncpy(copy, str, sizeof(copy) - 1);
+    return copy;
+}
+
 int obp_nextnode(int node)
 {
     int peer;
@@ -133,7 +142,7 @@ int obp_getprop(int node, const char *name, char *value)
             str = (char *) POP();
             DPRINTF("obp_getprop(0x%x, NULL) = %s\n", node, str);
 
-            return (int)str;
+            return (int)client_string(str);
         }
         DPRINTF("obp_getprop(0x%x, NULL) (not found)\n", node);
 
@@ -200,7 +209,7 @@ const char *obp_nextprop(int node, const char *name)
 
         DPRINTF("obp_nextprop(0x%x, %s) = %s\n", node, name, str);
 
-        return str;
+        return client_string(str);
     }
 }
 
@@ -212,6 +221,18 @@ int obp_setprop(__attribute__((unused)) int node,
     DPRINTF("obp_setprop(0x%x, %s) = %s (%d)\n", node, name, value, len);
 
     return -1;
+}
+
+static int client_stdin, client_stdout;
+static int *forth_stdin, *forth_stdout;
+
+/* Called after each call of a client */
+void romvec_update(void)
+{
+    if (forth_stdout) {
+        client_stdin = *forth_stdin;
+        client_stdout = *forth_stdout;
+    }
 }
 
 static const struct linux_nodeops nodeops0 = {
@@ -483,8 +504,6 @@ void obp_setctxt(int ctxt, char *va, int pmeg)
 }
 #endif
 
-volatile uint32_t *obp_ticks;
-
 void *
 init_openprom(void)
 {
@@ -523,11 +542,7 @@ init_openprom(void)
     romvec0.pv_printf = obp_printf_handler;
     romvec0.pv_abort = obp_abort_handler;
     
-    /* Point to the Forth obp-ticks variable and reset */
-    fword("obp-ticks");
-    obp_ticks = cell2pointer(POP());
-    *obp_ticks = 0;
-    romvec0.pv_ticks = obp_ticks;
+    romvec0.pv_ticks = &obp_ticks;
     
     romvec0.pv_halt = obp_halt_handler;
     romvec0.pv_synchook = &sync_hook;
@@ -548,11 +563,14 @@ init_openprom(void)
 
     romvec0.pv_v2bootargs.bootargs = &obp_arg.argv[1];
 
-    /* Point fd_stdin/fd_stdout to the Forth stdin/stdout variables */
+    /* fd_stdin and fd_stdout follow the Forth variables */
     fword("stdin");
-    romvec0.pv_v2bootargs.fd_stdin = cell2pointer(POP());
+    forth_stdin = cell2pointer(POP());
     fword("stdout");
-    romvec0.pv_v2bootargs.fd_stdout = cell2pointer(POP());
+    forth_stdout = cell2pointer(POP());
+    romvec_update();
+    romvec0.pv_v2bootargs.fd_stdin = &client_stdin;
+    romvec0.pv_v2bootargs.fd_stdout = &client_stdout;
 
     romvec0.v3_memalloc = obp_memalloc_handler;
 

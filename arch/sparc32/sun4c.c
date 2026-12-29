@@ -91,6 +91,7 @@ static void sun4c_reset(void)
 }
 
 const struct arch_hooks arch_hooks = {
+	.msecs = get_ticks,
 	.reset = sun4c_reset,
 };
 

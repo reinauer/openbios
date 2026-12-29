@@ -284,7 +284,7 @@ void init_sun4_vector(void)
 	uint32_t base, size;
 	unsigned int i;
 
-	sun4_vector.ticks = obp_ticks;
+	sun4_vector.ticks = &obp_ticks;
 	memory_size = 0;
 	for (i = 0; memory_bank(i, &base, &size); i++)
 		memory_size += size;

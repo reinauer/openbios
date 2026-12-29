@@ -21,6 +21,33 @@ const void *romvec;
 
 static struct linux_mlist_v0 *totphyslist, *availlist, *prommaplist;
 
+/*
+ * What the program can read has to be in the image: Linux does not keep the
+ * rest of our memory in its page tables.
+ */
+static char *client_path(char *buf, int size, int ihandle)
+{
+	char *path;
+
+	PUSH(ihandle);
+	fword("get-instance-path");
+	path = pop_fstr_copy();
+	if (!path)
+		return NULL;
+	snprintf(buf, size, "%s", path);
+	free(path);
+	return buf;
+}
+
+static struct linux_mlist_v0 mlist[64];
+static unsigned int mlist_used;
+
+static struct linux_mlist_v0 *new_mlist(void)
+{
+	return mlist_used < sizeof(mlist) / sizeof(mlist[0]) ?
+		&mlist[mlist_used++] : NULL;
+}
+
 void setup_romvec(void)
 {
 	/* SPARC32 is slightly unusual in that before invoking any loaders, a romvec array
@@ -32,19 +59,18 @@ void setup_romvec(void)
 	phandle_t chosen;
 	char *prop, *id, *name;
 	static char bootpathbuf[128], bootargsbuf[128], buf[128];
+	static char stdinbuf[128], stdoutbuf[128];
 	struct linux_mlist_v0 **pp;
 
 	/* Get the stdin and stdout paths */
 	chosen = find_dev("/chosen");
 	intprop = get_int_property(chosen, "stdin", &proplen);
-	PUSH(intprop);
-	fword("get-instance-path");
-	((struct linux_romvec *)romvec)->pv_stdin = pop_fstr_copy();
+	((struct linux_romvec *)romvec)->pv_stdin =
+		client_path(stdinbuf, sizeof(stdinbuf), intprop);
 
 	intprop = get_int_property(chosen, "stdout", &proplen);
-	PUSH(intprop);
-	fword("get-instance-path");
-	((struct linux_romvec *)romvec)->pv_stdout = pop_fstr_copy();
+	((struct linux_romvec *)romvec)->pv_stdout =
+		client_path(stdoutbuf, sizeof(stdoutbuf), intprop);
 
 	/* Get the name of the selected boot device, along with the device and unit number */
 	prop = get_property(chosen, "bootpath", &proplen);
@@ -135,12 +161,16 @@ void setup_romvec(void)
 
 	}
 
+	mlist_used = 0;
+
 	/* Generate the totphys (total memory available) list */
 	prop = get_property(s_phandle_memory, "reg", &proplen);
 	intprop_ptr = (unsigned int *)prop;
 
 	for (pp = &totphyslist, i = 0; i < (proplen / sizeof(int)); pp = &(**pp).theres_more, i+=3) {
-		*pp = (struct linux_mlist_v0 *)malloc(sizeof(struct linux_mlist_v0));
+		*pp = new_mlist();
+		if (!*pp)
+			break;
 		(**pp).theres_more = NULL;
 		(**pp).start_adr = (char *)intprop_ptr[1];
 		(**pp).num_bytes = intprop_ptr[2];
@@ -153,7 +183,9 @@ void setup_romvec(void)
 	intprop_ptr = (unsigned int *)prop;
 
 	for (pp = &availlist, i = 0; i < (proplen / sizeof(int)); pp = &(**pp).theres_more, i+=3) {
-		*pp = (struct linux_mlist_v0 *)malloc(sizeof(struct linux_mlist_v0));
+		*pp = new_mlist();
+		if (!*pp)
+			break;
 		(**pp).theres_more = NULL;
 		(**pp).start_adr = (char *)intprop_ptr[1];
 		(**pp).num_bytes = intprop_ptr[2];
@@ -166,7 +198,9 @@ void setup_romvec(void)
 	intprop_ptr = (unsigned int *)prop;
 
 	for (pp = &prommaplist, i = 0; i < (proplen / sizeof(int)); pp = &(**pp).theres_more, i+=3) {
-		*pp = (struct linux_mlist_v0 *)malloc(sizeof(struct linux_mlist_v0));
+		*pp = new_mlist();
+		if (!*pp)
+			break;
 		(**pp).theres_more = NULL;
 		(**pp).start_adr = (char *)(intprop_ptr[1] + intprop_ptr[2]);
 

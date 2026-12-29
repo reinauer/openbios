@@ -4455,6 +4455,26 @@ def test_sparc_cpus(t):
             equal(cells(prop(c, nodes[0], key)), [value], key)
 
 
+@case('sparc-client', 'sparc', params=lambda m: (1, 2)
+      if m.target == 'sparc32' else ())
+def test_sparc_client(t, cpus):
+    """A kernel can call the firmware with page tables of its own, even if they
+    do not have the memory of the Forth system."""
+    path = t.path('client')
+    with open(path, 'wb') as f:
+        f.write(image.sparc32_client())
+    args = ['-kernel', path, '-smp', str(cpus)]
+    if t.machine.name == 'sparc32-ss5' and cpus > 1:
+        args += ['-M', 'SS-20']
+    with t.boot(args) as c:
+        c.send('boot')
+        c.wait(re.compile(rb'own tables.*\|end\|'), 20)
+        words = re.search(r'own tables.*', c.text()).group().split('|')
+        assert words[1] and words[1].isprintable(), words
+        assert words[3], words
+        equal(words[-4:-1], ['123 ', 'ticks', 'end'], 'output')
+
+
 @case('no-display', 'sparc')
 def test_no_display(t):
     """Without a display the console is on the serial port."""
