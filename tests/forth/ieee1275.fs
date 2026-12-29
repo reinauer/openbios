@@ -132,6 +132,21 @@ testing more arithmetic and stack words
 { 1 4 << -> 10 }
 { -1 10 u/mod nip 1+ 10 * -> 0 }
 { 17 5 u/mod -> 3 4 }
+
+\ A double number has its more significant half on top (7.3.2.3)
+{ -1 -1 um* -> 1 -2 }
+{ -1 -1 m* -> 1 0 }
+{ -1 7 um* -> -7 6 }
+{ 7 -1 um* -> -7 6 }
+{ -1 7 m* -> -7 -1 }
+{ 7 -1 m* -> -7 -1 }
+{ -7 -5 m* -> 23 0 }
+{ -7 -5 * -> 23 }
+{ 0 invert 1 rshift invert dup m* -> 0 0 invert 1 rshift 1+ 1 rshift }
+: mul-ok? ( u1 u2 -- flag ) 2dup um* 2 pick um/mod 3 pick = swap 0= and nip nip ;
+{ -2 -1 mul-ok? -> true }
+{ 1234567 -3 mul-ok? -> true }
+{ -1234567 89abcdef mul-ok? -> true }
 { 3 4 u* -> c }
 { 7 even 8 even -> 8 8 }
 { 1 0 2 0 d+ 5 0 3 0 d- -> 3 0 2 0 }
