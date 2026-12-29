@@ -43,12 +43,10 @@ static inline int has_adb(void)
 }
 #endif
 #endif
-#ifdef CONFIG_DRIVER_OBIO
+#ifdef CONFIG_SPARC32
 int start_cpu(unsigned int pc, unsigned int context_ptr, unsigned int context,
               int cpu);
 
-extern volatile unsigned char *power_reg;
-extern volatile unsigned int *reset_reg;
 extern volatile struct sun4m_timer_regs *counter_regs;
 
 /* arch/sparc32/boot.c */

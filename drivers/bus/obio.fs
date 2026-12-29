@@ -91,8 +91,6 @@ headerless
 " is-deblocker"      (find-xt) value is-deblocker-xt
 " (is-user-word)"    (find-xt) value is-user-word-xt
 " (set-counter-regs)" (find-xt) value set-cnt-regs-xt
-" (set-power-reg)"    (find-xt) value set-pwr-reg-xt
-" (set-reset-reg)"    (find-xt) value set-rst-reg-xt
 " (set-int-regs)"     (find-xt) value set-int-regs-xt
 " (set-nvram-addr)"   (find-xt) value set-nvram-addr-xt
 
@@ -512,13 +510,6 @@ headerless
   auxio2-intr encode-obio-intr
 
   slavio-reset 0 reset-regs obio-map-in to obio-reset-reg
-
-  set-pwr-reg-xt ?dup if
-    obio-power-reg swap execute
-  then
-  set-rst-reg-xt ?dup if
-    obio-reset-reg swap execute
-  then
 
   is-user-word-xt ?dup if
     drop

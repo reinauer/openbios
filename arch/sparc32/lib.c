@@ -11,16 +11,12 @@
 #include "libopenbios/arch.h"
 #include "libopenbios/bindings.h"
 #include "arch/sparc32/ofmem_sparc32.h"
-#include "asm/asi.h"
-#include "arch/sparc32/pgtsrmmu.h"
 #include "openprom.h"
 #include "libopenbios/sys_info.h"
 #include "boot.h"
 #include "romvec.h"
 #include "psr.h"
 
-#define NCTX_SWIFT  0x100
-#define LOWMEMSZ 32 * 1024 * 1024
 
 #ifdef CONFIG_DEBUG_MEM
 #define DPRINTF(fmt, args...)                   \
@@ -40,8 +36,6 @@ struct mem {
 struct mem cdvmem;              /* Current device virtual memory space */
 
 unsigned int va_shift;
-unsigned long *l1;
-static unsigned long *context_table;
 
 struct linux_mlist_v0 *ptphys;
 struct linux_mlist_v0 *ptmap;
@@ -111,46 +105,6 @@ mem_alloc(struct mem *t, int size, int align)
     t->curp = p + size;
 
     return p;
-}
-
-/*
- * D5.3 pgmap@ ( va -- pte )
- */
-static void
-pgmap_fetch(void)
-{
-    uint32_t pte;
-    unsigned long va, pa;
-
-    va = POP();
-
-    pa = find_pte(va, 0);
-    if (pa == 1 || pa == 2)
-        goto error;
-    pte = *(uint32_t *)pa;
-    DPRINTF("pgmap@: va 0x%lx pa 0x%lx pte 0x%x\n", va, pa, pte);
-
-    PUSH(pte);
-    return;
- error:
-    PUSH(0);
-}
-
-/*
- * D5.3 pgmap! ( pte va -- )
- */
-static void
-pgmap_store(void)
-{
-    uint32_t pte;
-    unsigned long va, pa;
-
-    va = POP();
-    pte = POP();
-
-    pa = find_pte(va, 1);
-    *(uint32_t *)pa = pte;
-    DPRINTF("pgmap!: va 0x%lx pa 0x%lx pte 0x%x\n", va, pa, pte);
 }
 
 /*
@@ -261,12 +215,6 @@ void obp_dumb_memfree(char *va, unsigned size)
 
 extern unsigned int ignore_dfault;
 
-/* ( -- reg ) */
-static void srmmu_get_sfsr(void)
-{
-    PUSH(srmmu_get_fstatus());
-}
-
 /* ( -- addr ) */
 static void ignore_dfault_addr(void)
 {
@@ -274,12 +222,12 @@ static void ignore_dfault_addr(void)
 }
 
 void
-ob_init_mmu(uint32_t simm_size)
+ob_init_mmu(void)
 {
     ucell *memreg;
     ucell *virtreg;
     phys_addr_t virtregsize;
-    ofmem_t *ofmem = ofmem_arch_get_private();
+    uint32_t base, size;
     int i, c;
 
     /* Find the phandles for the /memory and /virtual-memory nodes */
@@ -296,11 +244,13 @@ ob_init_mmu(uint32_t simm_size)
     ofmem_register(s_phandle_memory, s_phandle_mmu);
 
     /* Setup /memory:reg (totphys) property */
-    c = ofmem->ramsize / simm_size;
+    for (c = 0; memory_bank(c, &base, &size); c++)
+        ;
     memreg = malloc(3 * c * sizeof(ucell));
     for (i = 0; i < c; i++) {
-        ofmem_arch_encode_physaddr(&memreg[i * 3], simm_size * i); /* physical base */
-        memreg[i * 3 + 2] = simm_size; /* size */
+        memory_bank(i, &base, &size);
+        ofmem_arch_encode_physaddr(&memreg[i * 3], base); /* physical base */
+        memreg[i * 3 + 2] = size;
     }
 
     push_str("/memory");
@@ -330,64 +280,12 @@ ob_init_mmu(uint32_t simm_size)
     
     PUSH(0);
     fword("active-package!");
-    bind_func("pgmap@", pgmap_fetch);
-    bind_func("pgmap!", pgmap_store);
+    mmu_bind_words();
     bind_func("map-pages", ob_map_pages);
 
     /* Install data fault handler words for cpeek etc. */
-    PUSH_xt(bind_noname_func(srmmu_get_sfsr));
-    feval("to sfsr@");
     PUSH_xt(bind_noname_func(ignore_dfault_addr));
     feval("to ignore-dfault");
-}
-
-/*
- * Switch page tables.
- */
-void
-init_mmu_swift(void)
-{
-    unsigned int addr, i;
-    unsigned long pa, va;
-    int size;
-
-    ofmem_posix_memalign((void *)&context_table, NCTX_SWIFT * sizeof(int),
-                   NCTX_SWIFT * sizeof(int));
-    ofmem_posix_memalign((void *)&l1, 256 * sizeof(int), 256 * sizeof(int));
-
-    context_table[0] = (((unsigned long)va2pa((unsigned long)l1)) >> 4) |
-        SRMMU_ET_PTD;
-
-    for (i = 1; i < NCTX_SWIFT; i++) {
-        context_table[i] = SRMMU_ET_INVALID;
-    }
-    for (i = 0; i < 256; i++) {
-        l1[i] = SRMMU_ET_INVALID;
-    }
-
-    // text, rodata, data, and bss mapped to end of RAM
-    va = (unsigned long)&_start;
-    size = (unsigned long)&_end - (unsigned long)&_start;
-    pa = va2pa(va);
-    ofmem_arch_map_pages(pa, va, size, ofmem_arch_default_translation_mode(pa));
-    ofmem_map_page_range(pa, va, size, ofmem_arch_default_translation_mode(pa));
-
-    // 1:1 mapping for RAM (don't map page 0 to allow catching of NULL dereferences)                                                                                                                                            
-    ofmem_arch_map_pages(PAGE_SIZE, PAGE_SIZE, LOWMEMSZ - PAGE_SIZE, ofmem_arch_default_translation_mode(0));                                                                                                                   
-    ofmem_map_page_range(PAGE_SIZE, PAGE_SIZE, LOWMEMSZ - PAGE_SIZE, ofmem_arch_default_translation_mode(0));
-
-    /*
-     * Flush cache
-     */
-    for (addr = 0; addr < 0x2000; addr += 0x10) {
-        __asm__ __volatile__ ("sta %%g0, [%0] %1\n\t" : :
-                              "r" (addr), "i" (ASI_M_DATAC_TAG));
-        __asm__ __volatile__ ("sta %%g0, [%0] %1\n\t" : :
-                              "r" (addr<<1), "i" (ASI_M_TXTC_TAG));
-    }
-    srmmu_set_context(0);
-    srmmu_set_ctable_ptr(va2pa((unsigned long)context_table));
-    srmmu_flush_whole_tlb();
 }
 
 void arch_halt(void)

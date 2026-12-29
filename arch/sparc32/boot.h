@@ -13,6 +13,7 @@
 extern const char *bootpath;
 extern void boot(void);
 extern void setup_romvec(void);
+extern void start_ticks(void);
 
 // sys_info.c
 extern unsigned int qemu_mem_size;
@@ -32,6 +33,17 @@ extern struct linux_mlist_v0 *ptphys;
 extern struct linux_mlist_v0 *ptmap;
 extern struct linux_mlist_v0 *ptavail;
 
-void ob_init_mmu(uint32_t simm_size);
-void init_mmu_swift(void);
+void ob_init_mmu(void);
 void sparc32_register_heap_slab(unsigned long va, phys_addr_t pa, unsigned long size);
+
+// mmu-srmmu.c
+void init_mmu(void);
+void mmu_bind_words(void);
+
+// openbios.c: false behind the last bank
+int memory_bank(unsigned int n, uint32_t *base, uint32_t *size);
+
+// common.c
+void init_memory(ucell virt, ucell size);
+void sparc32_bind_words(void);
+int start_forth(void (*init)(void));

@@ -19,11 +19,11 @@
 #define OF_CODE_START 0xffd00000
 #define OFMEM_VIRT_TOP 0xffff0000
 
+/* In mmu-srmmu.c: memory that nobody else can have */
+void ofmem_claim_reserved(void);
+
 struct mem;
 extern struct mem cdvmem;
-
-extern unsigned long *l1;
-extern unsigned long find_pte(unsigned long va, int alloc);
 
 void mem_init(struct mem *t, char *begin, char *limit);
 void *mem_alloc(struct mem *t, int size, int align);

@@ -256,7 +256,7 @@ void obp_printf(const char *fmt, ...)
 void obp_reboot(char *str)
 {
     printk("rebooting (%s)\n", str);
-    *reset_reg = 1;
+    fword("reset-all");
     printk("reboot failed\n");
     arch_halt();
 }
@@ -264,7 +264,7 @@ void obp_reboot(char *str)
 void obp_abort(void)
 {
     printk("abort, power off\n");
-    *power_reg = 1;
+    fword("power-off");
     printk("power off failed\n");
     arch_halt();
 }
@@ -272,7 +272,7 @@ void obp_abort(void)
 void obp_halt(void)
 {
     printk("halt, power off\n");
-    *power_reg = 1;
+    fword("power-off");
     printk("power off failed\n");
     arch_halt();
 }
