@@ -3,7 +3,7 @@ FROM ghcr.io/openbios/fcode-utils:v1.2.1
 # The first list builds all targets, the second one runs "make check"
 RUN apt-get update && \
     apt-get install -y --no-install-recommends \
-        make zip gcc libc6-dev libc6-dev-i386 \
+        make zip xz-utils gcc libc6-dev libc6-dev-i386 \
         gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi \
         gcc-multilib-powerpc-linux-gnu gcc-powerpc64-linux-gnu \
         gcc-riscv64-linux-gnu gcc-multilib-sparc64-linux-gnu && \
