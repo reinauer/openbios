@@ -11,7 +11,6 @@
 #include "arch/sparc32/sun4c.h"
 #include "rom-sizes.h"
 
-#define PAGE_SIZE	0x1000
 #define BANK_SIZE	0x1000000
 #define MIN_BANK	0x100000
 #define UNPACK_AT	0x40000		/* behind the memory of this program */
@@ -89,17 +88,17 @@ void rom_trap(unsigned int trap, uint32_t pc)
 
 static void map(uint32_t va, uint32_t phys, uint32_t size)
 {
-	for (; size; size -= PAGE_SIZE, va += PAGE_SIZE, phys += PAGE_SIZE) {
+	for (; size; size -= S4C_PAGE_SIZE, va += S4C_PAGE_SIZE, phys += S4C_PAGE_SIZE) {
 		if (s4c_segment(va) == s4c_segment(0))
 			s4c_set_segment(va, next_pmeg++);
-		s4c_set_pte(va, S4C_PTE_KERNEL | phys >> 12);
+		s4c_set_pte(va, S4C_PTE_KERNEL | phys >> S4C_PAGE_SHIFT);
 	}
 }
 
 static volatile uint8_t *device(uint32_t phys)
 {
 	s4c_set_pte(S4C_START_TEST,
-		    S4C_PTE_KERNEL | S4C_PTE_IO | (phys >> 12 & 0xffff));
+		    S4C_PTE_KERNEL | S4C_PTE_IO | (phys >> S4C_PAGE_SHIFT & S4C_PTE_FRAME));
 	return (volatile uint8_t *)S4C_START_TEST;
 }
 
@@ -118,7 +117,7 @@ static void interrupts_off(void)
 /* A word in the last page of the first 256 KB from this address */
 static volatile uint32_t *look(uint32_t phys)
 {
-	s4c_set_pte(S4C_START_TEST, S4C_PTE_KERNEL | (phys + 0x3f000) >> 12);
+	s4c_set_pte(S4C_START_TEST, S4C_PTE_KERNEL | (phys + S4C_SEG_SIZE - S4C_PAGE_SIZE) >> S4C_PAGE_SHIFT);
 	return (volatile uint32_t *)S4C_START_TEST;
 }
 
@@ -155,10 +154,10 @@ static void clear(uint32_t phys, uint32_t size)
 {
 	uint32_t page, *p, *end;
 
-	for (page = phys; page < phys + size; page += PAGE_SIZE) {
-		s4c_set_pte(S4C_START_TEST, S4C_PTE_KERNEL | page >> 12);
+	for (page = phys; page < phys + size; page += S4C_PAGE_SIZE) {
+		s4c_set_pte(S4C_START_TEST, S4C_PTE_KERNEL | page >> S4C_PAGE_SHIFT);
 		p = (uint32_t *)S4C_START_TEST;
-		for (end = p + PAGE_SIZE / 4; p < end; p += 4)
+		for (end = p + S4C_PAGE_SIZE / 4; p < end; p += 4)
 			p[0] = p[1] = p[2] = p[3] = 0;
 	}
 }
@@ -204,7 +203,7 @@ void rom_main(void)
 
 	image = top - ROM_IMAGE_SPAN;
 	map(S4C_IMAGE_VA, image, ROM_IMAGE_SPAN);
-	map(UNPACK_AT, UNPACK_AT, (PAYLOAD_SIZE + PAGE_SIZE - 1) & -PAGE_SIZE);
+	map(UNPACK_AT, UNPACK_AT, (PAYLOAD_SIZE + S4C_PAGE_SIZE - 1) & -S4C_PAGE_SIZE);
 	if (unlzma((uint8_t *)UNPACK_AT, PAYLOAD_SIZE, _payload, probs, LZMA_PROBS))
 		halt(" the ROM is damaged\n");
 	put_string(" done\n");

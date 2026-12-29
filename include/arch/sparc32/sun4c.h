@@ -1,5 +1,5 @@
 /*
- * The MMU and the control registers of the sun4c machines
+ * The MMU and the control registers of the sun4c machines and the Sun 4/300
  *
  * Copyright (C) 2026 Stefan Reinauer
  *
@@ -23,9 +23,17 @@
 #define S4C_ENABLE_CACHE 0x10
 #define S4C_ENABLE_RESET 0x04
 
-/* A segment has 64 pages, and the segment map tells which group of 64 page
- * map entries it uses. The last group stays empty. Virtual addresses begin
- * with 000 or 111. */
+/* The segment map tells which group of page map entries a segment uses. It
+ * has 64 pages of 4 KB, or 32 pages of 8 KB on sun4. The last group stays
+ * empty. Virtual addresses begin with 000 or 111. */
+#ifdef CONFIG_SUN4
+#define S4C_PAGE_SHIFT	13
+#define S4C_PTE_FRAME	0x7ffff
+#else
+#define S4C_PAGE_SHIFT	12
+#define S4C_PTE_FRAME	0xffff
+#endif
+#define S4C_PAGE_SIZE	(1 << S4C_PAGE_SHIFT)
 #define S4C_SEG_SHIFT	18
 #define S4C_SEG_SIZE	(1 << S4C_SEG_SHIFT)
 #define S4C_NO_PMEG	0xff
@@ -39,17 +47,27 @@
 #define S4C_PTE_KERNEL	(S4C_PTE_V | S4C_PTE_W | S4C_PTE_S | S4C_PTE_NC)
 
 /* Device registers */
+#ifdef CONFIG_SUN4
+#define S4C_TIMER	0xef000000
+#define S4C_ROM_PHYS	0xf8000000
+#else
 #define S4C_TIMER	0xf3000000
+#define S4C_ROM_PHYS	0x06000000
+#endif
 #define S4C_INT_ENABLE	0xf5000000	/* byte */
 
-#define S4C_ROM_PHYS	0x06000000
 #define S4C_ROM_SIZE	0x80000
 
 /* Virtual addresses while the ROM starts, in this order */
 #define S4C_START_ROM	0xfe000000
 #define S4C_START_RAM	0xfe080000	/* the first segment of memory */
 #define S4C_START_TEST	0xfe0c0000	/* to look for memory */
-#define S4C_IMAGE_VA	0xffd00000	/* ROM_IMAGE_SPAN for the firmware */
+/* ROM_IMAGE_SPAN for the firmware. A sun4 has its vector in the second page. */
+#ifdef CONFIG_SUN4
+#define S4C_IMAGE_VA	0xffe80000
+#else
+#define S4C_IMAGE_VA	0xffd00000
+#endif
 #define S4C_START_PMEGS	8
 
 #ifndef __ASSEMBLY
@@ -75,17 +93,26 @@ static inline uint32_t s4c_control(unsigned long addr)
 	return value;
 }
 
+/* An entry of the segment map has 16 bits on sun4 */
+#ifdef CONFIG_SUN4
+#define S4C_LDSEG	"lduha"
+#define S4C_STSEG	"stha"
+#else
+#define S4C_LDSEG	"lduba"
+#define S4C_STSEG	"stba"
+#endif
+
 static inline unsigned int s4c_segment(unsigned long va)
 {
 	unsigned int value;
 
-	__asm__ __volatile__("lduba [%1] 0x03, %0" : "=r" (value) : "r" (va));
+	__asm__ __volatile__(S4C_LDSEG " [%1] 0x03, %0" : "=r" (value) : "r" (va));
 	return value;
 }
 
 static inline void s4c_set_segment(unsigned long va, unsigned int pmeg)
 {
-	__asm__ __volatile__("stba %0, [%1] 0x03\n\tnop\n\tnop"
+	__asm__ __volatile__(S4C_STSEG " %0, [%1] 0x03\n\tnop\n\tnop"
 			     : : "r" (pmeg), "r" (va) : "memory");
 }
 

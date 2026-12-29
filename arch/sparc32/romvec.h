@@ -57,6 +57,7 @@ int obp_cpuidle(__attribute__((unused)) unsigned int whichcpu);
 int obp_cpuidle_handler(__attribute__((unused)) unsigned int whichcpu);
 int obp_cpuresume(__attribute__((unused)) unsigned int whichcpu);
 int obp_cpuresume_handler(__attribute__((unused)) unsigned int whichcpu);
+void obp_setctxt(int ctxt, char *va, int pmeg);
 int obp_nextnode(int node);
 int obp_nextnode_handler(int node);
 int obp_child(int node);

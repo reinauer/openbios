@@ -1,7 +1,7 @@
 /*
- * The MMU of the sun4c machines, and memory for DMA
+ * The MMU of the sun4c machines and the Sun 4/300, and memory for DMA
  *
- * A segment map for each context points to groups of 64 page map entries.
+ * A segment map for each context points to groups of page map entries.
  * There are only 128 or 256 groups for all contexts, and the contexts of the
  * firmware share them.
  *
@@ -144,7 +144,7 @@ static int valid_va(unsigned long va)
 void ofmem_arch_map_pages(phys_addr_t phys, ucell virt, ucell size, ucell mode)
 {
 	unsigned int off = phys & (PAGE_SIZE - 1);
-	uint32_t pte = mode | ((uint32_t)phys >> PAGE_SHIFT & 0xffff);
+	uint32_t pte = mode | ((uint32_t)phys >> PAGE_SHIFT & S4C_PTE_FRAME);
 
 	if (phys >> 32)
 		pte |= S4C_PTE_IO | S4C_PTE_NC;
@@ -203,6 +203,7 @@ void ofmem_claim_reserved(void)
 void init_mmu(void)
 {
 	unsigned long va, end = (unsigned long)&_end;
+	unsigned long start = (unsigned long)&_start;
 	uint32_t base, size;
 
 	/* The machines have 128 or 256 groups. With 128, the upper bit of the
@@ -216,7 +217,7 @@ void init_mmu(void)
 	no_pmeg = pmeg_mask;
 
 	/* Copy the pages of the firmware to a group at the end */
-	for (va = OF_CODE_START; va < end; va += S4C_SEG_SIZE) {
+	for (va = start; va < end; va += S4C_SEG_SIZE) {
 		unsigned int pmeg = find_pmeg(va), i;
 
 		pmeg_used[pmeg] = 1;
@@ -229,11 +230,11 @@ void init_mmu(void)
 	for (va = 0; va != 0x20000000; va += S4C_SEG_SIZE)
 		set_segment(va, no_pmeg);
 	for (va = 0xe0000000; va; va += S4C_SEG_SIZE) {
-		if (va < OF_CODE_START || va >= end)
+		if (va < start || va >= end)
 			set_segment(va, no_pmeg);
 	}
 
-	va = (unsigned long)&_start;
+	va = start;
 	size = (end - va + PAGE_SIZE - 1) & PAGE_MASK;
 	ofmem_arch_map_pages(va2pa(va), va, size, S4C_PTE_KERNEL);
 	ofmem_map_page_range(va2pa(va), va, size, S4C_PTE_KERNEL);
@@ -317,3 +318,68 @@ unsigned int dvma_map_in(unsigned char *va)
 {
 	return (unsigned long)va;
 }
+
+#ifdef CONFIG_SUN4
+/*
+ * The programs for sun4 have their own segment map for the addresses that DMA
+ * can reach. Our buffers need them while a driver runs, so the segments of the
+ * program move to other addresses that long.
+ */
+#define DVMA_SEGMENTS	((-DVMA_BASE) / S4C_SEG_SIZE)
+
+static uint16_t our_dvma[DVMA_SEGMENTS];
+static uint16_t program_dvma[DVMA_SEGMENTS], program_test[DVMA_SEGMENTS];
+
+/* All of our memory is behind this address. Programs get what is below. */
+uint32_t firmware_memory(void)
+{
+	uint32_t pte, frame, lowest = S4C_PTE_FRAME;
+	unsigned long va;
+
+	for (va = OF_CODE_START; va; va += PAGE_SIZE) {
+		if (segment(va) == no_pmeg)
+			continue;
+		pte = s4c_pte(va);
+		frame = pte & S4C_PTE_FRAME;
+		if ((pte & S4C_PTE_V) && !(pte & S4C_PTE_IO) && frame < lowest)
+			lowest = frame;
+	}
+	return lowest << PAGE_SHIFT;
+}
+
+/* Before a program starts */
+void dvma_keep(void)
+{
+	unsigned int i;
+
+	for (i = 0; i < DVMA_SEGMENTS; i++)
+		our_dvma[i] = s4c_segment(DVMA_BASE + i * S4C_SEG_SIZE);
+}
+
+/* Returns where the program's buffer is now */
+void *dvma_enter(void *buffer)
+{
+	unsigned long va = (unsigned long)buffer;
+	unsigned int i;
+
+	for (i = 0; i < DVMA_SEGMENTS; i++) {
+		program_dvma[i] = s4c_segment(DVMA_BASE + i * S4C_SEG_SIZE);
+		program_test[i] = s4c_segment(TEST_VA + i * S4C_SEG_SIZE);
+		s4c_set_segment(TEST_VA + i * S4C_SEG_SIZE, program_dvma[i]);
+		s4c_set_segment(DVMA_BASE + i * S4C_SEG_SIZE, our_dvma[i]);
+	}
+	if (va >= DVMA_BASE)
+		va = va - DVMA_BASE + TEST_VA;
+	return (void *)va;
+}
+
+void dvma_leave(void)
+{
+	unsigned int i;
+
+	for (i = 0; i < DVMA_SEGMENTS; i++) {
+		s4c_set_segment(DVMA_BASE + i * S4C_SEG_SIZE, program_dvma[i]);
+		s4c_set_segment(TEST_VA + i * S4C_SEG_SIZE, program_test[i]);
+	}
+}
+#endif

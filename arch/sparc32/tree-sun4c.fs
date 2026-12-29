@@ -1,4 +1,5 @@
-\ Device tree of the sun4c machines, without what platform-sun4c.fs finds
+\ Device tree of the sun4 and sun4c machines, without what the platform file
+\ finds. Programs for sun4 do not see it.
 \
 \ Copyright (C) 2026 Stefan Reinauer
 \
@@ -39,6 +40,31 @@ new-device
   : close ;
 finish-device
 
+[IFDEF] CONFIG_SUN4
+
+\ The devices on the board that have a driver with a parent
+new-device
+  " obio" device-name
+  " hierarchical" device-type
+  2 encode-int " #address-cells" property
+  1 encode-int " #size-cells" property
+
+  external
+  : open true ;
+  : close ;
+  : encode-unit encode-unit-sbus ;
+  : decode-unit decode-unit-sbus ;
+  : map-in ( phys.lo phys.hi size -- virt ) " (ofmem-map-io)" evaluate ;
+  : map-out ( virt size -- ) " ofmem-release-io" evaluate ;
+  : dma-alloc (dma-alloc) ;
+  : dma-free (dma-free) ;
+  : dma-map-in (dma-map-in) ;
+  : dma-map-out (dma-map-out) ;
+  : dma-sync (dma-sync) ;
+finish-device
+
+[ELSE]
+
 new-device
   " sbus" device-name
   " hierarchical" device-type
@@ -50,6 +76,8 @@ new-device
   h# 17 encode-int " burst-sizes" property
   7 encode-int " scsi-initiator-id" property
 finish-device
+
+[THEN]
 
 " /options" find-device
   " disk" encode-string " boot-from" property

@@ -55,3 +55,13 @@ int start_forth(void (*init)(void));
 void init_dvma(void);
 unsigned int mmu_contexts(void);
 unsigned int mmu_pmegs(void);
+#ifdef CONFIG_SUN4
+uint32_t firmware_memory(void);
+void dvma_keep(void);
+void *dvma_enter(void *buffer);
+void dvma_leave(void);
+
+// romvec-sun4.c
+void init_sun4_vector(void);
+void sun4_boot_param(void);
+#endif

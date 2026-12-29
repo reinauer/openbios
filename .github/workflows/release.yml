@@ -36,7 +36,7 @@ jobs:
         run: |
           cp Makefile.target.orig Makefile.target
           ./config/scripts/switch-arch amd64 arm arm64 ppc ppc64 riscv64 \
-            riscv-server-ref sparc32 sparc64 sun4c x86
+            riscv-server-ref sparc32 sparc64 sun4 sun4c x86
 
       - name: Build release
         run: "make V=1"
@@ -50,6 +50,7 @@ jobs:
           name: "openbios-multiarch-${{ github.ref_name }}"
           path: |
             */obj-*/openbios-builtin*
+            */obj-*/openbios-sun4.rom*
             */obj-*/openbios-sun4c.rom
             */obj-*/openbios-qemu*
             */obj-*/QEMU,*.bin

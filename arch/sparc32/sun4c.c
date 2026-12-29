@@ -1,5 +1,5 @@
 /*
- * Main program for the sun4c machines
+ * Main program for the sun4c machines and the Sun 4/300
  *
  * Copyright (C) 2026 Stefan Reinauer
  *
@@ -106,7 +106,7 @@ static uint32_t hidden_screen_pte;
 
 static uint32_t screen_page(void)
 {
-	return s4c_pte(hidden_screen) & (S4C_PTE_V | S4C_PTE_IO | 0xffff);
+	return s4c_pte(hidden_screen) & (S4C_PTE_V | S4C_PTE_IO | S4C_PTE_FRAME);
 }
 
 /*
@@ -126,12 +126,24 @@ static void arch_go(void)
 {
 	PUSH(OF_CODE_START);
 	PUSH(ofmem_arch_get_iomem_top());
-	fword("sun4c-hide-displays");
+	fword("hide-displays");
 	hidden_screen = POP();
 	if (hidden_screen)
 		hidden_screen_pte = screen_page();
 	setup_romvec();
+#ifdef CONFIG_SUN4
+	sun4_boot_param();
+	dvma_keep();
+#endif
 }
+
+#ifdef CONFIG_SUN4
+/* ( control-addr -- byte ) */
+static void control_fetch(void)
+{
+	PUSH(s4c_control_byte(POP()));
+}
+#endif
 
 static void arch_init(void)
 {
@@ -149,14 +161,17 @@ static void arch_init(void)
 	sparc32_bind_words();
 	arch_bind_hooks();
 	bind_func("mmu-size", mmu_size);
+#ifdef CONFIG_SUN4
+	bind_func("control@", control_fetch);
+#endif
 	start_ticks();
-	fword("sun4c-probe");
+	fword("probe-machine");
 
 	device_end();
 	PUSH(saved_self);
 	feval("to my-self");
 
-	fword("sun4c-set-console");
+	fword("set-console");
 	if (POP()) {
 		obp_stdin = PROMDEV_KBD;
 		obp_stdout = PROMDEV_SCREEN;
@@ -166,6 +181,9 @@ static void arch_init(void)
 	}
 
 	romvec = init_openprom();
+#ifdef CONFIG_SUN4
+	init_sun4_vector();
+#endif
 	obp_arg.argv[1] = "";
 
 	bind_func("platform-boot", boot);
@@ -187,6 +205,10 @@ int openbios(void)
 
 	/* All that the operating system may call has to be in the range that
 	 * it leaves to the firmware: the heap has the rest of it. */
+#ifdef CONFIG_SUN4
+	/* The image is in the middle of it */
+	init_memory(OF_CODE_START, (unsigned long)&_start - OF_CODE_START);
+#endif
 	base = (unsigned long)&_end;
 	init_memory(base, ofmem_arch_get_iomem_base() - base);
 

@@ -141,12 +141,23 @@ create esp-alias-buf d# 48 allot
 : sd-sectors@ ( id -- n )    7 and cells sd-sectors + @ ;
 : sd-sectors! ( n id -- )    7 and cells sd-sectors + ! ;
 
-\ On sun4c the DMA controller is not above the SCSI controller
+\ On sun4 and sun4c the DMA controller is not above the SCSI controller, and
+\ the chips of a sun4 are not on SBus
 false value sun4c?
+false value sun4?
 
-: sbus$ ( -- path$ ) sun4c? if " /sbus" else " /iommu/sbus" then ;
-: esp$ ( -- path$ ) sun4c? if " /sbus/esp" else " /iommu/sbus/espdma/esp" then ;
-: dma$ ( -- path$ ) sun4c? if " /sbus/dma" else " /iommu/sbus/espdma" then ;
+: sbus$ ( -- path$ )
+  sun4? if " /obio" exit then
+  sun4c? if " /sbus" else " /iommu/sbus" then
+;
+: esp$ ( -- path$ )
+  sun4? if " /obio/esp" exit then
+  sun4c? if " /sbus/esp" else " /iommu/sbus/espdma/esp" then
+;
+: dma$ ( -- path$ )
+  sun4? if " /obio/dma" exit then
+  sun4c? if " /sbus/dma" else " /iommu/sbus/espdma" then
+;
 
 \ -------------------------------------------------------------------------
 \ Helpers for packages, properties, and registers
@@ -980,6 +991,7 @@ headerless
   my-self to esp-saved-self
 
   " /iommu" do-find-dev if drop else true to sun4c? then
+  sun4c? if " /sbus" do-find-dev if drop else true to sun4? then then
   esp-install-compat-words
   esp-detect-regs
   esp-setup-node-props

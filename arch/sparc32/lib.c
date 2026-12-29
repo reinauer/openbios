@@ -41,38 +41,50 @@ struct linux_mlist_v0 *ptphys;
 struct linux_mlist_v0 *ptmap;
 struct linux_mlist_v0 *ptavail;
 
-static unsigned long heap_slab_va;
-static phys_addr_t heap_slab_pa;
-static unsigned long heap_slab_size;
+static struct {
+    unsigned long va;
+    phys_addr_t pa;
+    unsigned long size;
+} heap_slab[2];
 
 void
 sparc32_register_heap_slab(unsigned long va, phys_addr_t pa, unsigned long size)
 {
-    heap_slab_va = va;
-    heap_slab_pa = pa;
-    heap_slab_size = size;
+    int i = heap_slab[0].size ? 1 : 0;
+
+    heap_slab[i].va = va;
+    heap_slab[i].pa = pa;
+    heap_slab[i].size = size;
 }
 
 /* Private functions for mapping between physical/virtual addresses */
 phys_addr_t
 va2pa(unsigned long va)
 {
+    unsigned int i;
+
     if ((va >= (unsigned long)&_start) &&
         (va < (unsigned long)&_end))
         return va - va_shift;
-    if (heap_slab_size && va >= heap_slab_va && va < heap_slab_va + heap_slab_size)
-        return heap_slab_pa + (va - heap_slab_va);
+    for (i = 0; i < 2; i++) {
+        if (va >= heap_slab[i].va && va - heap_slab[i].va < heap_slab[i].size)
+            return heap_slab[i].pa + (va - heap_slab[i].va);
+    }
     return va;
 }
 
 unsigned long
 pa2va(phys_addr_t pa)
 {
+    unsigned int i;
+
     if ((pa + va_shift >= (unsigned long)&_start) &&
         (pa + va_shift < (unsigned long)&_end))
         return pa + va_shift;
-    if (heap_slab_size && pa >= heap_slab_pa && pa < heap_slab_pa + heap_slab_size)
-        return heap_slab_va + (unsigned long)(pa - heap_slab_pa);
+    for (i = 0; i < 2; i++) {
+        if (pa >= heap_slab[i].pa && pa - heap_slab[i].pa < heap_slab[i].size)
+            return heap_slab[i].va + (unsigned long)(pa - heap_slab[i].pa);
+    }
     return pa;
 }
 

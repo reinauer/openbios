@@ -473,7 +473,7 @@ void obp_fortheval_v2(char *str, int arg0, int arg1, int arg2, int arg3, int arg
 
 #ifdef CONFIG_SUN4C
 /* Kernels call this while their own segment maps are not ready */
-static void obp_setctxt(int ctxt, char *va, int pmeg)
+void obp_setctxt(int ctxt, char *va, int pmeg)
 {
     unsigned int context = s4c_control_byte(S4C_CONTEXT);
 

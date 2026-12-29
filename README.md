@@ -43,6 +43,7 @@ name                      "cpus"
 | `ppc` | QEMU `mac99`, `g3beige` and `40p` (PReP) |
 | `ppc64` | QEMU `mac99` with a G5 |
 | `sparc32` | QEMU SPARCstation (sun4m) |
+| `sun4` | Sun 4/300, so far only in a changed emulator, see [its page](Documentation/sun4c.md#sun-4300) |
 | `sun4c` | Sun SPARCstation 2, IPC, IPX and ELC, so far only in an emulator, see [its page](Documentation/sun4c.md) |
 | `sparc64` | QEMU sun4u |
 | `unix-amd64`, `unix-arm64` | A program for Linux or macOS, to try and develop Forth code |
@@ -55,7 +56,7 @@ Most of the work is tested in QEMU only. On real hardware, OpenBIOS runs as a
 coreboot payload on the Google Pixelbook. Do not write it to the flash of a
 machine unless you have a backup and a way to restore it from outside.
 
-These systems have been started with it, all but the last one in QEMU:
+These systems have been started with it, all but the last one in an emulator:
 
 | System | Target | How far |
 |---|---|---|
@@ -64,7 +65,7 @@ These systems have been started with it, all but the last one in QEMU:
 | Ubuntu | `amd64`, `riscv64` | Desktop of the live CD; installer |
 | Alpine Linux | `arm64` | Login, network |
 | Debian 13 | `sparc64` | Installer |
-| NetBSD 10.1 | `sparc32`, `sun4c` | Installer |
+| NetBSD 10.1 | `sparc32`, `sun4`, `sun4c` | Installer |
 | OpenBSD | `sparc64` | Kernel starts from SCSI |
 | Solaris 10 | `sparc64` | Installed, login |
 | Mac OS 9.2.1 | `ppc` | Finder from the CD |
@@ -259,7 +260,7 @@ shows how to step through Forth words, at the prompt and with gdb.
 
 - [Debugging Forth words](Documentation/debugger.md)
 - [VisionFive 2](Documentation/visionfive2.md)
-- [SPARCstations of the sun4c family](Documentation/sun4c.md)
+- [SPARCstations of the sun4c family, and the Sun 4/300](Documentation/sun4c.md)
 - [OF Hype](Documentation/OF-Hype/README.md), the hypervisor
 - [Files of the web site](Documentation/website/index.md), with links to the
   IEEE 1275 standard and its bindings. Parts of them are old.

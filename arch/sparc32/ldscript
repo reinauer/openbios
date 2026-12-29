@@ -8,7 +8,7 @@ ENTRY(trap_table)
 
 /* Initial load address
  */
-BASE_ADDR = 0xffd00000;
+BASE_ADDR = DEFINED(IMAGE_VA) ? IMAGE_VA : 0xffd00000;
 
 /* 16KB stack */
 STACK_SIZE = 16384;
@@ -26,6 +26,7 @@ SECTIONS
     /* Normal sections */
     .text ALIGN(4096): {
         *(.text.vectors)
+        *(.text.sun4vector)	/* in the second page */
         *(.text)
         *(.text.*)
     }

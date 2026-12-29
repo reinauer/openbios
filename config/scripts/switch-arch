@@ -8,7 +8,7 @@ if [ x"$1" = x -o "$1" = "-help" ]; then
   printf "Add \"builtin-\" prefix to compile openbios-builtin executables\n\n"
   printf "Without prefixes, builtin and unix targets are selected,\n"
   printf "for amd64 and arm64 only the builtin target\n\n"
-  printf "Special targets: qemu-ppc qemu-ppc64 eve-amd64 riscv-server-ref visionfive2 sun4c hype-amd64 hype-ppc64 hype-sparc64 hype-arm64 hype-riscv64\n\n"
+  printf "Special targets: qemu-ppc qemu-ppc64 eve-amd64 riscv-server-ref visionfive2 sun4 sun4c hype-amd64 hype-ppc64 hype-sparc64 hype-arm64 hype-riscv64\n\n"
   printf "Example: $0 builtin-sparc32 unix-amd64 builtin-amd64\n"
   exit 0
 fi
@@ -20,7 +20,7 @@ is_bigendian()
     if test "$cpu" = "powerpc" -o "$cpu" = "ppc" \
         -o "$cpu" = "powerpc64" -o "$cpu" = "ppc64" \
         -o "$cpu" = "mips" -o "$cpu" = "s390" \
-        -o "$cpu" = "sparc32" -o "$cpu" = "sun4c" -o "$cpu" = "sparc64" \
+        -o "$cpu" = "sparc32" -o "$cpu" = "sun4" -o "$cpu" = "sun4c" -o "$cpu" = "sparc64" \
         -o "$cpu" = "m68k" -o "$cpu" = "armv4b"; then
         echo yes
     else
@@ -58,7 +58,7 @@ basearch()
     riscv-server-ref|visionfive2)
         echo riscv64
         ;;
-    sun4c)
+    sun4|sun4c)
         echo sparc32
         ;;
     *)
@@ -178,7 +178,7 @@ fi
 target_list=""
 for target in $*; do
     case $target in
-        unix-*|builtin-*|qemu-ppc|qemu-ppc64|eve-amd64|riscv-server-ref|visionfive2|sun4c|hype-amd64|hype-ppc64|hype-sparc64|hype-arm64|hype-riscv64)
+        unix-*|builtin-*|qemu-ppc|qemu-ppc64|eve-amd64|riscv-server-ref|visionfive2|sun4|sun4c|hype-amd64|hype-ppc64|hype-sparc64|hype-arm64|hype-riscv64)
         target_list="$target_list $target"
         ;;
         cross-*)
@@ -236,7 +236,7 @@ for ARCH in $arch_list; do
             builtin-ppc|qemu-ppc|builtin-ppc64|qemu-ppc64)
             qemu="yes"
             ;;
-            visionfive2|sun4c)
+            visionfive2|sun4|sun4c)
             builtin="yes"
             ;;
             riscv-server-ref)
@@ -324,7 +324,7 @@ for ARCH in $arch_list; do
         AS_FLAGS="-Wa,-xarch=v8 -Wa,-32"
         ;;
 
-        sun4c)
+        sun4|sun4c)
         select_prefix sparc sparc64
         # These have SPARC V7 without multiplication, only the assembler files
         # know instructions that a trap has to emulate

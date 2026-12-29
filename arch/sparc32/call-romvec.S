@@ -1,4 +1,5 @@
 #define __ASSEMBLY
+#include "autoconf.h"
 #include "psr.h"
 #include "asm/asi.h"
 
@@ -61,6 +62,14 @@ type##_handler: \
 /* Generate handlers which are proxy functions to the 
    real C functions that correctly save the globals
    and stack */
+#ifdef CONFIG_SUN4
+ROMVEC_HANDLER(sun4_getchar)
+ROMVEC_HANDLER(sun4_printf)
+ROMVEC_HANDLER(sun4_open)
+ROMVEC_HANDLER(sun4_close)
+ROMVEC_HANDLER(sun4_strategy)
+ROMVEC_HANDLER(sun4_none)
+#endif
 ROMVEC_HANDLER(obp_devopen)
 ROMVEC_HANDLER(obp_devclose)
 ROMVEC_HANDLER(obp_rdblkdev)

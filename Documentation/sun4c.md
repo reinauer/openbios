@@ -1,4 +1,4 @@
-# SPARCstations of the sun4c family
+# SPARCstations of the sun4c family, and the Sun 4/300
 
 The `sun4c` target makes a boot ROM of 256 KB for the SPARCstation 2, IPC, IPX
 and ELC. It starts from power on: it finds the memory, sets up the MMU and
@@ -7,7 +7,8 @@ unpacks the firmware. It has only run in MAME, as SPARCstation 2, IPC and IPX.
 ROM and keep it, and use another chip.
 
 The sockets of the SPARCstation 1, 1+ and SLC are for chips of 128 KB, which is
-too small.
+too small. The `sun4` target is for the Sun 4/300 and has [its own part](#sun-4300)
+below.
 
 ## Build
 
@@ -47,6 +48,10 @@ On the SPARCstation IPX in MAME, about one start in ten with the display as
 console ended with `panic: crazy interrupts`, from the SCSI controller, while the
 kernel reset it. The reason is not known.
 
+The kernel fails with `panic: kernel fault` when there is a bwtwo that is not
+the console. An IPC has a bwtwo on its board. If you use the serial port there,
+choose the display for the kernel with `" screen" output boot cdrom:c`.
+
 ## In MAME
 
 MAME looks for a ROM with the name of the original one. For the SPARCstation 2,
@@ -71,3 +76,39 @@ uses `CONFIG_SMALL_FORTH`. If something new does not fit, the start fails with
 
 The picture of a cgsix has 1 MB and does not fit. Once a kernel has taken
 the picture away, the output of the firmware goes to the serial port.
+
+## Sun 4/300
+
+The `sun4` target is for the VME machines with the 4/300 board, such as the
+SPARCserver 330. Its MMU is like that of sun4c, but the pages have 8 KB. The
+devices have other addresses, and there is no SBus.
+
+```sh
+./config/scripts/switch-arch sun4
+make
+```
+
+The board has four ROMs of 64 KB, and each has every fourth byte. The files are
+`obj-sun4/openbios-sun4.rom.0` to `.3`, where `.0` has the first byte of a word.
+`openbios-sun4.rom` is all of it.
+
+**This has never been in a real machine either.** It only ran in a MAME with
+changes, because `sun4_300` of MAME 0.276 does not execute any instruction. The
+addresses of the ROM, the timer, the clock and the other devices on the board are
+those that the original ROM uses.
+
+| Part | State |
+|---|---|
+| Memory | Like sun4c |
+| Console | Serial port A with 9600 baud |
+| SCSI | Disks and CD drives, to boot from them |
+| NVRAM, IDPROM | Work |
+| Displays, Ethernet, VME | There is no driver, and they are not in the device tree |
+| 4/100, 4/200, 4/400 | Not supported |
+
+NetBSD 10.1 starts from its CD with `boot cdrom:c`, up to its installer.
+
+Programs for sun4 do not know a device tree. They call the ROM through a table
+at the address FFE81000, and read their boot device through it. The table is in
+`arch/sparc32/romvec-sun4.c`. The image has to be at FFE80000 for this, and the
+heap is on both sides of it.

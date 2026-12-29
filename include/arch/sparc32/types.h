@@ -76,7 +76,11 @@ typedef uint32_t        prom_uarg_t;
 
 #define BITS		32
 
+#ifdef CONFIG_SUN4
+#define PAGE_SHIFT	13
+#else
 #define PAGE_SHIFT	12
+#endif
 
 /* size named types */
 

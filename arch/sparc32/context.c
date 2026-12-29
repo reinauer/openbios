@@ -93,7 +93,12 @@ arch_init_program(void)
     volatile struct context *ctx = __context;
     ucell entry;
 
+#ifdef CONFIG_SUN4
+    /* Programs find the vector of a sun4 themselves. This tells the machine. */
+    ctx->regs[REG_O0] = IMAGE_VIRT_ADDR;
+#else
     ctx->regs[REG_O0] = (unsigned long)romvec;
+#endif
     ctx->regs[REG_SP] = (unsigned long)malloc(IMAGE_STACK_SIZE) + IMAGE_STACK_SIZE - CTX_OFFSET(1);
 
     /* Set entry point */

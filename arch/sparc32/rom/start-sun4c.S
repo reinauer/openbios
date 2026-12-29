@@ -11,9 +11,16 @@
  */
 
 #define __ASSEMBLY
+#include "autoconf.h"
 #include "../psr.h"
 #include "asm/asi.h"
 #include "arch/sparc32/sun4c.h"
+
+#ifdef CONFIG_SUN4
+#define STSEG	stha
+#else
+#define STSEG	stba
+#endif
 
 	.section ".text.start", "ax"
 	.globl	rom_start
@@ -76,7 +83,7 @@ cold:
 	nop
 	nop
 	set	0xe0000000, %g3
-2:	stba	%g6, [%g3] ASI_SEGMAP
+2:	STSEG	%g6, [%g3] ASI_SEGMAP
 	add	%g3, %g4, %g3
 	set	0x20000000, %g5
 	cmp	%g3, %g5
@@ -85,13 +92,13 @@ cold:
 	/* Except for this program, in groups 0 to 3, and the firmware */
 	mov	0, %g5
 	set	S4C_START_ROM, %g3
-3:	stba	%g5, [%g3] ASI_SEGMAP
+3:	STSEG	%g5, [%g3] ASI_SEGMAP
 	inc	%g5
 	cmp	%g5, 4
 	bne	3b
 	 add	%g3, %g4, %g3
 	set	S4C_IMAGE_VA, %g3
-4:	stba	%g5, [%g3] ASI_SEGMAP
+4:	STSEG	%g5, [%g3] ASI_SEGMAP
 	inc	%g5
 	cmp	%g5, S4C_START_PMEGS
 	bne	4b
@@ -102,7 +109,7 @@ cold:
 
 	/* This is context 0. Empty the last page group, at address 0. */
 	mov	%g0, %g3
-	set	0x1000, %g5
+	set	S4C_PAGE_SIZE, %g5
 3:	sta	%g0, [%g3] ASI_PTE
 	add	%g3, %g5, %g3
 	cmp	%g3, %g4
@@ -112,7 +119,7 @@ cold:
 	/* Pages for the ROM */
 	set	S4C_START_ROM, %g3
 	set	S4C_PTE_V | S4C_PTE_S | S4C_PTE_NC | S4C_PTE_IO \
-		| (S4C_ROM_PHYS >> 12), %g1
+		| (S4C_ROM_PHYS >> S4C_PAGE_SHIFT), %g1
 	set	S4C_START_RAM, %g2
 4:	sta	%g1, [%g3] ASI_PTE
 	add	%g3, %g5, %g3
@@ -138,6 +145,27 @@ cold:
 
 	set	_stack_top - 96, %sp
 	mov	%g0, %fp
+	wr	%g0, PSR_S | PSR_PS | PSR_PIL | PSR_ET, %psr
+	nop
+	nop
+	nop
+
+	/* The state of the FPU is random. Without an FPU, EF stays 0. */
+	set	PSR_S | PSR_PS | PSR_PIL | PSR_ET | PSR_EF, %g1
+	wr	%g1, 0, %psr
+	nop
+	nop
+	nop
+	rd	%psr, %g1
+	set	PSR_EF, %g2
+	andcc	%g1, %g2, %g0
+	be	no_fpu
+	 st	%g0, [%sp + 64]
+	ld	[%sp + 64], %fsr
+	nop
+	nop
+	nop
+no_fpu:
 	wr	%g0, PSR_S | PSR_PS | PSR_PIL | PSR_ET, %psr
 	nop
 	nop
