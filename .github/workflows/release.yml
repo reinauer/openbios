@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     name: OpenBIOS release
     container:
-      image: ghcr.io/openbios/openbios-builder:master
+      image: ${{ vars.BUILDER_IMAGE || 'ghcr.io/openbios/openbios-builder:master' }}
     steps:
       - name: Checkout OpenBIOS
         uses: actions/checkout@v7
