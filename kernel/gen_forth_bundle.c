@@ -296,7 +296,7 @@ static void lz4_emit_len(buf_t *out, size_t rem)
 }
 
 #define LZ4_HASH_SIZE 32768
-#define LZ4_CHAIN_LEN 16
+#define LZ4_CHAIN_LEN 256
 
 static void vtfz_compress(const buf_t *src, buf_t *out)
 {
@@ -316,47 +316,73 @@ static void vtfz_compress(const buf_t *src, buf_t *out)
 
 	uint32_t *head = (uint32_t *)malloc(LZ4_HASH_SIZE * sizeof(uint32_t));
 	uint32_t *prev = (uint32_t *)malloc(n * sizeof(uint32_t));
-	if (!head || !prev)
+	uint32_t *match_len = (uint32_t *)calloc(n, sizeof(uint32_t));
+	uint32_t *match_ref = (uint32_t *)malloc(n * sizeof(uint32_t));
+	uint32_t *cost = (uint32_t *)malloc((n + 1) * sizeof(uint32_t));
+	if (!head || !prev || !match_len || !match_ref || !cost)
 		die("out of memory");
 	memset(head, 0xff, LZ4_HASH_SIZE * sizeof(uint32_t));
 
-	size_t anchor = 0;
-	size_t pos = 0;
 	size_t mflimit = (n > 12) ? (n - 12) : 0;
 	size_t limit = (n > 5) ? (n - 5) : 0;
 
-	while (pos < mflimit) {
+	/* The longest match at each position */
+	for (size_t pos = 0; pos < mflimit; pos++) {
 		uint32_t h = lz4_hash4(in + pos);
 		uint32_t ref = head[h];
 		prev[pos] = ref;
 		head[h] = (uint32_t)pos;
 
-		size_t best_ml = 0;
-		uint32_t best_ref = 0;
+		size_t best_ml = 3;
 		for (int steps = 0; ref != 0xffffffffU && steps < LZ4_CHAIN_LEN; steps++) {
 			if (pos - ref > 65535)
 				break;
-			if (memcmp(in + ref, in + pos, 4) == 0) {
+			if (in[ref + best_ml] == in[pos + best_ml] &&
+			    memcmp(in + ref, in + pos, 4) == 0) {
 				size_t ml = 4;
 				while (pos + ml < limit && in[ref + ml] == in[pos + ml])
 					ml++;
 				if (ml > best_ml) {
 					best_ml = ml;
-					best_ref = ref;
-					if (ml >= 64)
+					match_len[pos] = (uint32_t)ml;
+					match_ref[pos] = ref;
+					if (pos + ml == limit)
 						break;
 				}
 			}
 			ref = prev[ref];
 		}
+	}
 
-		if (best_ml < 4) {
+	/* From the end, the way to the end that takes the fewest bytes. It can
+	 * be better to use only a part of a match. */
+	cost[n] = 0;
+	for (size_t pos = n; pos-- > 0; ) {
+		uint32_t best = cost[pos + 1] + 1;
+		uint32_t best_ml = 0;
+
+		for (uint32_t ml = 4; ml <= match_len[pos]; ml++) {
+			uint32_t c = cost[pos + ml] + 3 +
+				(ml >= 19 ? 1 + (ml - 19) / 255 : 0);
+			if (c <= best) {
+				best = c;
+				best_ml = ml;
+			}
+		}
+		cost[pos] = best;
+		match_len[pos] = best_ml;
+	}
+
+	size_t anchor = 0;
+	size_t pos = 0;
+	while (pos < n) {
+		if (!match_len[pos]) {
 			pos++;
 			continue;
 		}
 
 		size_t lit_len = pos - anchor;
-		size_t ml_code = best_ml - 4;
+		size_t ml_code = match_len[pos] - 4;
 		unsigned char token =
 			(unsigned char)(((lit_len >= 15 ? 15 : lit_len) << 4) |
 					(ml_code >= 15 ? 15 : ml_code));
@@ -365,21 +391,14 @@ static void vtfz_compress(const buf_t *src, buf_t *out)
 			lz4_emit_len(out, lit_len - 15);
 		buf_append(out, in + anchor, lit_len);
 
-		uint32_t offset = (uint32_t)(pos - best_ref);
+		uint32_t offset = (uint32_t)(pos - match_ref[pos]);
 		buf_push(out, (unsigned char)(offset & 0xff));
 		buf_push(out, (unsigned char)((offset >> 8) & 0xff));
 
 		if (ml_code >= 15)
 			lz4_emit_len(out, ml_code - 15);
 
-		/* Insert intermediate positions into hash chain for higher compression */
-		size_t end_pos = pos + best_ml;
-		for (size_t p = pos + 1; p < end_pos && p < mflimit; p++) {
-			uint32_t ph = lz4_hash4(in + p);
-			prev[p] = head[ph];
-			head[ph] = (uint32_t)p;
-		}
-		pos = end_pos;
+		pos += match_len[pos];
 		anchor = pos;
 	}
 
@@ -392,6 +411,9 @@ static void vtfz_compress(const buf_t *src, buf_t *out)
 
 	free(head);
 	free(prev);
+	free(match_len);
+	free(match_ref);
+	free(cost);
 }
 
 static void write_c_array(const char *path, const char *symbol, const buf_t *b)
