@@ -28,10 +28,14 @@ h# 0c       constant esp-cmd
 h# 10       constant esp-status
 h# 10       constant esp-busid
 h# 14       constant esp-intrpt
+h# 14       constant esp-timeout
+h# 20       constant esp-config
+h# 24       constant esp-clkfact
 h# 40       constant esp-reg-size
 h# 10       constant esp-prop-size
 
 h# 01       constant esp-cmd-flush
+h# 00       constant esp-cmd-nop
 h# 02       constant esp-cmd-rc
 h# 10       constant esp-cmd-ti
 h# 11       constant esp-cmd-iccseq
@@ -55,6 +59,10 @@ h# 10       constant dma-reg-size
 h# f0000000 constant dma-device-id
 h# 00000100 constant dma-st-write
 h# 00000200 constant dma-enable
+h# 00000040 constant dma-drain
+h# 00000020 constant dma-invalidate
+h# 00000001 constant dma-intr
+h# 0000000c constant dma-pack-count        \ bytes that are not in memory yet
 
 h# 00       constant scsi-tur
 h# 12       constant scsi-inquiry
@@ -334,11 +342,13 @@ create esp-alias-buf d# 48 allot
 0 value cmd-intr
 
 \ Reading the interrupt register clears the status register, so the status
-\ must be read first. It is left in cmd-stat.
+\ must be read first. It is left in cmd-stat. The first version of the chip
+\ does not show an interrupt there, but the DMA controller does.
 : esp-wait-irq ( -- intr | 0 )
   0
   esp-irq-timeout 0 do
-    esp-status esp-reg@ dup esp-stat-intr and if
+    esp-status esp-reg@ dup esp-stat-intr and 0<>
+    dma-cond-reg dma-reg@ dma-intr and 0<> or if
       to cmd-stat
       esp-intrpt esp-reg@
       dup esp-intr-bserv esp-intr-fdone or esp-intr-dc or and if
@@ -347,6 +357,38 @@ create esp-alias-buf d# 48 allot
     then
     drop
   loop
+;
+
+\ Forget what an earlier transfer has left
+: dma-stop ( -- )
+  dma-cond-reg dma-reg@ dma-enable dma-st-write or invert and
+  dup dma-invalidate or dma-cond-reg dma-reg!
+  dma-cond-reg dma-reg!
+;
+
+\ The controller collects bytes to words. Get the last ones into memory.
+: dma-flush ( -- )
+  dma-cond-reg dma-reg@
+  dup dma-pack-count and 0= if drop exit then
+  dma-drain or dma-cond-reg dma-reg!
+  d# 1000 0 do
+    dma-cond-reg dma-reg@ dma-pack-count and 0= if leave then
+  loop
+;
+
+\ A target that does not exist does not answer for 250 ms. The timeout counts
+\ 8192 times the clock factor, which stands for 5 MHz.
+: esp-reset ( -- )
+  esp-cmd-rc esp-cmd esp-reg!
+  esp-cmd-nop esp-cmd-dma or esp-cmd esp-reg!
+  " clock-frequency" cur-phandle get-package-property if
+    esp-clk-freq
+  else
+    decode-int nip nip
+  then
+  d# 4999999 + d# 5000000 /  2 max 7 and esp-clkfact esp-reg!
+  d# 153 esp-timeout esp-reg!
+  7 esp-config esp-reg!
 ;
 
 : esp-do-cmd ( cmdlen replylen target -- err )
@@ -359,6 +401,7 @@ create esp-alias-buf d# 48 allot
   esp-sync-buf
 
   \ Select SCSI target and program DVMA command buffer
+  dma-stop
   cmd-target 7 and esp-busid esp-reg!
   esp-buf-dvma dma-st-addr dma-reg!
   cmd-len h# ff and esp-tclow esp-reg!
@@ -380,6 +423,7 @@ create esp-alias-buf d# 48 allot
 
   cmd-replylen 0>
   cmd-stat esp-stat-pmask and esp-statp <> and if
+    dma-stop
     esp-buf-dvma dma-st-addr dma-reg!
     cmd-replylen h# ff and esp-tclow esp-reg!
     cmd-replylen 8 rshift h# ff and esp-tcmed esp-reg!
@@ -397,15 +441,20 @@ create esp-alias-buf d# 48 allot
       cmd-stat -1 or exit
     then
 
+    dma-flush
     esp-sync-buf
   then
 
-  \ Complete ICCS and message-accept handshake
+  \ Get the status and the message, and let the target go
+  dma-stop
+  esp-cmd-flush esp-cmd esp-reg!
   esp-cmd-iccseq esp-cmd esp-reg!
-  esp-fdata esp-reg@ drop
+  esp-wait-irq esp-intr-fdone and 0= if -1 exit then
+  esp-fdata esp-reg@                   ( status )
   esp-fdata esp-reg@ drop
   esp-cmd-mok esp-cmd esp-reg!
-  0
+  esp-wait-irq drop
+  h# 3e and if -1 else 0 then
 ;
 
 \ -------------------------------------------------------------------------
@@ -872,7 +921,8 @@ headerless
   0 to esp-cd-cnt
   0 to esp-tape-cnt
 
-  8 0 do
+  \ The controller itself is target 7
+  7 0 do
     i esp-probe-target drop
   loop
 
@@ -945,7 +995,7 @@ headerless
   then
 
   \ Reset ESP controller before scanning
-  esp-cmd-rc esp-cmd esp-reg!
+  esp-reset
 
   esp-buf esp-buf-dvma and if
     esp-scan-children
