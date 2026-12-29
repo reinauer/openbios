@@ -451,7 +451,8 @@ external
 : no-start-cpu ( phandle entry arg -- started? ) 3drop false ;
 defer (start-cpu) ' no-start-cpu to (start-cpu)
 
-: start-cpu ( phandle entry arg -- )
+: start-cpu ( arg entry phandle -- )
+  swap rot                             ( phandle entry arg )
   2 pick dup phandle-exists? if
     " device_type" rot get-package-property if
       false
