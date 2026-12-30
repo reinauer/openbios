@@ -12,10 +12,11 @@ clean:
 	done
 
 build: start-build
-	@for dir in $(ODIRS); do \
+	@failed=; for dir in $(ODIRS); do \
 		$(MAKE) -C $$dir > $$dir/build.log 2>&1 && echo "ok." || \
-		( echo "error:"; tail -15 $$dir/build.log; exit 1 ) \
-	done
+		{ echo "error:"; tail -15 $$dir/build.log; failed="$$failed $$dir"; }; \
+	done; \
+	if [ -n "$$failed" ]; then echo "These failed:$$failed"; exit 1; fi
 
 SUBDIR_RULES := $(patsubst %,subdir-%,$(TARGETS))
 SUBDIR_MAKEFLAGS := $(if $(V),,--no-print-directory)
