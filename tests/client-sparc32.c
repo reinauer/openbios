@@ -105,5 +105,8 @@ void main(struct linux_romvec *rom)
 		;
 	rom->pv_putstr(ticks == *rom->pv_ticks ? "|no ticks|end|" :
 		       "|ticks|end|", ticks == *rom->pv_ticks ? 14 : 11);
+	/* The user can continue with "go" */
+	rom->pv_abort();
+	rom->pv_putstr("back|", 5);
 	rom->pv_halt();
 }

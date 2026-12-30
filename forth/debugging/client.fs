@@ -112,6 +112,9 @@ create load-state load-state.size allot
 variable state-valid
 0 state-valid !
 
+\ A program has called the firmware and waits for "go"
+false value client-waits?
+
 variable file-size
 
 : !load-size file-size ! ;
@@ -278,6 +281,7 @@ variable loader-list
 
 : ($load) ( devstr len )
   0 state-valid !
+  false to client-waits?
   dup 0= if
     2drop
     exit
@@ -443,6 +447,9 @@ variable loader-list
 ;
 
 : go    ( -- )
+  \ Leave the prompt of enter-prompt, that returns to the program
+  client-waits? if true to terminate? exit then
+
   state-valid @ 0= if
     s" No valid state has been set by load or init-program" type cr
     exit 

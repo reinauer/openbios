@@ -298,12 +298,10 @@ void obp_reboot(char *str)
     arch_halt();
 }
 
+/* Stop-A and the debugger of a kernel: "go" returns to it */
 void obp_abort(void)
 {
-    printk("abort, power off\n");
-    fword("power-off");
-    printk("power off failed\n");
-    arch_halt();
+    fword("enter-prompt");
 }
 
 void obp_halt(void)

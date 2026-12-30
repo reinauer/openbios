@@ -4497,6 +4497,11 @@ def test_sparc_client(t, cpus):
         # Linux does not expect our interrupts any more on a sun4d machine
         ticks = 'no ticks' if t.machine.name == 'sparc32-ss1000' else 'ticks'
         equal(words[-4:-1], ['123 ', ticks, 'end'], 'output')
+        # Then it stops, like a kernel after Stop-A
+        c.wait(re.compile(rb"Type 'go' to resume"), 10)
+        assert '5' in c.command('2 3 + .')
+        c.send('go')
+        c.wait(re.compile(rb'back\|'), 10)
 
 
 @case('no-display', 'sparc')

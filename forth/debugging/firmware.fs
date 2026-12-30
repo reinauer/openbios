@@ -481,6 +481,14 @@ defer (debug-step) ( ... index hdr -- ... )
   true to terminate?
   ;
 
+\ For a program that stops and wants the prompt, such as Stop-A in a kernel
+: enter-prompt    ( -- )
+  cr ." Type 'go' to resume" cr
+  client-waits? true to client-waits?
+  (debug-interpret)
+  to client-waits?
+  ;
+
 : (debug-key) ( ir hdr -- )
   begin
     key case
