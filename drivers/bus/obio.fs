@@ -64,7 +64,9 @@ h# 20       constant ecc-size
 h# 01000000 constant slavio-size
 h# 1000     constant obio-page-size
 
-h# 80000000 constant sun4m-int-maskall
+\ The master enable, and all devices, because NetBSD expects that. The sources
+\ for hardware errors, bits 27 to 30, stay as they are.
+h# 87ffffff constant sun4m-int-enable
 h# 009c4000 constant sun4m-l14-limit
 
 h# 0006     constant fw-cfg-machine-id
@@ -585,7 +587,7 @@ headerless
 
   obio-int-off 0 h# 10014 obio-map-in to obio-int-regs
   obio-int-regs if
-    sun4m-int-maskall invert obio-int-regs h# 10008 + rl!
+    sun4m-int-enable         obio-int-regs h# 10008 + rl!
     h# 00017fff invert       obio-int-regs h# 00004 + rl!
 
     obio-ncpu 0 ?do
