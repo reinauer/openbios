@@ -1217,6 +1217,24 @@ def test_sun_label(t, kind):
         assert 'part2' in out.lower(), out
 
 
+@case('next-label', 'sparc', params=lambda m: m.disks[:1])
+def test_next_label(t, kind):
+    """A NeXT label, alone and behind a Sun label. The Sun label keeps the
+    boot block, which is what a path without a file means."""
+    files = [image.ext2(name='PART%d' % n) for n in range(1, 4)]
+    names = {'a': 'PART1', '': 'PART1', '0': 'PART1', 'b': 'PART2',
+             'd': 'PART3', 'c': None, 'h': None}
+    for boot in (None, b'BOOT'.ljust(4096, b'.')):
+        disk = image.next_disk(files[:2] + [None, files[2]], boot)
+        with t.boot(t.disk(kind, disk)) as c:
+            check_partitions(c, names)
+            c.command('0 value dk 200 alloc-mem value bb')
+            assert number(c, '" disk:a" open-dev to dk dk'), 'open'
+            equal(number(c, 'bb 200 " read" dk $call-method'), 512, 'read')
+            out = c.command('bb 4 type')
+            assert ('BOOT' in out) == bool(boot), out
+
+
 @case('boot-block-fs', 'sparc', params=lambda m: m.disks[:1])
 def test_boot_block_fs(t, kind):
     """A boot block brings its own package for a filesystem that we know. It

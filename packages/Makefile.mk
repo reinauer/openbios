@@ -21,6 +21,7 @@ pkg-fcode-$(CONFIG_ISO9660)         += iso9660-file-system
 pkg-fcode-$(CONFIG_MAC_PARTS)       += mac-parts
 pkg-fcode-$(CONFIG_GPT_PARTS)       += gpt-parts
 pkg-fcode-$(CONFIG_MBR_PARTS)       += mbr-parts
+pkg-fcode-$(CONFIG_NEXT_PARTS)      += next-parts
 pkg-fcode-$(CONFIG_NTFS)            += ntfs-file-system
 pkg-fcode-y                         += nvram
 pkg-fcode-$(CONFIG_EFI)             += android efi-volume pe-loader

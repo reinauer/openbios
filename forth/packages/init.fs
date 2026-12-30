@@ -64,6 +64,9 @@
 [IFDEF] CONFIG_MBR_PARTS
   s" mbr-parts" init-fcode-package
 [THEN]
+[IFDEF] CONFIG_NEXT_PARTS
+  s" next-parts" init-fcode-package
+[THEN]
 [IFDEF] CONFIG_SUN_PARTS
   s" sun-parts" init-fcode-package
 [THEN]

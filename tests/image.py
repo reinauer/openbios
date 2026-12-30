@@ -248,6 +248,32 @@ def sun(parts, heads=16, sectors=63):
     return bytes(label).ljust(cylinder * SECTOR, b'\0') + bytes(body)
 
 
+def next_disk(parts, boot=None):
+    """A disk with a NeXT label. PARTS are the contents of partitions or None.
+    With BOOT it also has a Sun label, whose slice a has this contents."""
+    disk = bytearray(sun([(2, boot)]) if boot else b'')
+    front, size = 160, 1024
+    start = max(front, (len(disk) + size - 1) // size)
+    label = bytearray(size)
+    label[:4] = b'dlV3'
+    label[12:16] = b'Disk'
+    struct.pack_into('>5I2H', label, 92, size, 4, 70, 100, 3600, front, 0)
+    body = bytearray()
+    for i in range(8):
+        entry = 190 + 46 * i
+        struct.pack_into('>ii', label, entry, -1, -1)
+        if i < len(parts) and parts[i] is not None:
+            count = (len(parts[i]) + size - 1) // size
+            struct.pack_into('>ii', label, entry,
+                             start - front + len(body) // size, count)
+            body += parts[i].ljust(count * size, b'\0')
+    disk = disk.ljust(start * size, b'\0')
+    for block in (15, 30) if boot else (0, 15, 30):
+        struct.pack_into('>I', label, 4, block)
+        disk[block * SECTOR:block * SECTOR + size] = label
+    return bytes(disk + body)
+
+
 def ext2(label='', kib=256, name=None):
     """An ext2 volume with an empty root directory, or with one name in it."""
     size, inodes, root = 1024, 16, 7
