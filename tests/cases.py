@@ -708,6 +708,8 @@ def test_fcode(t):
 @case('old-fcode')
 def test_old_fcode(t):
     """FCode commands from before IEEE 1275."""
+    if t.machine.target == 'mrcoffee':
+        raise Skip('no slots for cards')
     with t.boot() as c:
         put_fcode(t, c, 'old')
         depth = number(c, 'depth')
@@ -5793,19 +5795,16 @@ def test_clock(t):
             '2 s took %.2f s' % (long - short)
 
 
-@case('sbus', 'sparc', unless=('pci',))
-def test_sbus(t):
-    """Methods and commands of the SBus binding."""
+@case('old-cards', 'sparc', unless=('pci',))
+def test_old_cards(t):
+    """Commands of the first SBus cards."""
+    if t.machine.target == 'mrcoffee':
+        raise Skip('no slots for cards')
     sun4d = t.machine.name == 'sparc32-ss1000'
+    bus = '/io-unit/sbi' if sun4d else '/iommu/sbus'
     with t.boot() as c:
-        c.command('0 value sb " %s" open-dev to sb' %
-                  ('/io-unit/sbi' if sun4d else '/iommu/sbus'))
-        c.command(': key? " unique-key" sb $call-method ;')
-        out = c.command('hex key? key? swap - . key? 1 f0 within .')
-        equal(out.split()[:2], ['1', '-1'], 'keys')
-        # Commands of the first SBus cards
-        for line in ('dev %s sb to my-self new-device' %
-                     ('/io-unit/sbi' if sun4d else '/iommu/sbus'),
+        c.command('hex 0 value sb " %s" open-dev to sb' % bus)
+        for line in ('dev %s sb to my-self new-device' % bus,
                      '" old-card" device-name',
                      ': ints ( str len -- ) active-package '
                      'get-package-property if ." none " else begin dup while '
@@ -5820,7 +5819,25 @@ def test_sbus(t):
             # The FCode of the display in slot 3
             out = c.command('0 3 100 memmap dup c@ . 100 free-virtual depth .')
             assert out.lower().split()[:2] in (['f1', '0'], ['fd', '0']), out
-        c.command('finish-device 0 to my-self device-end')
+            out = c.command('10 3 100 memmap >physical u. u. depth .')
+            equal(out.split()[:3], ['0', '50000010', '0'], '>physical')
+        c.command('finish-device')
+        # Nothing answers there
+        out = c.command('" " " 1,0" 2dup probe depth .')
+        assert not BAD.search(out) and out.split()[0] == '0', out
+        c.command('0 to my-self device-end')
+
+
+@case('sbus', 'sparc', unless=('pci',))
+def test_sbus(t):
+    """Methods and commands of the SBus binding."""
+    sun4d = t.machine.name == 'sparc32-ss1000'
+    with t.boot() as c:
+        c.command('0 value sb " %s" open-dev to sb' %
+                  ('/io-unit/sbi' if sun4d else '/iommu/sbus'))
+        c.command(': key? " unique-key" sb $call-method ;')
+        out = c.command('hex key? key? swap - . key? 1 f0 within .')
+        equal(out.split()[:2], ['1', '-1'], 'keys')
         # Nothing answers in slot 1
         c.command('1 probe-slot')
         c.command('0 0 " 1,0" 2dup " probe-self" sb $call-method')

@@ -39,12 +39,34 @@
 \ ?? this could be set by the kernel during bootstrap.
 deadbeef constant processor-type ( -- processor-type )
 
+[IFDEF] CONFIG_MRCOFFEE
+\ This machine has no slots for old cards, and little room for more words
+: memmap		non-implemented ;
+: >physical		non-implemented ;
+: my-params 		non-implemented ;
+: intr			non-implemented ;
+: driver		non-implemented ;
+: group-code		non-implemented ;
+: probe 		non-implemented ;
+[ELSE]
+
 \ map-low, but with the space of the address given by the caller
 : memmap ( physoffset space size -- virtual )
   " map-in" $call-parent
 ;
 
-: >physical		non-implemented ;
+\ The address itself without an MMU node, and on machines with one cell for a
+\ physical address the space is 0
+: >physical ( virtual -- physoffset space )
+  0 0 rot                              ( 0 0 virtual )
+  " /chosen" find-package 0= if nip swap exit then
+  " mmu" rot get-package-property if nip swap exit then
+  decode-int -rot 2drop                ( 0 0 virtual ihandle )
+  depth >r                             ( 0 0 virtual ihandle  R: depth )
+  " translate" rot $call-method        ( 0 0 [phys.. mode] flag )
+  0= if r> drop exit then drop         ( 0 0 phys.. )
+  depth r> = if 2swap 2drop else -rot drop then
+;
 
 : (own-property) ( name-str name-len -- true | prop-addr prop-len false )
   my-self ?dup if >in.device-node @ else active-package then
@@ -76,4 +98,8 @@ deadbeef constant processor-type ( -- processor-type )
 \ memory-test-suite. Ours has none.
 variable group-code
 
-: probe 		non-implemented ;
+: probe ( arg-addr arg-len reg-addr reg-len fcode-addr fcode-len -- )
+  " probe-self" my-self $call-method
+;
+
+[THEN]

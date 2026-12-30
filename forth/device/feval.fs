@@ -111,7 +111,11 @@ h# 800 cells h# 800 + constant /fcode-local-table
 
 \ Obsolete: a new child of the active package, from FCode in memory
 : probe-virtual ( arg-addr arg-len reg-addr reg-len fcode-addr -- )
+[IFDEF] CONFIG_MRCOFFEE
+  non-implemented
+[ELSE]
   >r new-device set-args r> 1 byte-load finish-device
+[THEN]
 ;
 
 \ -------------------------------------------------------------------------
