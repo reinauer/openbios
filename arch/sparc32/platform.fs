@@ -7,6 +7,10 @@
 \ See the file "COPYING" for further information about
 \ the copyright and warranty status of this work.
 
+\ openbios.c sets these
+0 value sparc32-id                      \ the number that QEMU has for the machine
+1 value sparc32-#cpus
+
 \ -------------------------------------------------------------------------
 \ CPUs, by the implementation and version fields of the PSR
 \ -------------------------------------------------------------------------
@@ -148,7 +152,7 @@
 
 \ The first machines with MBus modules number their CPUs from 8
 : sparc32-first-mid ( -- mid )
-  h# 6 cfg-w@ d# 64 >= if 8 else 0 then
+  sparc32-id d# 64 >= if 8 else 0 then
 ;
 
 : sparc32-make-cpu ( cpu version -- )
@@ -163,7 +167,7 @@ defer make-cpu ' sparc32-make-cpu to make-cpu
 
 : sparc32-make-cpus ( psr -- )
   d# 24 rshift                         ( version )
-  h# 5 cfg-w@                 ( version n )
+  sparc32-#cpus                        ( version n )
   ." CPUs: " dup (.) type
   over sparc32-cpu-name                ( version n str len )
   dup 0= if ." , unknown version " 2drop drop .h .freezing then
@@ -202,6 +206,9 @@ defer make-cpu ' sparc32-make-cpu to make-cpu
     d# 37 of
       >r " Tadpole S3 GX" " S3" " Tadpole_S3GX" r>
     endof
+    d# 38 of
+      >r " JavaStation-1" 0 0 " SUNW,JDM1" r>
+    endof
     d# 64 of
       >r " SPARCstation 10 (1 X 390Z55)" " SUNW,S10,501-2365"
       " SUNW,SPARCstation-10" r>
@@ -222,7 +229,7 @@ defer make-cpu ' sparc32-make-cpu to make-cpu
 ;
 
 : sparc32-set-machine ( -- )
-  h# 6 cfg-w@ dup sparc32-machine 0= if
+  sparc32-id dup sparc32-machine 0= if
     ." Unknown machine " .d .freezing
   then                                 ( id banner len model len name len )
   " /" find-device

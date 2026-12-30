@@ -18,5 +18,6 @@
 #define _H_OPENBIOS
 
 int openbios(void);
+void js1_uart_init(void);
 
 #endif   /* _H_OPENBIOS */

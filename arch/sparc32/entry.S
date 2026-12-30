@@ -83,7 +83,7 @@ entry:
          * Main context is statically defined in C.
          */
 
-#ifdef CONFIG_SUN4C
+#if defined(CONFIG_SUN4C) || defined(CONFIG_SUN4M_ROM)
         /* The starter in the ROM has set up the MMU, and passes what it has
          * found out in %g1. Its memory gets another use soon. */
         set     rom_info, %g2
@@ -100,7 +100,7 @@ entry:
         ld      [%g2], %g6
         ld      [%g2 + 4], %g3
         add     %g6, %g3, %g6
-        wr      %g0, 0, %y
+        wr      %g0, ROM_MACHINE_ID, %y
         ba      highmem
          nop
 #else
@@ -542,7 +542,7 @@ highmem:
         ret
          nop
 
-#ifndef CONFIG_SUN4C
+#if !defined(CONFIG_SUN4C) && !defined(CONFIG_SUN4M_ROM)
 ss2_halt:
         set     SER_ADDR2, %o0
         mov     0x05, %o3 /* Reg 5, TXCTRL2 */

@@ -54,6 +54,8 @@ h# 00080000 constant ss600mp-esp
 h# 00060000 constant ss600mp-le
 h# 00081010 constant ss600mp-ledma
 
+d# 38       constant js1-id              \ JavaStation-1, without SCSI
+
 h# 00040000 constant lebuffer-offset
 h# 00020000 constant lebuffer-size
 
@@ -1059,8 +1061,17 @@ headerless
       else
         case
           3 of 3 sbus-probe-display-fallback endof
-          4 of 4 sbus-cs4231-init 4 apc-offset sbus-apc-init endof
-          5 of 5 h# 08000000 sbus-macio-init endof
+          4 of
+            4 sbus-cs4231-init
+            sbus-mach-id js1-id <> if 4 apc-offset sbus-apc-init then
+          endof
+          5 of
+            sbus-mach-id js1-id = if
+              5 h# 08c00000 h# 08400010 sbus-setup-le
+            else
+              5 h# 08000000 sbus-macio-init
+            then
+          endof
         endcase
       then
     then

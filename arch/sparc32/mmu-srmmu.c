@@ -47,12 +47,30 @@ ucell ofmem_arch_get_iomem_top(void)
 	return pointer2cell(&_iomem);
 }
 
+#ifdef CONFIG_SUN4M_ROM
+void ofmem_claim_reserved(void)
+{
+	uint32_t base, size, end = 0;
+	unsigned int i;
+
+	/* The addresses between the banks */
+	for (i = 0; memory_bank(i, &base, &size); i++) {
+		if (base > end)
+			ofmem_claim_phys(end, base - end, 0);
+		end = base + size;
+	}
+	/* The image and its first page tables */
+	base = va2pa((unsigned long)&_start);
+	ofmem_claim_phys(base, end - base, 0);
+}
+#else
 void ofmem_claim_reserved(void)
 {
 	/* Claim reserved physical addresses at top of RAM */
 	ofmem_claim_phys(qemu_mem_size - OFMEM_PHYS_RESERVED,
 			 OFMEM_PHYS_RESERVED, 0);
 }
+#endif
 
 /* Unmap a set of pages */
 void ofmem_arch_unmap_pages(ucell virt, ucell size)

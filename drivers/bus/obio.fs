@@ -61,6 +61,12 @@ h# 00000000 constant ecc-phys-lo
 h# 0000000f constant ecc-phys-hi
 h# 20       constant ecc-size
 
+\ Instead of the two zs, the JavaStation-1 has chips from the PC world
+h# 003002f8 constant js1-serial
+h# 00300060 constant js1-8042
+d# 13       constant js1-intr
+d# 38       constant js1-id
+
 h# 01000000 constant slavio-size
 h# 1000     constant obio-page-size
 
@@ -411,6 +417,36 @@ headerless
   then
 ;
 
+\ Serial port and PS/2 connectors of the JavaStation-1
+: obio-js1-init ( -- )
+  new-device
+  " su" device-name
+  " serial" device-type
+  js1-serial 8 map-obio-reg drop
+  js1-intr encode-int " interrupts" property
+  d# 1843200 encode-int " clock-frequency" property
+  " pc-serial" run-fcode-module drop
+  finish-device
+  " /obio/su:a" " ttya" set-alias
+
+  new-device
+  " 8042" device-name
+  js1-8042 8 map-obio-reg              ( virt )
+  js1-intr encode-int " interrupts" property
+  1 encode-int " #address-cells" property
+  0 encode-int " #size-cells" property
+  " : open true ; : close ;" evaluate
+  new-device
+  " kb_ps2" device-name
+  " keyboard" device-type
+  0 encode-int " reg" property
+  encode-int " address" property
+  " pc-kbd" run-fcode-module drop      \ goes on to the mouse
+  finish-device
+  finish-device
+  " /obio/8042/kb_ps2" " keyboard" set-alias
+;
+
 0 value obio-nv-virt
 
 \ Mostek M48T08 NVRAM / Timekeeper RTC + /idprom
@@ -502,7 +538,22 @@ headerless
   obio-reset-reg ?dup if 1 swap rl! then
 ;
 
-\ AUX2 software powerdown + SLAVIO reset register
+\ SLAVIO reset register
+: obio-reset-init ( -- )
+  slavio-reset 0 reset-regs obio-map-in to obio-reset-reg
+
+  is-user-word-xt ?dup if
+    drop
+    " sparc32-reset-all" ['] obio-reset-all is-user-word-xt execute
+    " reset-all" $find if
+      drop " ['] sparc32-reset-all to reset-all" evaluate
+    else
+      2drop
+    then
+  then
+;
+
+\ AUX2 software powerdown
 : obio-power-init ( -- )
   obio-aux2-off -1 = if exit then
   new-device
@@ -511,19 +562,11 @@ headerless
   obio-aux2-off auxio2-regs map-obio-reg to obio-power-reg
   auxio2-intr encode-obio-intr
 
-  slavio-reset 0 reset-regs obio-map-in to obio-reset-reg
-
   is-user-word-xt ?dup if
     drop
     " sparc32-power-off" ['] obio-power-off is-user-word-xt execute
-    " sparc32-reset-all" ['] obio-reset-all is-user-word-xt execute
     " power-off" $find if
       drop " ['] sparc32-power-off to power-off" evaluate
-    else
-      2drop
-    then
-    " reset-all" $find if
-      drop " ['] sparc32-reset-all to reset-all" evaluate
     else
       2drop
     then
@@ -726,8 +769,14 @@ headerless
 
   \ Probe OBIO children in exact Solaris/Linux order:
   \ zs@0,100000 (ttya/ttyb) MUST precede zs@0,0 (keyboard/mouse)
-  slavio-zs1 zs-intr 0 false obio-zs-init
-  slavio-zs  zs-intr 1 true  obio-zs-init
+  obio-mach-id js1-id = if
+    -1 to obio-fd-off
+    -1 to obio-aux2-off
+    obio-js1-init
+  else
+    slavio-zs1 zs-intr 0 false obio-zs-init
+    slavio-zs  zs-intr 1 true  obio-zs-init
+  then
 
   obio-nvram-init
   obio-fd-init
@@ -740,6 +789,7 @@ headerless
   endcase
 
   obio-auxio-init
+  obio-reset-init
   obio-power-init
   obio-counter-init
   obio-interrupt-init

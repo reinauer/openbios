@@ -17,6 +17,26 @@
 #ifdef CONFIG_DEBUG_CONSOLE
 
 #ifdef CONFIG_DEBUG_CONSOLE_SERIAL
+#ifdef CONFIG_MRCOFFEE
+/* The starter in the ROM has set up this 16550 */
+static volatile unsigned char *uart;
+
+void js1_uart_init(void)
+{
+	uart = (unsigned char *)ofmem_map_io(0x713002f8, 8);
+}
+
+static void serial_putchar(int c)
+{
+	if (!uart)
+		return;
+	if (c == '\n')
+		serial_putchar('\r');
+	while (!(uart[5] & 0x20))
+		;
+	uart[0] = c;
+}
+#else
 #define ESCC_CLOCK         4915200
 #define ESCC_CLOCK_DIVISOR 16
 #define BPS_TO_BRG(bps, freq) ((((freq) + (bps)) / (2 * (bps))) - 2)
@@ -61,12 +81,14 @@ void escc_uart_putchar(int c)
 		;
 	escc_serial_dev[2] = (unsigned char)(c & 0xff);
 }
+#define serial_putchar escc_uart_putchar
+#endif
 #endif
 
 static int arch_putchar(int c)
 {
 #ifdef CONFIG_DEBUG_CONSOLE_SERIAL
-	escc_uart_putchar(c);
+	serial_putchar(c);
 #endif
 	return c;
 }

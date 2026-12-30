@@ -6,7 +6,7 @@
 \ the copyright and warranty status of this work.
 
 : sun4d? ( -- flag )
-  6 cfg-w@ d# 96 >=
+  sparc32-id d# 96 >=
 ;
 
 : delete-node ( path-str path-len -- )

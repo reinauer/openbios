@@ -8,4 +8,4 @@
  */
 
 	.section ".payload", "a"
-	.incbin "sun4c-payload.lzma"
+	.incbin "rom-payload.lzma"

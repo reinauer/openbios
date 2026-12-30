@@ -23,11 +23,19 @@
 #define NO_QEMU_PROTOS
 #include "arch/common/fw_cfg.h"
 #include "arch/sparc32/ofmem_sparc32.h"
+#include "arch/sparc32/rominfo.h"
 #include "iommu.h"
 #include "sun4d.h"
 #include "asm/asi.h"
 
 int qemu_machine_type;
+
+/* Forth has all of its memory there */
+#ifdef CONFIG_SMALL_FORTH
+#define HEAP_SIZE 0x300000
+#else
+#define HEAP_SIZE 0x800000
+#endif
 
 struct hwdef {
     uint64_t iommu_base, iounit_base, serial_base;
@@ -66,12 +74,14 @@ static const struct hwdef hwdefs[] = {
 
 static const struct hwdef *hwdef;
 
+#ifndef CONFIG_SUN4M_ROM
 int memory_bank(unsigned int n, uint32_t *base, uint32_t *size)
 {
     *base = n * hwdef->simm_size;
     *size = hwdef->simm_size;
     return n < qemu_mem_size / hwdef->simm_size;
 }
+#endif
 
 static volatile uintptr_t intregs_base;
 
@@ -112,12 +122,14 @@ int start_cpu(unsigned int pc, unsigned int context_ptr, unsigned int context, i
     return 0;
 }
 
+#ifndef CONFIG_SUN4M_ROM
 static void ob_smp_init(unsigned long mem_size)
 {
     /* See arch/sparc32/entry.S for memory layout */
     smp_header = (struct smp_cfg *)ofmem_map_io((uint64_t)(mem_size - 0x100),
                                                 sizeof(struct smp_cfg));
 }
+#endif
 
 static void forth_set_int_regs(void)
 {
@@ -129,112 +141,63 @@ const struct arch_hooks arch_hooks = {
 	.msecs = get_ticks,
 };
 
-static void
-arch_init( void )
+#ifdef CONFIG_SUN4M_ROM
+
+static void platform_init(void)
 {
-	char *cmdline;
-        const char *kernel_cmdline;
-        uint32_t temp;
-        uint16_t machine_id;
-        char buf[256];
-        unsigned long mem_size;
+    PUSH(rom_info.mhz);
+    fword("set-clock");
+}
 
-        fw_cfg_init();
+static void platform_boot_init(void)
+{
+    obp_arg.argv[1] = "";
+}
 
-        fw_cfg_read(FW_CFG_SIGNATURE, buf, 4);
-        buf[4] = '\0';
+#define SET_CONSOLE "rom-set-console"
 
-        printk("Configuration device id %s", buf);
+#else
 
-        temp = fw_cfg_read_i32(FW_CFG_ID);
-        machine_id = fw_cfg_read_i16(FW_CFG_MACHINE_ID);
+static void check_fw_cfg(void)
+{
+    char buf[5];
+    uint32_t version;
 
-        printk(" version %d machine id %d\n", temp, machine_id);
-
-        if (temp != 1) {
-            printk("Incompatible configuration device version, freezing\n");
-            arch_halt();
-        }
-
-	openbios_init();
-	modules_init();
-#ifdef CONFIG_DRIVER_FW_CFG
-        PUSH((ucell)fw_cfg_virt_base());
-        fword("sparc32-probe-fw-cfg");
-#endif
-        ucell saved_self;
-        ob_init_mmu();
-        fword("sparc32-choose-tree");
-        if (hwdef->iounit_base)
-            ob_init_iounit(hwdef->iounit_base);
-        else
-            ob_init_iommu(hwdef->iommu_base);
-        device_end();
-        feval("my-self");
-        saved_self = POP();
-        feval("0 to my-self");
-
-        sparc32_bind_words();
-        bind_func("(set-int-regs)", forth_set_int_regs);
-        arch_bind_hooks();
-
-#ifdef CONFIG_DRIVER_OBIO
-        mem_size = fw_cfg_read_i32(FW_CFG_RAM_SIZE);
-        fword("sparc32-set-machine");
-
-        if (hwdef->iounit_base) {
-            fword("sun4d-probe-bootbus");
-        } else {
-            PUSH(qemu_machine_type);
-            fword("sparc32-probe-obio");
-        }
-        start_ticks();
-
-        ob_smp_init(mem_size);
-        fword("(nvconf-init)");
-#endif
-#ifdef CONFIG_DRIVER_SBUS
-#ifdef CONFIG_DEBUG_CONSOLE_VIDEO
-	fword("setup-video");
-#endif
-        PUSH(qemu_machine_type);
-        fword(hwdef->iounit_base ? "sun4d-probe-sbus" : "sparc32-probe-sbus");
-#endif
-	device_end();
-        PUSH(saved_self);
-        feval("to my-self");
-
-        PUSH(get_psr());
-        fword("sparc32-make-cpus");
-
-        /* The console as the old romvec interface describes it */
-        fword("sparc-set-console");
-        if (POP()) {
-            obp_stdin = PROMDEV_KBD;
-            obp_stdout = PROMDEV_SCREEN;
-        } else {
-            obp_stdin = PROMDEV_TTYA;
-            obp_stdout = PROMDEV_TTYA;
-        }
-
-	/* Initialiase openprom romvec */
-        romvec = init_openprom();
-
-	kernel_size = fw_cfg_read_i32(FW_CFG_KERNEL_SIZE);
-	if (kernel_size) {
-		kernel_image = fw_cfg_read_i32(FW_CFG_KERNEL_ADDR);
-
-		/* Map krnel memory a similar way to SILO */
-		ofmem_map(PAGE_ALIGN(kernel_image), IMAGE_VIRT_ADDR, PAGE_ALIGN(kernel_size), -1);
-	}
-
-    kernel_cmdline = (const char *) fw_cfg_read_i32(FW_CFG_KERNEL_CMDLINE);
-    if (kernel_cmdline) {
-        cmdline = strdup(kernel_cmdline);
-    } else {
-        cmdline = strdup("");
+    fw_cfg_init();
+    fw_cfg_read(FW_CFG_SIGNATURE, buf, 4);
+    buf[4] = '\0';
+    version = fw_cfg_read_i32(FW_CFG_ID);
+    printk("Configuration device id %s version %d machine id %d\n", buf,
+           version, qemu_machine_type);
+    if (version != 1) {
+        printk("Incompatible configuration device version, freezing\n");
+        arch_halt();
     }
-    obp_arg.argv[1] = cmdline;
+}
+
+static void platform_init(void)
+{
+    PUSH(fw_cfg_read_i16(FW_CFG_NB_CPUS));
+    feval("to sparc32-#cpus");
+    PUSH((ucell)fw_cfg_virt_base());
+    fword("sparc32-probe-fw-cfg");
+}
+
+/* What QEMU has loaded, and its settings for booting */
+static void platform_boot_init(void)
+{
+    const char *cmdline;
+
+    kernel_size = fw_cfg_read_i32(FW_CFG_KERNEL_SIZE);
+    if (kernel_size) {
+        kernel_image = fw_cfg_read_i32(FW_CFG_KERNEL_ADDR);
+
+        /* Map krnel memory a similar way to SILO */
+        ofmem_map(PAGE_ALIGN(kernel_image), IMAGE_VIRT_ADDR, PAGE_ALIGN(kernel_size), -1);
+    }
+
+    cmdline = (const char *) fw_cfg_read_i32(FW_CFG_KERNEL_CMDLINE);
+    obp_arg.argv[1] = strdup(cmdline ? cmdline : "");
 
     initrd_size = fw_cfg_read_i32(FW_CFG_INITRD_SIZE);
     if (initrd_size) {
@@ -250,13 +213,98 @@ arch_init( void )
         printk("initrd phys 0x%x virt 0x%x size 0x%x\n", initrd_image, INITRD_VIRT_ADDR, initrd_size);
 
     /* Setup nvram variables */
-    push_str(cmdline);
-	fword("sparc32-set-options");
-	
+    push_str(obp_arg.argv[1]);
+    fword("sparc32-set-options");
+    fword("sparc-set-uuid");
+}
+
+#define SET_CONSOLE "sparc-set-console"
+
+#endif
+
+static void
+arch_init( void )
+{
+        ucell saved_self;
+
+#ifndef CONFIG_SUN4M_ROM
+        check_fw_cfg();
+#endif
+	openbios_init();
+	modules_init();
+        PUSH(qemu_machine_type);
+        feval("to sparc32-id");
+        platform_init();
+        ob_init_mmu();
+#ifndef CONFIG_SUN4M_ROM
+        fword("sparc32-choose-tree");
+#endif
+        if (hwdef->iounit_base)
+            ob_init_iounit(hwdef->iounit_base);
+        else
+            ob_init_iommu(hwdef->iommu_base);
+        device_end();
+        feval("my-self");
+        saved_self = POP();
+        feval("0 to my-self");
+
+        sparc32_bind_words();
+        bind_func("(set-int-regs)", forth_set_int_regs);
+        arch_bind_hooks();
+
+#ifdef CONFIG_DRIVER_OBIO
+        fword("sparc32-set-machine");
+
+        if (hwdef->iounit_base) {
+            fword("sun4d-probe-bootbus");
+        } else {
+            PUSH(qemu_machine_type);
+            fword("sparc32-probe-obio");
+        }
+        start_ticks();
+
+#ifndef CONFIG_SUN4M_ROM
+        ob_smp_init(fw_cfg_read_i32(FW_CFG_RAM_SIZE));
+#endif
+        fword("(nvconf-init)");
+#endif
+#ifdef CONFIG_DRIVER_SBUS
+#ifdef CONFIG_DEBUG_CONSOLE_VIDEO
+#ifdef CONFIG_SUN4M_ROM
+	PUSH(1024);
+	PUSH(768);
+	fword("(setup-video)");
+#else
+	fword("setup-video");
+#endif
+#endif
+        PUSH(qemu_machine_type);
+        fword(hwdef->iounit_base ? "sun4d-probe-sbus" : "sparc32-probe-sbus");
+#endif
+	device_end();
+        PUSH(saved_self);
+        feval("to my-self");
+
+        PUSH(get_psr());
+        fword("sparc32-make-cpus");
+
+        /* The console as the old romvec interface describes it */
+        fword(SET_CONSOLE);
+        if (POP()) {
+            obp_stdin = PROMDEV_KBD;
+            obp_stdout = PROMDEV_SCREEN;
+        } else {
+            obp_stdin = PROMDEV_TTYA;
+            obp_stdout = PROMDEV_TTYA;
+        }
+
+	/* Initialiase openprom romvec */
+        romvec = init_openprom();
+
+	platform_boot_init();
+
 	bind_func("platform-boot", boot );
 	bind_func("(arch-go)", setup_romvec );
-
-        fword("sparc-set-uuid");
 }
 
 extern struct _console_ops arch_console_ops;
@@ -286,8 +334,12 @@ int openbios(void)
 #endif
 #ifdef CONFIG_DEBUG_CONSOLE
 #ifdef CONFIG_DEBUG_CONSOLE_SERIAL
+#ifdef CONFIG_MRCOFFEE
+	js1_uart_init();
+#else
 	escc_uart_init(hwdef->serial_base | (CONFIG_SERIAL_PORT? 0ULL: 4ULL),
                   CONFIG_SERIAL_SPEED);
+#endif
 #endif
 #endif
 
@@ -297,7 +349,7 @@ int openbios(void)
 	printk("initializing memory...");
 #endif
 
-	init_memory(OF_CODE_START - 8 * 1024 * 1024, 8 * 1024 * 1024);
+	init_memory(OF_CODE_START - HEAP_SIZE, HEAP_SIZE);
 
 #ifdef CONFIG_DEBUG_BOOT
 	printk("done\n");

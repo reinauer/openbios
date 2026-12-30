@@ -18,7 +18,6 @@
 extern const uint8_t _payload[];
 void rom_enter(uint32_t entry, struct rom_info *info);
 void rom_main(void);
-void rom_trap(unsigned int trap, uint32_t pc);
 
 volatile uint32_t rom_fault;
 static uint16_t probs[LZMA_PROBS];
@@ -28,7 +27,7 @@ static unsigned int next_pmeg;
 #define UART_CONTROL	(S4C_UART + 4)
 #define UART_DATA	(S4C_UART + 6)
 
-static void put_char(int c)
+void put_char(int c)
 {
 	unsigned int n;
 
@@ -37,20 +36,6 @@ static void put_char(int c)
 	for (n = 0; n < 100000 && !(s4c_control_byte(UART_CONTROL) & 4); n++)
 		;
 	s4c_set_control_byte(UART_DATA, c);
-}
-
-static void put_string(const char *s)
-{
-	while (*s)
-		put_char(*s++);
-}
-
-static void put_hex(uint32_t value)
-{
-	int shift;
-
-	for (shift = 28; shift >= 0; shift -= 4)
-		put_char("0123456789abcdef"[value >> shift & 15]);
 }
 
 static void uart_init(void)
@@ -68,22 +53,6 @@ static void uart_init(void)
 		for (wait = 0; wait < 20; wait++)
 			;
 	}
-}
-
-static void halt(const char *why)
-{
-	put_string(why);
-	for (;;)
-		;
-}
-
-void rom_trap(unsigned int trap, uint32_t pc)
-{
-	put_string("\nTrap ");
-	put_hex(trap);
-	put_string(" at ");
-	put_hex(pc);
-	halt("\n");
 }
 
 static void map(uint32_t va, uint32_t phys, uint32_t size)

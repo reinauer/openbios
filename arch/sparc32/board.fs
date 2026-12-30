@@ -72,25 +72,11 @@ create no-idprom d# 32 allot
   h# 81 swap rb!
 ;
 
-\ The keyboard is behind the second serial chip, with 1200 baud
-create kbd-setup
-  9 c, h# 80 c,  4 c, h# 44 c,  d# 11 c, h# 50 c,  d# 12 c, d# 126 c,
-  d# 13 c, 0 c,  d# 14 c, 3 c,  3 c, h# c1 c,  5 c, h# 6a c,
-here kbd-setup - constant /kbd-setup
-
 false value keyboard?
 
-\ A keyboard answers to a reset, in half a second
 : probe-keyboard ( -- )
   h# f0000004 4 board-map              ( virt )
-  /kbd-setup 0 do kbd-setup i + c@ over rb! loop
-  1 over 2+ rb!
-  d# 500 0 do
-    dup rb@ 1 and if
-      dup 2+ rb@ drop true to keyboard? leave
-    then
-    1 ms
-  loop
+  dup sun-keyboard? to keyboard?
   4 " ofmem-release-io" evaluate
   keyboard? if " /zs@1,f0000000" " keyboard" board-alias then
 ;

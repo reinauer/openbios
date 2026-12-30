@@ -1,0 +1,38 @@
+OUTPUT_FORMAT(elf32-sparc)
+OUTPUT_ARCH(sparc)
+
+ENTRY(rom_start)
+
+/* The ROM is at 70000000. All but the first instructions run in memory. */
+SECTIONS
+{
+	. = 0x70000000;
+	.rom : {
+		*(.rom.start)
+		. = ALIGN(16);
+	}
+	_ram_load = .;
+	. = 0x4000;
+	.text : AT(_ram_load) {
+		*(.text.start)
+		*(.text .text.*)
+		*(.rodata .rodata.*)
+		*(.data .data.*)
+		. = ALIGN(16);
+	}
+	.payload _ram_load + SIZEOF(.text) : AT(_ram_load + SIZEOF(.text)) {
+		_payload = .;
+		*(.payload)
+		_rom_end = .;
+	}
+	.bss ADDR(.text) + SIZEOF(.text) (NOLOAD) : {
+		_bss = .;
+		*(.bss .bss.* COMMON)
+		. = ALIGN(8);
+		. += 0x4000;
+		_stack_top = .;
+		_ram_end = .;
+	}
+	ASSERT(_ram_end <= 0x3f000, "The starter needs too much memory")
+	/DISCARD/ : { *(.comment*) *(.note*) }
+}

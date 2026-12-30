@@ -19,4 +19,12 @@
 int unlzma(uint8_t *out, uint32_t size, const uint8_t *in, uint16_t *probs,
 	   uint32_t max_probs);
 
+/* Each machine has its own */
+void put_char(int c);
+
+void put_string(const char *s);
+void put_hex(uint32_t value);
+void halt(const char *why);
+void rom_trap(unsigned int trap, uint32_t pc);
+
 #endif
