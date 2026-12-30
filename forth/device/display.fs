@@ -359,15 +359,37 @@ defer fb-emit ( x -- )
   active-package! to my-self
 ;
 
-: (display-opened) ( -- ) frame-buffer-adr if (set-display) then ;
+\ All instances of a display share the state of its driver. If one of several
+\ was closed, the driver would turn off the screen for the others, too: count
+\ them and only let the last one do it.
+: (display-opens) ( -- addr )
+  s" (#opens)" active-package find-method 0= if
+    s" variable (#opens)  0 (#opens) !" evaluate
+    s" (#opens)" active-package find-method drop
+  then
+  execute
+;
+
+: (display-opened) ( addr -- )
+  1 swap +!
+  frame-buffer-adr if (set-display) then
+;
+
+: (display-close) ( xt addr -- )
+  -1 over +!
+  dup @ 0> if 2drop exit then
+  0 swap ! execute
+;
 
 : is-install    ( xt -- )
   external
   \ Create open and other methods for this display device.
   \ Methods to be created: open, write, draw-logo, restore,
   \ color!, color@, get-colors, set-colors, draw-rectangle, read-rectangle
+  (display-opens)
   s" open" is-func-begin
-  compile,
+  swap compile,
+  postpone literal
   ['] (display-opened) compile,
   -1 postpone literal
   is-func-end
@@ -395,8 +417,10 @@ defer fb-emit ( x -- )
 : is-remove    ( xt -- )
   external
   \ Create close method for this display device.
+  (display-opens)
   s" close" is-func-begin
-  compile,
+  swap postpone literal postpone literal
+  ['] (display-close) compile,
   is-func-end
   ;
   

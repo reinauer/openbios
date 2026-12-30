@@ -722,6 +722,29 @@ def test_old_fcode(t):
             equal(prop(c, node, name), want, name)
 
 
+@case('display-close')
+def test_display_close(t):
+    """A driver that turns its screen off when it is closed must not do that
+    while the display is still open elsewhere."""
+    with t.boot() as c:
+        for line in ('" /" find-device new-device " fake" device-name',
+                     '0 value #on 0 value #off',
+                     ': on 1 #on + to #on ; : off 1 #off + to #off ;',
+                     "' on is-install ' off is-remove",
+                     ': off? #off . ;',
+                     'finish-device device-end 0 value a 0 value b',
+                     '" /fake" open-dev to a " /fake" open-dev to b'):
+            out = c.command(line)
+            assert not BAD.search(out), out
+        for line, want in (('a close-dev', '0'), ('" /fake" open-dev to a', '0'),
+                           ('b close-dev', '0'), ('a close-dev', '1'),
+                           ('" /fake" open-dev to a', '1'),
+                           ('a close-dev', '2')):
+            c.command(line)
+            out = c.command('dev /fake off? device-end')
+            equal(out.split()[0], want, line)
+
+
 @case('loops')
 def test_loops(t):
     """A loop goes up to a limit below its start, and nothing is done for a
