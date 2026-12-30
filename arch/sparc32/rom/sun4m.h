@@ -13,10 +13,11 @@
 /* Where this program runs, after it has left the ROM */
 #define RAM_START	0x4000
 
-/* Who may use the SBus for DMA: the slots, SCSI and Ethernet. Nobody, after
- * power-on. */
+/* Who may use the SBus for DMA: five slots in the bits 16 to 20, SCSI and
+ * Ethernet in bit 21. Nobody, after power-on. Without bit 21 both work alone,
+ * but the machine stops when they use the bus at the same time. */
 #define SBUS_ARBITER	0x10002000
-#define SBUS_ALL	0x001f0000
+#define SBUS_ALL	0x003f0000
 
 /* On the board */
 #define AUXIO		0x71900000
