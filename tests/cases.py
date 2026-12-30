@@ -664,11 +664,15 @@ def tokenize(t, name):
     return link_branches(code) if name == 'control' else code
 
 
-def load_fcode(t, console, name, node='fcode-test'):
+def put_fcode(t, console, name):
     code = tokenize(t, name)
     console.command('hex create fcode-test')
     for i in range(0, len(code), 16):
         console.command(' '.join('0%x c,' % b for b in code[i:i + 16]))
+
+
+def load_fcode(t, console, name, node='fcode-test'):
+    put_fcode(t, console, name)
     console.command('" /" find-device new-device " %s" device-name' % node)
     out = console.command('fcode-test 1 byte-load')
     assert not BAD.search(out), out
@@ -699,6 +703,23 @@ def test_fcode(t):
             out = c.command(text)
             assert 'cannot change a constant' in out, out
         equal(number(c, 'fixed'), 5, 'constant')
+
+
+@case('old-fcode')
+def test_old_fcode(t):
+    """FCode commands from before IEEE 1275."""
+    with t.boot() as c:
+        put_fcode(t, c, 'old')
+        depth = number(c, 'depth')
+        out = c.command('" /" find-device " some args" " 0" fcode-test '
+                        'probe-virtual device-end')
+        assert not BAD.search(out) and 'historical' not in out, out
+        equal(number(c, 'depth'), depth, 'depth')
+        node = '/old-card'
+        for name, want in (('t-no-params', bytes(4)), ('t-params', b'mode\0'),
+                           ('t-group', bytes.fromhex('00001230')),
+                           ('t-args', b'some args\0')):
+            equal(prop(c, node, name), want, name)
 
 
 @case('loops')
@@ -5759,6 +5780,24 @@ def test_sbus(t):
         c.command(': key? " unique-key" sb $call-method ;')
         out = c.command('hex key? key? swap - . key? 1 f0 within .')
         equal(out.split()[:2], ['1', '-1'], 'keys')
+        # Commands of the first SBus cards
+        for line in ('dev %s sb to my-self new-device' %
+                     ('/io-unit/sbi' if sun4d else '/iommu/sbus'),
+                     '" old-card" device-name',
+                     ': ints ( str len -- ) active-package '
+                     'get-package-property if ." none " else begin dup while '
+                     'decode-int u. repeat 2drop then ;'):
+            out = c.command(line)
+            assert not BAD.search(out), out
+        equal(c.command('5 7 intr " intr" ints " interrupts" ints').split()[:3],
+              ['9', '7', '5'], 'intr')
+        equal(c.command('3 1 intr " intr" ints " interrupts" ints').split()[:3],
+              ['5', '1', '5'], 'intr with interrupts')
+        if not sun4d:
+            # The FCode of the display in slot 3
+            out = c.command('0 3 100 memmap dup c@ . 100 free-virtual depth .')
+            assert out.lower().split()[:2] in (['f1', '0'], ['fd', '0']), out
+        c.command('finish-device 0 to my-self device-end')
         # Nothing answers in slot 1
         c.command('1 probe-slot')
         c.command('0 0 " 1,0" 2dup " probe-self" sb $call-method')

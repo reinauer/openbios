@@ -39,11 +39,41 @@
 \ ?? this could be set by the kernel during bootstrap.
 deadbeef constant processor-type ( -- processor-type )
 
-: memmap		non-implemented ;
+\ map-low, but with the space of the address given by the caller
+: memmap ( physoffset space size -- virtual )
+  " map-in" $call-parent
+;
+
 : >physical		non-implemented ;
-: my-params 		non-implemented ;
-: intr			non-implemented ;
-: driver		non-implemented ;
-: group-code		non-implemented ;
+
+: (own-property) ( name-str name-len -- true | prop-addr prop-len false )
+  my-self ?dup if >in.device-node @ else active-package then
+  get-package-property
+;
+
+: my-params ( -- addr len )
+  " params" (own-property) if 0 0 then
+;
+
+\ Creates "intr" out of the CPU level and the vector, and "interrupts" out of
+\ the SBus level, unless the node has it.
+: intr ( sbus-interrupt# vector -- )
+  over sbus-intr>cpu encode-int rot encode-int encode+ " intr" property
+  " interrupts" (own-property) if
+    encode-int " interrupts" property
+  else
+    3drop
+  then
+;
+
+\ The name without the manufacturer
+: driver ( addr len -- )
+  2dup h# 2c left-parse-string 2drop   ( addr len rest-addr rest-len )
+  dup if 2swap then 2drop device-name
+;
+
+\ Self-tests of cards store a number here, for the messages of
+\ memory-test-suite. Ours has none.
+variable group-code
+
 : probe 		non-implemented ;
-: probe-virtual 	non-implemented ;
