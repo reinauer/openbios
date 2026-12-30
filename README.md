@@ -45,6 +45,7 @@ name                      "cpus"
 | `sparc32` | QEMU SPARCstation (sun4m), and SPARCserver 1000 (sun4d) in a changed QEMU, see [its page](Documentation/sun4d.md) |
 | `sun4` | Sun 4/300, so far only in a changed emulator, see [its page](Documentation/sun4c.md#sun-4300) |
 | `sun4c` | Sun SPARCstation 2, IPC, IPX and ELC, so far only in an emulator, see [its page](Documentation/sun4c.md) |
+| `ss5`, `mrcoffee` | ROMs for the Sun SPARCstation 5 and JavaStation-1, so far only in an emulator, see [their page](Documentation/sun4m-rom.md) |
 | `sparc64` | QEMU sun4u |
 | `unix-amd64`, `unix-arm64` | A program for Linux or macOS, to try and develop Forth code |
 
@@ -65,7 +66,8 @@ These systems have been started with it, all but the last one in an emulator:
 | Ubuntu | `amd64`, `riscv64` | Desktop of the live CD; installer |
 | Alpine Linux | `arm64` | Login, network |
 | Debian 13 | `sparc64` | Installer |
-| NetBSD 10.1 | `sparc32`, `sun4`, `sun4c` | Installer |
+| NetBSD 10.1 | `sparc32`, `ss5`, `sun4`, `sun4c` | Installer |
+| NetBSD 10.1 | `mrcoffee` | Kernel starts from the network |
 | OpenBSD | `sparc64` | Kernel starts from SCSI |
 | Solaris 10 | `sparc64` | Installed, login |
 | Mac OS 9.2.1 | `ppc` | Finder from the CD |
@@ -261,6 +263,7 @@ shows how to step through Forth words, at the prompt and with gdb.
 - [Debugging Forth words](Documentation/debugger.md)
 - [VisionFive 2](Documentation/visionfive2.md)
 - [SPARCstations of the sun4c family, and the Sun 4/300](Documentation/sun4c.md)
+- [ROMs for SPARCstation 5 and JavaStation-1](Documentation/sun4m-rom.md)
 - [SPARCserver 1000](Documentation/sun4d.md)
 - [OF Hype](Documentation/OF-Hype/README.md), the hypervisor
 - [Files of the web site](Documentation/website/index.md), with links to the
