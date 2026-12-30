@@ -64,6 +64,7 @@ h# 600 constant /buf
 
 \ DMA controller, 0 on sun4c
 0 value le-dma
+0 value le-dma-base                 \ what the firmware has set up
 
 h# 00000080 constant dma-reset
 h# 00400000 constant dma-tp            \ twisted pair instead of AUI
@@ -81,6 +82,7 @@ true value tp?
   " name" r@ get-package-property 0= if
     drop " ledma" 1+ comp 0= if           \ with the 0 at the end
       " reg" r@ get-package-property 0= if map-reg to le-dma then
+      le-dma if le-dma h# c + rl@ h# ff000000 and to le-dma-base then
     then
   then
   r> drop
@@ -104,8 +106,14 @@ true value tp?
 
 0 value rx-slot
 
-: nic-reset ( -- )
+: chip-reset ( -- )
   4 0 csr!
+;
+
+\ Solaris relies on the address in the DMA controller
+: nic-reset ( -- )
+  chip-reset
+  le-dma if le-dma-base le-dma h# c + rl! then
 ;
 
 : desc-addr! ( flags buf desc -- )
@@ -145,7 +153,7 @@ true value tp?
 
 : le-run ( -- ok? )
   le-dma-setup
-  nic-reset
+  chip-reset
   0 to rx-slot
   #descs 0 do i rx-post loop
   init-block!
