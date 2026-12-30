@@ -761,6 +761,47 @@ def test_rom_exception(t):
         assert 'at 0x78a00000' in out, out[-400:]
 
 
+@case('sun-nvram', 'sparc')
+def test_sun_nvram(t):
+    """The settings of Sun's firmware are used, and not overwritten."""
+    if t.machine.target != 'ss5':
+        raise Skip('only for the ROM of the SPARCstation 5')
+    with t.boot() as c:
+        for line in ('hex 2000 alloc-mem value nv 2000 alloc-mem value now',
+                     'nv 2000 55 fill',
+                     ': s ( str len offs -- ) nv + >r dup r@ c! '
+                     '2dup r@ 1+ swap move nip r> + 1+ 0 swap c! ;',
+                     ': b ( byte offs -- ) nv + c! ;',
+                     ': same? now (arch-nvram-get) now nv 1fd0 comp 0= ;',
+                     '0 1 b 0 50 b ff 5b1 b 22 5b8 b 50 5b9 b 0 5ba b 0 5bb b',
+                     '" disk net" 2a8 s " -v" 3aa s " net" 42c s " " 52e s',
+                     '" " 51 s',
+                     '" 9600,8,n,1,-" 2dup 5bc s 5ce s',
+                     '" keyboard" 769 s " screen:r1280x1024x67" 78b s',
+                     'nv (arch-nvram-put)'):
+            out = c.command(line)
+            assert not BAD.search(out), out
+        assert number(c, 'same?'), 'NVRAM not written'
+        out = c.command('(nvconf-init)')
+        assert 'zapping' not in out and not BAD.search(out), out
+        for name, want in (('boot-device', 'disk net'), ('boot-file', '-v'),
+                           ('output-device', 'screen:r1280x1024x67'),
+                           ('input-device', 'keyboard')):
+            out = c.command('." <" %s type ." >"' % name)
+            assert '<%s>' % want in out, out
+        equal(number(c, 'screen-#rows'), 34, 'rows')
+        assert number(c, 'auto-boot?'), 'auto-boot?'
+        assert number(c, 'same?'), 'NVRAM changed by the import'
+        assert 'not stored' in c.command('setenv boot-file xyz')
+        assert 'xyz' in c.command('printenv boot-file')
+        assert number(c, 'same?'), 'NVRAM changed by setenv'
+        c.command('replace-sun-nvram')
+        assert not number(c, 'same?'), 'NVRAM not replaced'
+        c.command('setenv boot-file abc')
+        out = c.command('(nvconf-init) printenv boot-file')
+        assert 'abc' in out and 'zapping' not in out, out
+
+
 @case('loops')
 def test_loops(t):
     """A loop goes up to a limit below its start, and nothing is done for a

@@ -205,6 +205,7 @@ h# 7f  constant nv-sig-free
   nv-cfg@ 0= if exit then
   nv-cfg@ h# 10 + nv-cfgsz@
   nv-store-cfg-xt ?dup if execute else 2drop then
+  " (keep-nvram?)" find-xt ?dup if execute if exit then then
   nv-data@ (call-arch-nv-put)
 ;
 
@@ -226,12 +227,17 @@ h# 7f  constant nv-sig-free
     scan-nvram if
       leave
     then
-    ." nvram error detected, zapping pram" cr
+    \ The machine may still have the settings of its own firmware
+    false " (foreign-nvram)" find-xt ?dup if
+      nip nv-data@ nv-size@ rot execute
+    then                               ( foreign? )
+    dup 0= if ." nvram error detected, zapping pram" cr then
     zap-nvram
     nv-once? 0= if
       true to nv-once?
       set-defaults-xt ?dup if execute then
     then
+    if " (import-nvram)" find-xt ?dup if execute then then
   loop
   nv-cfg@ if grow-config then
 ;

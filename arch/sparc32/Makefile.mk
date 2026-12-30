@@ -21,6 +21,7 @@ OPENBIOS_SPARC32_DICT_SRCS := \
 	arch/common/sparc.fs \
 	arch/sparc32/platform.fs \
 	arch/sparc32/keyboard.fs \
+	$(if $(CONFIG_MRCOFFEE),,arch/sparc32/sun-nvram.fs) \
 	arch/sparc32/platform-rom.fs
 else
 OPENBIOS_SPARC32_DICT_SRCS := \

@@ -47,6 +47,10 @@
   false
 ;
 
+: device? ( dev-str dev-len name-str name-len -- flag )
+  2swap ascii : left-parse-string 2swap 2drop $=
+;
+
 \ Without a choice by the user: the screen, if there is one with a keyboard,
 \ or the serial port
 : rom-set-console ( -- screen? )
@@ -54,12 +58,12 @@
   \ There is no disk
   boot-device " disk" $= if " net" " boot-device" $set-detected then
 [THEN]
-  output-device " screen" $= input-device " keyboard" $= and if
+  output-device " screen" device? input-device " keyboard" device? and if
     0 " display" iterate-device-type 0<> dup if drop rom-keyboard? then
     0= if
       " ttya" 2dup " input-device" $set-detected
       " output-device" $set-detected
     then
   then
-  output-device " screen" $=
+  output-device " screen" device?
 ;
