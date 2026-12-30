@@ -28,6 +28,7 @@
 #include "iommu.h"
 #include "sun4d.h"
 #include "asm/asi.h"
+#include "arch/sparc32/pgtsrmmu.h"
 
 int qemu_machine_type;
 
@@ -74,6 +75,8 @@ static const struct hwdef hwdefs[] = {
 };
 
 static const struct hwdef *hwdef;
+
+extern struct _console_ops arch_console_ops;
 
 #ifndef CONFIG_SUN4M_ROM
 int memory_bank(unsigned int n, uint32_t *base, uint32_t *size)
@@ -153,6 +156,22 @@ static void platform_init(void)
 static void platform_boot_init(void)
 {
     obp_arg.argv[1] = "";
+}
+
+void rom_exception(unsigned int trap, unsigned long pc, unsigned long npc);
+
+void rom_exception(unsigned int trap, unsigned long pc, unsigned long npc)
+{
+    unsigned int status = srmmu_get_fstatus();
+    unsigned int address = srmmu_get_faddr();
+
+#ifdef CONFIG_DEBUG_CONSOLE
+    init_console(arch_console_ops);
+#endif
+    printk("\nUnhandled Exception 0x%08x\nPC = 0x%08lx NPC = 0x%08lx\n"
+           "Bus error 0x%08x at 0x%08x\nStopping execution\n",
+           trap, pc, npc, status, address);
+    arch_halt();
 }
 
 #define SET_CONSOLE "rom-set-console"
@@ -310,8 +329,6 @@ arch_init( void )
 	bind_func("platform-boot", boot );
 	bind_func("(arch-go)", setup_romvec );
 }
-
-extern struct _console_ops arch_console_ops;
 
 int openbios(void)
 {

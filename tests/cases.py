@@ -747,6 +747,20 @@ def test_display_close(t):
             equal(out.split()[0], want, line)
 
 
+@case('rom-exception', 'sparc')
+def test_rom_exception(t):
+    """An access to nothing says so on the serial line."""
+    if t.machine.target not in ('ss5', 'mrcoffee'):
+        raise Skip('only for a ROM')
+    with t.boot() as c:
+        c.command('hex 78a00000 0 1000 (ofmem-map-io) value none')
+        c.send('none rl@')
+        c.wait(re.compile(b'Stopping execution'), 10)
+        out = c.text()
+        assert re.search('Unhandled Exception 0x000000[02]9', out), out[-400:]
+        assert 'at 0x78a00000' in out, out[-400:]
+
+
 @case('loops')
 def test_loops(t):
     """A loop goes up to a limit below its start, and nothing is done for a

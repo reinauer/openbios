@@ -124,8 +124,11 @@ t_irq14:        TRAP_ENTRY_INTERRUPT(14)            /* IRQ Timer #2             
         .align 4
 __divide_error:
 bug:
-#ifdef CONFIG_SUN4C
-        /* The MMU stays on, so C code can print a message */
+#if defined(CONFIG_SUN4C) || defined(CONFIG_SUN4M_ROM)
+        /*
+         * The MMU stays on, so C code can print a message. Without it, a
+         * ROM image is not where it runs.
+         */
         wr      %g0, 0, %wim
         nop; nop; nop
         mov     %g1, %o0
@@ -136,7 +139,7 @@ bug:
         or      %g1, PSR_PIL, %g1
         wr      %g1, PSR_ET, %psr               ! in the same window
         nop; nop; nop
-        call    sun4c_exception
+        call    rom_exception
          nop
 #else
         /* Dump the exception and its context */

@@ -26,7 +26,7 @@
 
 int qemu_machine_type;
 
-void sun4c_exception(unsigned int trap, unsigned long pc, unsigned long npc);
+void rom_exception(unsigned int trap, unsigned long pc, unsigned long npc);
 
 /* These have one CPU */
 int start_cpu(unsigned int pc, unsigned int context_ptr, unsigned int context,
@@ -50,7 +50,7 @@ static struct _console_ops early_console = {
 	.putchar = early_putchar,
 };
 
-void sun4c_exception(unsigned int trap, unsigned long pc, unsigned long npc)
+void rom_exception(unsigned int trap, unsigned long pc, unsigned long npc)
 {
 	uint32_t error = s4c_control(S4C_SYNC_ERROR);
 	uint32_t va = s4c_control(S4C_SYNC_ERROR + 4);
