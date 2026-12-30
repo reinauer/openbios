@@ -315,3 +315,22 @@ here 1 if " some text" 2drop then 55 c, here - allot
 \ The string is still there when the memory is used for something else
 1 if " left behind" then 2000 alloc-mem dup 2000 58 fill 2000 free-mem
 { " left behind" $= -> true }
+
+testing the distance between the bytes of an FCode program
+create sp-prog 0 c, 8 c, 0 c, 0 c, 0 c, 0 c, 0 c, 9 c, 0 c,
+0 value sp-start
+0 value sp-count
+0 value sp-last
+: sp-read ( addr -- byte )
+  to sp-last
+  sp-count if sp-prog sp-count + c@ else sp-start then
+  sp-count 1+ to sp-count ;
+: sp-load ( start-code -- distance count )
+  to sp-start 0 to sp-count
+  100 ['] sp-read byte-load
+  sp-last 100 - sp-count ;
+{ f0 sp-load -> 0 9 }
+{ f1 sp-load -> 8 9 }
+{ f2 sp-load -> 10 9 }
+{ f3 sp-load -> 20 9 }
+{ fd sp-load -> 8 9 }

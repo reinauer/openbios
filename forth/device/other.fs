@@ -377,37 +377,44 @@ aaaaaaaa constant (memtest-pat2)
   
 \ 5.3.7.6 Start and end.
 
+\ The byte with the start code has been read with a spread of 1. The next one
+\ is the new spread behind it.
+: set-fcode-spread ( spread -- )
+  fcode-stream fcode-spread - over + to fcode-stream
+  to fcode-spread
+  ;
+
 \ Begin program with spread 0 followed by FCode-header.
 : start0 ( -- )
-  0 to fcode-spread
+  0 set-fcode-spread
   offset16
   fcode-header 
   ;
 
 \ Begin program with spread 1 followed by FCode-header.  
 : start1 ( -- )
-  1 to fcode-spread
+  1 set-fcode-spread
   offset16
   fcode-header 
   ;
   
 \ Begin program with spread 2 followed by FCode-header.
 : start2 ( -- )
-  2 to fcode-spread
+  2 set-fcode-spread
   offset16
   fcode-header 
   ;
 
 \ Begin program with spread 4 followed by FCode-header.
 : start4 ( -- )
-  4 to fcode-spread
+  4 set-fcode-spread
   offset16
   fcode-header 
   ;
  
 \ Begin program with spread 1 followed by FCode-header. 
 : version1 ( -- )
-  1 to fcode-spread
+  1 set-fcode-spread
   false to ?fcode-offset16
   fcode-header 
   ;
