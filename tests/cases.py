@@ -1211,6 +1211,10 @@ def test_sun_label(t, kind):
         check_partitions(c, {'': 'PART1', '0': 'PART1', 'a': 'PART1',
                              '1': 'PART2', 'b': 'PART2', 'd': 'PART3',
                              'c': None, 'h': None})
+        # A unit address with a comma, as in sd@3,0
+        path = re.search(r'^disk +(/[^\s:]+)', c.command('devalias'), re.M)
+        out = c.command('dir %s:b,\\' % path.group(1))
+        assert 'part2' in out.lower(), out
 
 
 @case('boot-block-fs', 'sparc', params=lambda m: m.disks[:1])

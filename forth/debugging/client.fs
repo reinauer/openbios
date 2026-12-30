@@ -404,11 +404,12 @@ variable loader-list
 
 \ Split a device-specifier into the device and the path on its filesystem.
 \ The "," behind the device arguments tells disk-label to look for a
-\ filesystem; "hd:,\dir", "hd:\dir", "hd:" and "hd" are all accepted.
+\ filesystem; "hd:,\dir", "hd:\dir", "hd:" and "hd" are all accepted. A ","
+\ in front of the ":" belongs to a unit address, as in "sd@3,0:a,\dir".
 : (dir-split) ( str len -- )
   to dir-len to dir-str
   dir-len 2 + alloc-mem to dir-dev
-  0 to dir-pos ascii , (dir-scan)
+  0 to dir-pos ascii : (dir-scan) ascii , (dir-scan)
   dir-pos dir-len u< if
     dir-pos dup 1+ to dir-pos          ( dev-len )
     dir-str dir-dev 2 pick move to dir-dev-len
