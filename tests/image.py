@@ -248,8 +248,8 @@ def sun(parts, heads=16, sectors=63):
     return bytes(label).ljust(cylinder * SECTOR, b'\0') + bytes(body)
 
 
-def ext2(label='', kib=256):
-    """An ext2 volume with an empty root directory."""
+def ext2(label='', kib=256, name=None):
+    """An ext2 volume with an empty root directory, or with one name in it."""
     size, inodes, root = 1024, 16, 7
     free = kib - 1 - root
     out = bytearray(kib * size)
@@ -271,6 +271,11 @@ def ext2(label='', kib=256):
     struct.pack_into('<IHBB4s', out, root * size, 2, 12, 1, 2, b'.')
     struct.pack_into('<IHBB4s', out, root * size + 12, 2, size - 12, 2, 2,
                      b'..')
+    if name:
+        entry = root * size + 12
+        struct.pack_into('<H', out, entry + 4, 12)
+        struct.pack_into('<IHBB', out, entry + 12, 2, size - 24, len(name), 2)
+        out[entry + 20:entry + 20 + len(name)] = name.encode()
     return bytes(out)
 
 

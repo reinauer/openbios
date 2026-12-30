@@ -116,6 +116,10 @@ def run_source(console, path):
 @case('forth')
 def test_forth(t):
     with t.boot() as c:
+        if t.machine.target == 'mrcoffee':
+            # There is only room for some of it
+            run_source(c, os.path.join(ROOT, 'forth/bootstrap/hayes.fs'))
+            return
         run_source(c, os.path.join(ROOT, 'forth/bootstrap/hayes.fs'))
         run_source(c, os.path.join(HERE, 'forth/ieee1275.fs'))
         run_source(c, os.path.join(HERE, 'forth/devices.fs'))
@@ -736,6 +740,8 @@ def test_tree(t):
 def test_dictionary_full(t):
     """A full dictionary is an error and does not damage the names behind it."""
     with t.boot() as con:
+        if t.machine.target == 'mrcoffee':
+            raise Skip('a small dictionary')
         left = con.command('hex d-end @ here - 10000 < .')
         assert ' 0 ' in left, left
         con.command('variable old-dp  here old-dp !')
@@ -1197,7 +1203,10 @@ def test_mbr(t, kind):
 
 @case('sun-label', 'sparc', params=lambda m: m.disks[:1])
 def test_sun_label(t, kind):
-    disk = image.sun([(2, FILES[0]), (4, FILES[1]), None, (8, FILES[2])])
+    files = FILES
+    if t.machine.target == 'ss5':       # no FAT in this ROM
+        files = [image.ext2(name='PART%d' % n) for n in range(1, 4)]
+    disk = image.sun([(2, files[0]), (4, files[1]), None, (8, files[2])])
     with t.boot(t.disk(kind, disk)) as c:
         check_partitions(c, {'': 'PART1', '0': 'PART1', 'a': 'PART1',
                              '1': 'PART2', 'b': 'PART2', 'd': 'PART3',
@@ -1408,6 +1417,10 @@ def test_gpt(t, kind):
         number(c, 'bb 200 " read" dk $call-method')
         out = c.command('bb 8 type')
         assert 'EFI PART' in out, out
+
+
+def has_menu(c):
+    return number(c, '" /packages/boot-menu" find-dev if drop 1 else 0 then')
 
 
 def nics(machine):
@@ -2202,7 +2215,7 @@ def test_secure_page(t, kind):
     lines += find + ['2drop false ;', 'decimal']
 
     with t.boot(t.disk(kind, disk)) as c:
-        if 'defined' in c.command("' setup drop"):
+        if not has_menu(c):
             raise Skip('no boot menu')
 
         def press(key):
@@ -3997,7 +4010,7 @@ def test_platform_options(t, kind):
             assert not BAD.search(out), out
 
     with t.boot(flash) as c:
-        if 'defined' in c.command("' setup drop"):
+        if not has_menu(c):
             raise Skip('no boot menu')
         start_machine(c)
         out = setup(c, [])
@@ -4435,6 +4448,8 @@ SPARC_CPUS = {
 @case('sparc-cpus', 'sparc')
 def test_sparc_cpus(t):
     """The properties of the CPUs fit the CPU type and number."""
+    if t.machine.target not in SPARC_CPUS:
+        raise Skip('only one CPU')
     args, name, numbers, props = SPARC_CPUS[t.machine.target]
     number_prop = 'mid' if t.machine.target == 'sparc32' else 'upa-portid'
     if t.machine.name in ('sparc64-schizo', 'sparc64-tomatillo'):
@@ -4612,6 +4627,8 @@ def test_menu_leave(t, word):
         if 'yes' not in c.command('" screen" find-dev '
                                   '[if] drop ." y" ." es" [then]'):
             raise Skip('no display')
+        if not has_menu(c):
+            raise Skip('no boot menu')
         c.command('0 value lines 0 value helps '
                   ':noname helps 1+ to helps ; DIAG-initializer')
         # Not every machine has its serial console at ttya
@@ -4746,7 +4763,7 @@ def test_setup_list(t):
     """Without a display, setup is a list with numbers. A setting is changed
     there, and changed back."""
     with t.boot() as c:
-        if 'defined' in c.command("' setup drop"):
+        if not has_menu(c):
             raise Skip('no boot menu')
 
         def ask(keys):
@@ -4784,6 +4801,8 @@ def test_setup_screen(t):
         if 'yes' not in c.command('" screen" find-dev '
                                   '[if] drop ." y" ." es" [then]'):
             raise Skip('no display')
+        if not has_menu(c):
+            raise Skip('no boot menu')
         serial = c.command('output-device type')
         serial = re.search(r'(/\S+?|ttya) +ok', serial).group(1)
 

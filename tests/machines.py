@@ -62,6 +62,9 @@ class Machine:
 ELF = '-kernel {}/openbios-builtin.elf'
 BIOS = '-bios {}/openbios-builtin.elf'
 SPARC = BIOS + ' -prom-env auto-boot?=false'
+# A ROM image, which has to find out everything about the machine
+ROM = ('-bios {}/openbios-%s.rom -prom-env auto-boot?=false '
+       '-prom-env input-device=ttya -prom-env output-device=ttya')
 PPC = '-bios {}/openbios-qemu.elf -prom-env auto-boot?=false'
 
 MACHINES = [
@@ -110,7 +113,12 @@ MACHINES = [
             nics=('sungem', 'e1000', 'rtl8139')),
     Machine('sparc32-ss5', 'sparc32', 'sparc', '-M SS-5 -m 128', SPARC,
             'sparc', big=True, disks=('sbus',), nics=('lance',)),
-    # QEMU itself does not have this one
+    Machine('ss5-rom', 'ss5', 'sparc', '-M SS-5 -m 64', ROM % 'ss5',
+            'sparc', big=True, disks=('sbus',), nics=('lance',)),
+    # QEMU itself does not have these two
+    Machine('mrcoffee', 'mrcoffee', 'sparc', '-M JavaStation-1 -m 16',
+            ROM % 'mrcoffee', 'sparc', big=True, disks=(), nics=('lance',),
+            released=False),
     Machine('sparc32-ss1000', 'sparc32', 'sparc', '-M SS-1000 -m 128', SPARC,
             'sparc', big=True, disks=('sbus',), released=False),
     Machine('sparc64-sun4u', 'sparc64', 'sparc64', '-M sun4u -m 256', SPARC,
@@ -154,6 +162,7 @@ def find_objdir(root, target):
         for d in sorted(glob.glob(os.path.join(root, pat))):
             if (glob.glob(d + '/openbios-builtin.elf') or
                     glob.glob(d + '/openbios-sbi.elf') or
-                    glob.glob(d + '/openbios-qemu.elf')):
+                    glob.glob(d + '/openbios-qemu.elf') or
+                    glob.glob(d + '/openbios-%s.rom' % target)):
                 return os.path.abspath(d)
     return None

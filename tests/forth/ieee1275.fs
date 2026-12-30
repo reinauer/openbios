@@ -261,7 +261,7 @@ i3 to my-self  5 instance value i4  6 to i4  0 to my-self
 { " /test-node" " thrice" execute-device-method -> false }
 { 0 0 " no-such-package" $open-package -> 0 }
 { " no-such-package" find-package -> false }
-{ " disk-label" find-package nip -> true }
+{ " deblocker" find-package nip -> true }
 : t-self my-self ;
 { t-self -> 0 }
 
