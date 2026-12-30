@@ -34,6 +34,7 @@ drv-fcode-$(CONFIG_DRIVER_E1000)      += net/e1000.fs:pci8086,100c:pci8086,100e:
 drv-fcode-$(CONFIG_DRIVER_RTL8139)    += net/rtl8139.fs:pci10ec,8139
 drv-fcode-$(CONFIG_DRIVER_RTL8168)    += net/rtl8168.fs:pci10ec,8161:pci10ec,8168
 drv-fcode-$(CONFIG_DRIVER_HME)        += net/hme.fs:SUNW,hme
+drv-fcode-$(CONFIG_DRIVER_LE)         += net/le.fs:le
 drv-fcode-$(CONFIG_DRIVER_IWM)        += net/iwm.fs:pci8086,95a:pci8086,95b
 drv-fcode-$(CONFIG_DRIVER_HDA)        += audio/hda.fs:pciclass,0403
 drv-fcode-$(CONFIG_DRIVER_HDA_DSP)    += audio/hda-dsp.fs:pci8086,9d71:pci8086,9d70
@@ -96,7 +97,7 @@ $(filter $(addprefix $(ODIR)/fcode/,nvme.fc sdmmc.fc),$(FCODE_FILES)): \
 	$(SRCDIR)/drivers/storage/pci-disk.fs
 $(filter $(addprefix $(ODIR)/fcode/,ich-spi.fc cfi-flash.fc smm-flash.fc),$(FCODE_FILES)): \
 	$(SRCDIR)/drivers/flash/nor-flash.fs $(SRCDIR)/drivers/flash/option-store.fs
-$(filter $(addprefix $(ODIR)/fcode/,sungem.fc hme.fc e1000.fc rtl8139.fc rtl8168.fc iwm.fc usbecm.fc),$(FCODE_FILES)): \
+$(filter $(addprefix $(ODIR)/fcode/,sungem.fc hme.fc le.fc e1000.fc rtl8139.fc rtl8168.fc iwm.fc usbecm.fc),$(FCODE_FILES)): \
 	$(SRCDIR)/drivers/net/pci-nic.fs $(SRCDIR)/drivers/net/pci-nic-methods.fs
 $(filter $(ODIR)/fcode/hda%.fc,$(FCODE_FILES)): \
 	$(SRCDIR)/drivers/net/pci-nic.fs $(SRCDIR)/drivers/audio/hda-stream.fs \

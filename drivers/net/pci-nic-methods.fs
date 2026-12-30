@@ -14,8 +14,8 @@ overload
 
 : open ( -- flag )
   nic-open? 0= if
-    nic-regs 0= if false exit then
     nic-bus-master
+    nic-regs 0= if false exit then
     my-self to nic-self
     nic-start dup to nic-open?
     0= if nic-free false exit then

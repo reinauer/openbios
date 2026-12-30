@@ -754,6 +754,7 @@ headerless
   le-node-new? if
     install-child-dma
   then
+  " le" run-fcode-module drop
   le-node-new? leave-child
   le-dma-new? leave-child
 ;
@@ -823,6 +824,7 @@ headerless
     5 encode-int 0 encode-int encode+ " intr" property
     4 encode-int " interrupts" property
     install-child-dma
+    " le" run-fcode-module drop
   finish-device
 ;
 

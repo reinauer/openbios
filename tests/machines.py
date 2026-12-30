@@ -35,8 +35,8 @@ class Machine:
     def nic_args(self, model, tftp, bootfile, user=None):
         """USER is a network to use in place of QEMU's own."""
         user = user or 'user,id=n,tftp=%s,bootfile=%s' % (tftp, bootfile)
-        if model == 'sungem':           # on the board
-            return ['-nic', user + ',model=sungem']
+        if model in ('sungem', 'lance'):        # on the board
+            return ['-nic', user + ',model=' + model]
         bus = ',bus=' + self.pci_bus if self.pci_bus else ''
         if model.startswith('usb-net'):
             hub = model == 'usb-net-hub'
@@ -109,7 +109,7 @@ MACHINES = [
             'pci mac newworld', 64, big=True,
             nics=('sungem', 'e1000', 'rtl8139')),
     Machine('sparc32-ss5', 'sparc32', 'sparc', '-M SS-5 -m 128', SPARC,
-            'sparc', big=True, disks=('sbus',)),
+            'sparc', big=True, disks=('sbus',), nics=('lance',)),
     # QEMU itself does not have this one
     Machine('sparc32-ss1000', 'sparc32', 'sparc', '-M SS-1000 -m 128', SPARC,
             'sparc', big=True, disks=('sbus',), released=False),

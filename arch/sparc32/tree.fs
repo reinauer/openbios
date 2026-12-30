@@ -111,6 +111,10 @@ new-device
   " ledma" device-name
   h# 3f encode-int " burst-sizes" property
   external
+  : open true ;
+  : close ;
+  : map-in " map-in" $call-parent ;
+  : map-out " map-out" $call-parent ;
   : encode-unit encode-unit-sbus ;
   : decode-unit decode-unit-sbus ;
   : dma-alloc " dma-alloc" $call-parent ;
