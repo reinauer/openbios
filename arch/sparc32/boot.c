@@ -10,6 +10,7 @@
 #include "libopenbios/ofmem.h"
 #include "libopenbios/sys_info.h"
 #include "openprom.h"
+#include "romvec.h"
 #include "boot.h"
 #include "context.h"
 
@@ -61,6 +62,9 @@ void setup_romvec(void)
 	static char bootpathbuf[128], bootargsbuf[128], buf[128];
 	static char stdinbuf[128], stdoutbuf[128];
 	struct linux_mlist_v0 **pp;
+
+	/* The console has been opened after init_openprom() */
+	romvec_update();
 
 	/* Get the stdin and stdout paths */
 	chosen = find_dev("/chosen");
