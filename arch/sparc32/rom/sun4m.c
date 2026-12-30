@@ -263,6 +263,8 @@ void rom_main(void)
 		put_string(" MHz\n");
 	}
 
+	*(volatile uint32_t *)SBUS_ARBITER = SBUS_ALL;
+
 	/* The data cache would hide what the memory does */
 	info.magic = ROM_INFO_MAGIC;
 	for (base = 0; base < ROM_MAX_BANKS * BANK_SIZE; base += BANK_SIZE) {

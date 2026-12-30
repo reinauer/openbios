@@ -13,6 +13,11 @@
 /* Where this program runs, after it has left the ROM */
 #define RAM_START	0x4000
 
+/* Who may use the SBus for DMA: the slots, SCSI and Ethernet. Nobody, after
+ * power-on. */
+#define SBUS_ARBITER	0x10002000
+#define SBUS_ALL	0x001f0000
+
 /* On the board */
 #define AUXIO		0x71900000
 #define COUNTER		0x71d10004	/* bit 9 changes every 500 ns */
