@@ -59,6 +59,7 @@ h# 10       constant dma-reg-size
 h# f0000000 constant dma-device-id
 h# 00000100 constant dma-st-write
 h# 00000200 constant dma-enable
+h# 00000080 constant dma-reset               \ of the SCSI controller, too
 h# 00000040 constant dma-drain
 h# 00000020 constant dma-invalidate
 h# 00000001 constant dma-intr
@@ -82,6 +83,7 @@ h# 02625a00 constant esp-clk-freq
 h# 58       constant esp-scsi-opts
 h# 24       constant esp-intr-val
 d# 1000000  constant esp-irq-timeout
+d# 10000    constant esp-irq-msecs           \ that many tries take minutes on real hardware
 
 headerless
 
@@ -368,18 +370,20 @@ false value sun4d?
 \ does not show an interrupt there, but the DMA controller does. Read the
 \ status only when the interrupt is there: it can change up to that moment.
 : esp-wait-irq ( -- intr | 0 )
-  0
+  0 get-msecs                          ( intr start )
   esp-irq-timeout 0 do
     esp-status esp-reg@ esp-stat-intr and 0<>
     dma-cond-reg dma-reg@ dma-intr and 0<> or if
       esp-status esp-reg@ to cmd-stat
       esp-intrpt esp-reg@
       dup esp-intr-bserv esp-intr-fdone or esp-intr-dc or and if
-        nip leave
+        rot drop swap leave
       then
       drop
     then
+    get-msecs over - esp-irq-msecs > if leave then
   loop
+  drop
 ;
 
 \ Forget what an earlier transfer has left
@@ -402,6 +406,13 @@ false value sun4d?
 \ A target that does not exist does not answer for 250 ms. The timeout counts
 \ 8192 times the clock factor, which stands for 5 MHz.
 : esp-reset ( -- )
+  \ After power-on nobody has done that for us
+  dma-cond-reg dma-reg@ dma-reset or dma-cond-reg dma-reg!
+  1 ms
+  dma-cond-reg dma-reg@ dma-reset dma-enable or invert and
+  dma-cond-reg dma-reg!
+  1 ms
+
   esp-cmd-rc esp-cmd esp-reg!
   esp-cmd-nop esp-cmd-dma or esp-cmd esp-reg!
   " clock-frequency" cur-phandle get-package-property if
