@@ -767,16 +767,26 @@ def test_sun_nvram(t):
     if t.machine.target != 'ss5':
         raise Skip('only for the ROM of the SPARCstation 5')
     with t.boot() as c:
+        def show(name):
+            return c.command('." <" %s type ." >"' % name)
+
+        def replace(key):
+            start = len(c.log)
+            c.send('replace-sun-nvram')
+            c.wait(re.compile(rb'NVRAM \[y/n\]\? $'), 10, start)
+            c.command(key)
+
         for line in ('hex 2000 alloc-mem value nv 2000 alloc-mem value now',
-                     'nv 2000 55 fill',
+                     'nv 2000 0 fill nv 5e4 + 184 55 fill',
                      ': s ( str len offs -- ) nv + >r dup r@ c! '
                      '2dup r@ 1+ swap move nip r> + 1+ 0 swap c! ;',
                      ': b ( byte offs -- ) nv + c! ;',
                      ': same? now (arch-nvram-get) now nv 1fd0 comp 0= ;',
                      '0 1 b 0 50 b ff 5b1 b 22 5b8 b 50 5b9 b 0 5ba b 0 5bb b',
+                     '7 5b3 b 1 5b7 b ff 5e0 b ff 5e2 b',
                      '" disk net" 2a8 s " -v" 3aa s " net" 42c s " " 52e s',
-                     '" " 51 s',
-                     '" 9600,8,n,1,-" 2dup 5bc s 5ce s',
+                     '" " 51 s " 541230" 29e s',
+                     '" 19200,8,n,1,-" 5bc s " 9600,8,n,1,-" 5ce s',
                      '" keyboard" 769 s " screen:r1280x1024x67" 78b s',
                      'nv (arch-nvram-put)'):
             out = c.command(line)
@@ -786,20 +796,45 @@ def test_sun_nvram(t):
         assert 'zapping' not in out and not BAD.search(out), out
         for name, want in (('boot-device', 'disk net'), ('boot-file', '-v'),
                            ('output-device', 'screen:r1280x1024x67'),
-                           ('input-device', 'keyboard')):
-            out = c.command('." <" %s type ." >"' % name)
+                           ('input-device', 'keyboard'),
+                           ('ttya-mode', '19200,8,n,1,-'),
+                           ('sbus-probe-list', '541230'), ('nvramrc', '')):
+            out = show(name)
             assert '<%s>' % want in out, out
         equal(number(c, 'screen-#rows'), 34, 'rows')
         assert number(c, 'auto-boot?'), 'auto-boot?'
+        assert 'see .sun-nvram' in c.command('(nvram-note)')
+        assert 'uses all settings' in c.command('.sun-nvram')
         assert number(c, 'same?'), 'NVRAM changed by the import'
         assert 'not stored' in c.command('setenv boot-file xyz')
         assert 'xyz' in c.command('printenv boot-file')
         assert number(c, 'same?'), 'NVRAM changed by setenv'
-        c.command('replace-sun-nvram')
+
+        # Settings that we do not use, and a script
+        for line in ('1 4e b 6 5b3 b ff 29d b " fast" 5bc s " 9" 29e s',
+                     ': rc " probe-all"(0a)banner" ; rc nip u.',
+                     'rc nv 1dd6 + over - swap move 0 29b b 10 29c b',
+                     '0 1dd6 b 10 1dd7 b',
+                     'nv (arch-nvram-put) set-defaults (nvconf-init)'):
+            out = c.command(line)
+            assert not BAD.search(out), out
+        out = c.command('.sun-nvram')
+        for want in (r'security-mode +command', r'scsi-initiator-id +6',
+                     r'use-nvramrc\? +true', r'ttya-mode +not valid',
+                     r'sbus-probe-list +not valid', r'probe-all\s+banner\s'):
+            assert re.search(want, out), (want, out)
+        assert 'did not run' in c.command('(nvram-note)')
+        assert 'banner' in c.command('nvramrc type')
+        assert not number(c, 'use-nvramrc?'), 'nvramrc is on'
+        replace('n')
+        assert number(c, 'same?'), 'NVRAM replaced without a yes'
+        replace('y')
         assert not number(c, 'same?'), 'NVRAM not replaced'
-        c.command('setenv boot-file abc')
+        assert 'no settings' in c.command('.sun-nvram')
+        assert 'not stored' not in c.command('setenv boot-file abc')
         out = c.command('(nvconf-init) printenv boot-file')
         assert 'abc' in out and 'zapping' not in out, out
+        assert 'disk net' in show('boot-device')
 
 
 @case('loops')

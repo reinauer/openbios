@@ -142,7 +142,10 @@ variable QUIESCE-list
     then
   then
 
-  boot-colors? (stdout-display?) and 0= if (run-diag) then
+  boot-colors? (stdout-display?) and 0= if
+    s" (nvram-note)" $find if execute else 2drop then
+    (run-diag)
+  then
 
   s" (secure-restore)" $find if execute else 2drop then
   s" (security-init)" $find if execute else 2drop then
