@@ -1336,11 +1336,12 @@ h# 8002 to (fw-cfg-h-key)
 h# 8000 to (fw-cfg-d-key)
 [THEN]
 
-: setup-video ( -- )
-  d# 800 to openbios-video-width
-  d# 600 to openbios-video-height
-  d# 8   to depth-bits
-  d# 800 to line-bytes
+\ The size is for machines where QEMU does not tell another one
+: (setup-video) ( width height -- )
+  to openbios-video-height
+  dup to openbios-video-width
+  to line-bytes
+  d# 8 to depth-bits
 
   (fw-cfg-video?) if
     s" fw-cfg-read-i16" $find if
@@ -1374,4 +1375,8 @@ h# 8000 to (fw-cfg-d-key)
     r> base !
   then
   active-package! to my-self
+;
+
+: setup-video ( -- )
+  d# 800 d# 600 (setup-video)
 ;
