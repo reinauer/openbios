@@ -278,10 +278,11 @@ init_mmu(void)
  * from fef00000 to ffbfffff, and the Forth system is there. All of them keep
  * the image from ffd00000 on, with this code.
  *
- * So use our page tables during the call. The last 16 MB are ours, and the
- * addresses below are what the caller has there.
+ * So use our page tables during the call. The last 16 MB and those with the
+ * heap are ours, and the other addresses are what the caller has there.
  */
 #define CLIENT_PGDS (SRMMU_PTRS_PER_PGD - 1)
+#define HEAP_PGD    (HEAP_VIRT(0) >> SRMMU_PGDIR_SHIFT)
 
 static unsigned long client_table;
 static int client_context;
@@ -335,8 +336,10 @@ client_enter(void)
     if ((ptd & SRMMU_ET_MASK) != SRMMU_ET_PTD)
         return 0;
     pgd = (ptd & 0xfffffff0) << 4;
-    for (i = 0; i < CLIENT_PGDS; i++)
-        l1[i] = phys_read(pgd + i * sizeof(uint32_t));
+    for (i = 0; i < CLIENT_PGDS; i++) {
+        if (i != HEAP_PGD)
+            l1[i] = phys_read(pgd + i * sizeof(uint32_t));
+    }
 
     client_table = table;
     client_context = context;

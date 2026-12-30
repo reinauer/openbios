@@ -22,6 +22,7 @@
 #include "psr.h"
 #define NO_QEMU_PROTOS
 #include "arch/common/fw_cfg.h"
+#include "libc/vsprintf.h"
 #include "arch/sparc32/ofmem_sparc32.h"
 #include "arch/sparc32/rominfo.h"
 #include "iommu.h"
@@ -186,6 +187,8 @@ static void platform_init(void)
 /* What QEMU has loaded, and its settings for booting */
 static void platform_boot_init(void)
 {
+    /* A kernel reads it. It does not have the heap in its page tables. */
+    static char kernel_args[1024];
     const char *cmdline;
 
     kernel_size = fw_cfg_read_i32(FW_CFG_KERNEL_SIZE);
@@ -197,7 +200,8 @@ static void platform_boot_init(void)
     }
 
     cmdline = (const char *) fw_cfg_read_i32(FW_CFG_KERNEL_CMDLINE);
-    obp_arg.argv[1] = strdup(cmdline ? cmdline : "");
+    snprintf(kernel_args, sizeof(kernel_args), "%s", cmdline ? cmdline : "");
+    obp_arg.argv[1] = kernel_args;
 
     initrd_size = fw_cfg_read_i32(FW_CFG_INITRD_SIZE);
     if (initrd_size) {
@@ -349,7 +353,7 @@ int openbios(void)
 	printk("initializing memory...");
 #endif
 
-	init_memory(OF_CODE_START - HEAP_SIZE, HEAP_SIZE);
+	init_memory(HEAP_VIRT(HEAP_SIZE), HEAP_SIZE);
 
 #ifdef CONFIG_DEBUG_BOOT
 	printk("done\n");

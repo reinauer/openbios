@@ -19,6 +19,15 @@
 #define OF_CODE_START 0xffd00000
 #define OFMEM_VIRT_TOP 0xffff0000
 
+/* The heap of C and Forth. With the reference MMU it has 16 MB of addresses
+ * for itself, below all kernels: Solaris 2.6 uses those under the image for its
+ * own mappings, and it panics if it finds one of ours there. */
+#ifdef CONFIG_SUN4C
+#define HEAP_VIRT(size) (OF_CODE_START - (size))
+#else
+#define HEAP_VIRT(size) 0xd0000000
+#endif
+
 /* In mmu-srmmu.c or mmu-sun4c.c: memory that nobody else can have */
 void ofmem_claim_reserved(void);
 

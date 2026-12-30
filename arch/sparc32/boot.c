@@ -60,7 +60,7 @@ void setup_romvec(void)
 	phandle_t chosen;
 	char *prop, *id, *name;
 	static char bootpathbuf[128], bootargsbuf[128], buf[128];
-	static char stdinbuf[128], stdoutbuf[128];
+	static char stdinbuf[128], stdoutbuf[128], resolved[256];
 	struct linux_mlist_v0 **pp;
 
 	/* The console has been opened after init_openprom() */
@@ -82,10 +82,14 @@ void setup_romvec(void)
 	prop = get_property(chosen, "bootargs", &proplen);
 	strncpy(bootargsbuf, prop, proplen);	
 
-	/* Set bootpath pointer used in romvec table to the bootpath */
+	/* Set bootpath pointer used in romvec table to the bootpath. A kernel
+	   does not have the heap in its page tables, but it has the image. */
         push_str(bootpathbuf);
         fword("pathres-resolve-aliases");
-        bootpath = pop_fstr_copy();
+        name = pop_fstr_copy();
+        snprintf(resolved, sizeof(resolved), "%s", name ? name : bootpathbuf);
+        free(name);
+        bootpath = resolved;
         printk("bootpath: %s\n", bootpath);
 
 	/* Now do some work to get hold of the target, partition etc. */
