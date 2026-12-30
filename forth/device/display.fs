@@ -1048,7 +1048,23 @@ defer fb8-invertrect
 ;
 
 
+\ Cards of Sun have a logo of their own. They draw it instead of the logo that
+\ they get when that is the one of Sun, which they know by these four bytes.
+\ So the banner gives them this copy of our logo.
+0 value (signed-logo)
+
+: (sign-logo) ( -- addr )
+  (signed-logo) 0= if
+    200 alloc-mem to (signed-logo)
+    (romlogo-64x64) (signed-logo) 200 move
+    bfdfdfe7 lbsplit (signed-logo) 92 + 4 bounds do i c! loop
+  then
+  (signed-logo)
+;
+
 : fb8-draw-logo ( line# addr width height -- )
+  \ The card does not want its own, so use the logo without the four bytes
+  2 pick (signed-logo) = if rot drop (romlogo-64x64) -rot then
   >r >r >r
   char-height * window-top +
   line-bytes *
@@ -1061,6 +1077,12 @@ defer fb8-invertrect
     logo-color default-bg-color
   then
   fb8-blitmask
+;
+
+\ Did the card replace the function that draws the logo?
+: (card-logo?) ( -- flag )
+  ['] draw-logo behavior
+  dup ['] fb8-draw-logo <> swap ['] fb1-draw-logo <> and
 ;
 
 0 value cl-ih

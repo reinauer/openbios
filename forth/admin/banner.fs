@@ -290,11 +290,12 @@ create (net-path) d# 128 allot
 ;
 
 : (banner-logo) ( -- addr len )
-  oem-logo? if oem-logo else builtin-logo then
+  oem-logo? if oem-logo exit then
+  builtin-logo (card-logo?) if 2drop (sign-logo) h# 200 then
 ;
 
 : (can-color-logo?) ( ih -- w h true | false )
-  oem-logo? if drop false exit then
+  oem-logo? (card-logo?) or if drop false exit then
   depth-bits d# 8 < if drop false exit then
   >r
   (color-logo-info) 0= if r> drop false exit then

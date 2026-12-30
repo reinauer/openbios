@@ -3720,6 +3720,26 @@ def test_one_bit_screen(t, width):
         equal(c.command('depth .').split()[0], '0', 'stack depth')
 
 
+@case('card-logo')
+def test_card_logo(t):
+    """A card that can draw a logo gets a chance to show its own one, which it
+    does for the logo of Sun. The normal function still gets our logo."""
+    with t.boot() as c:
+        if 'yes' not in c.command('" screen" find-dev '
+                                  '[if] drop ." y" ." es" [then]'):
+            raise Skip('no display')
+        serial = c.command('output-device type')
+        serial = re.search(r'(/\S+?|ttya) +ok', serial).group(1)
+        c.command('0 value seen  0 value lines  : card-draw-logo '
+                  '2drop 92 + 4 bounds do seen 8 lshift i c@ or to seen loop '
+                  'to lines ;')
+        c.command(': try " screen" output [\'] card-draw-logo to draw-logo '
+                  'banner " %s" output ;' % serial)
+        c.command('try')
+        equal(number(c, 'seen ffffffff and') & 0xffffffff, 0xbfdfdfe7, 'logo')
+        equal(c.command('depth .').split()[0], '0', 'stack depth')
+
+
 @case('display-instance')
 def test_display_instance(t):
     """The instance to draw with is one that is still open, also after the
