@@ -37,6 +37,7 @@
 #define TABLES_SIZE	0x2000		/* arch/sparc32/entry.S, too */
 
 extern const uint8_t _payload[];
+extern uint8_t _ram_end[];
 void set_pcr(uint32_t value);
 void spin(unsigned int blocks);
 void rom_enter(uint32_t entry, struct rom_info *info, uint32_t contexts,
@@ -277,6 +278,11 @@ void rom_main(void)
 	if (!info.num_banks || info.bank[0].base)
 		halt("No memory in the first bank\n");
 	set_pcr(pcr | PCR_AC | PCR_IE | PCR_DE);
+
+	/* Before and behind this program, too: with the other parity there is
+	 * an error when a kernel enables the check */
+	clear(0, RAM_START);
+	clear((uint32_t)_ram_end, UNPACK_AT - (uint32_t)_ram_end);
 
 	put_string("Memory:");
 	for (i = 0; i < info.num_banks; i++) {
