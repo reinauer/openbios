@@ -489,6 +489,7 @@ VARIABLE KDN-HDR
 
 VARIABLE SEE-HDR
 VARIABLE SEE-IND
+: SEE-HEX (: u:int -- ) BASE-VAR @ SWAP HEX U. BASE-VAR ! ;
 : SEE-NL (: -- ) CR SEE-IND @ 2* SPACES ;
 
 : SEE (: -- )
@@ -496,7 +497,7 @@ VARIABLE SEE-IND
   SEE-HDR !
   SEE-HDR @ HDR-FLAGS + @ FLG-PRIM AND 0<> IF
     ." PRIMITIVE " SEE-HDR @ HDR-NAMEPTR + @ SEE-HDR @ HDR-NLEN + @ TYPE
-    ."  (native " HOOK-ARCH-NAME TYPE ."  at $" HEX SEE-HDR @ HDR-XT + @ U. DECIMAL ." )" CR
+    ."  (native " HOOK-ARCH-NAME TYPE ."  at $" SEE-HDR @ HDR-XT + @ SEE-HEX ." )" CR
     EXIT
   THEN
   ." : " SEE-HDR @ HDR-NAMEPTR + @ SEE-HDR @ HDR-NLEN + @ TYPE SPACE
@@ -539,7 +540,7 @@ VARIABLE SEE-IND
     R> DROP
   LOOP DROP
   ." ;" CR
-  ." \ Native " HOOK-ARCH-NAME TYPE ."  code at $" HEX SEE-HDR @ HDR-XT + @ U. DECIMAL
+  ." \ Native " HOOK-ARCH-NAME TYPE ."  code at $" SEE-HDR @ HDR-XT + @ SEE-HEX
   ." (" SEE-HDR @ HDR-CLEN + @ . ." bytes, IR ops: " SEE-HDR @ HDR-IRLEN + @ . ." )" CR ;
 
 : GEN-WHY3 (: out-a:addr out-u:int -- )

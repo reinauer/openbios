@@ -4714,6 +4714,14 @@ def test_sparc_client(t, cpus):
         c.wait(re.compile(rb'back\|'), 10)
 
 
+@case('see-base')
+def test_see_base(t):
+    """"see" does not change the number base."""
+    with t.boot() as c:
+        c.command('hex see dup see stdin', 20)
+        assert ' 10 ' in c.command('d# 16 .').split(' .', 1)[-1]
+
+
 @case('sparc-client-map', 'sparc')
 def test_sparc_client_map(t):
     """The firmware chooses the address of a mapping if the kernel gives 0."""
