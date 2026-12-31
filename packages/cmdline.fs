@@ -26,6 +26,7 @@ d# 15  constant hist-mask
 ;
 
 " print-prompt" find-xt value print-prompt-xt
+" prompt-key"   find-xt value prompt-key-xt
 " print-status" find-xt value print-status-xt
 " (check-command-security)" find-xt value check-sec-xt
 " terminate?"   find-xt value terminate-xt
@@ -712,7 +713,9 @@ d# 16 constant max-wids
   endcase
 ;
 
-: next-key ( -- ) key handle-key ;
+: next-key ( -- )
+  prompt-key-xt ?dup if execute else key then handle-key
+;
 
 \ A break on a serial line, or ^C on a keyboard, can come at any time while
 \ this waits for a key. It ends the line, and maybe in another instance.

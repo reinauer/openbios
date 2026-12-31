@@ -4705,6 +4705,39 @@ def test_sparc_keyboard_speed(t, machine):
         equal({reg: regs.get(reg) for reg in want}, want, 'registers')
 
 
+@case('sparc-power-key', 'sparc',
+      params=lambda m: m.name == 'ss5-rom' and
+      ('SS-5',) or ())
+def test_sparc_power_key(t, machine):
+    """The power key of a Sun keyboard switches the machine off at the prompt,
+    and does nothing while a program reads the keys. QEMU does not have this
+    key. Its keyboard answers to a question for its layout with fe and the
+    layout, so choose the code of the key, 30, for that. The keyboard does not
+    answer with the option -nographic."""
+    path = os.path.join(t.dir, 'mon')
+    with t.boot(['-M', machine, '-global', 'escc.chnA-sunkbd-layout=0x30',
+                 '-display', 'none', '-prom-env', 'output-device=ttya',
+                 '-prom-env', 'input-device=ttya',
+                 '-monitor', 'unix:%s,server=on,wait=off' % path],
+                without=['-nographic']) as c, \
+            socket.socket(socket.AF_UNIX) as monitor:
+        monitor.connect(path)
+        c.command('" keyboard,ttya" input')
+        c.command('" /obio/zs@0,0" find-package drop " address" rot '
+                  'get-package-property drop decode-int nip nip value zs')
+        c.command(': power-code 0f zs 6 + rb! ;')
+        c.command(': typed ( ms -- char ) get-msecs + begin '
+                  'key? if drop key exit then '
+                  'dup get-msecs - 0< until drop 0 ;')
+        c.send('power-code d# 5000 typed ." got " .')
+        time.sleep(0.5)
+        monitor.sendall(b'sendkey a\n')
+        c.wait(re.compile(rb'got 61'), 10)
+        equal(number(c, '1 2 +'), 3, 'prompt after the program')
+        c.send('power-code')
+        c.wait_exit(10)
+
+
 @case('sparc-client', 'sparc', params=lambda m: (1, 2)
       if m.target == 'sparc32' else ())
 def test_sparc_client(t, cpus):

@@ -70,6 +70,7 @@ headerless
 " ioc@" (find-xt) value ioc@-xt
 " ioc!" (find-xt) value ioc!-xt
 " active-package" (find-xt) value active-pkg-xt
+" power-key" (find-xt) value power-key-xt
 
 : do-ioc@ ( port -- val )
   ioc@-xt ?dup if execute else drop 0 then
@@ -350,6 +351,7 @@ false value pb-any?
     h# 70 of h# 46 scc-fifo-push-csi exit endof   \ KP End:  ESC [ F
     h# 42 of scc-fifo-push-del exit endof         \ Delete:  ESC [ 3 ~
     h# 32 of scc-fifo-push-del exit endof         \ KP Del:  ESC [ 3 ~
+    h# 30 of power-key-xt ?dup if execute then exit endof
     dup scc-shiftstate if
       sunkbd-shifted
     else
