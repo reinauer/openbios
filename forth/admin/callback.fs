@@ -52,7 +52,12 @@ defer ($callback)
   0 max 0 ?do drop loop
 ;
 
+\ For programs that have another interface than IEEE 1275
+defer (sync) ( -- done? )
+' false to (sync)
+
 : sync ( -- )
+  (sync) if exit then
   0 s" sync" $callback
   0 max 0 ?do drop loop
 ;

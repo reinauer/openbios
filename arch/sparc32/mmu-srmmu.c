@@ -328,6 +328,8 @@ sun4d_stop_ticks(void)
                           "i" (ASI_CONTROL) : "memory");
 }
 
+static int client_switched;
+
 /* Returns what client_leave() needs to know: were there other page tables? */
 int
 client_enter(void)
@@ -337,6 +339,7 @@ client_enter(void)
     uint32_t ptd;
     int context, i;
 
+    client_switched = 0;
     if (table == va2pa((unsigned long)context_table))
         return 0;
 
@@ -360,6 +363,7 @@ client_enter(void)
     srmmu_set_ctable_ptr(va2pa((unsigned long)context_table));
     srmmu_flush_whole_tlb();
     sun4d_stop_ticks();
+    client_switched = 1;
     return 1;
 }
 
@@ -374,4 +378,13 @@ client_leave(int switched)
     if (client_context >= NCTX_SWIFT)
         srmmu_set_context(client_context);
     srmmu_flush_whole_tlb();
+}
+
+/* Call a function of the program that waits for the prompt to end */
+void
+client_call(void (*func)(void))
+{
+    client_leave(client_switched);
+    func();
+    client_enter();
 }

@@ -395,3 +395,9 @@ void client_leave(int switched)
 {
 	romvec_update();
 }
+
+void client_call(void (*func)(void))
+{
+	client_leave(0);
+	func();
+}

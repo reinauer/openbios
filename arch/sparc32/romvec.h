@@ -7,6 +7,8 @@ void romvec_update(void);
 /* mmu-srmmu.c or mmu-sun4c.c: around each call of a client */
 int client_enter(void);
 void client_leave(int switched);
+void client_call(void (*func)(void));
+int obp_sync(void);
 
 extern volatile uint32_t obp_ticks;
 void *init_openprom(void);

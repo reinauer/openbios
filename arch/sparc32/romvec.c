@@ -304,6 +304,16 @@ void obp_abort(void)
     fword("enter-prompt");
 }
 
+/* The command "sync": call the function that the kernel has left for it.
+ * Most kernels panic there, which writes the disks, and do not return. */
+int obp_sync(void)
+{
+    if (!sync_hook)
+        return 0;
+    client_call(sync_hook);
+    return 1;
+}
+
 /* A kernel has ended, for example with "init 0": back to the prompt */
 void obp_halt(void)
 {

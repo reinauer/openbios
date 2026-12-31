@@ -130,6 +130,12 @@ static void forth_set_counter_regs(void)
     counter_regs = cell2pointer(POP());
 }
 
+/* ( -- done? ) */
+static void forth_obp_sync(void)
+{
+    PUSH(obp_sync() ? -1 : 0);
+}
+
 void sparc32_bind_words(void)
 {
     bind_func("(sparc32-dma-alloc)", dma_alloc);
@@ -142,6 +148,8 @@ void sparc32_bind_words(void)
     bind_func("(ofmem-map-io)", forth_ofmem_map_io);
     bind_func("ofmem-release-io", forth_ofmem_release_io);
     bind_func("(set-counter-regs)", forth_set_counter_regs);
+    bind_func("(obp-sync)", forth_obp_sync);
+    feval(":noname client-waits? if (obp-sync) else false then ; to (sync)");
 }
 
 int start_forth(void (*init)(void))

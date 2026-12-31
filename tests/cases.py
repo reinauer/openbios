@@ -4803,6 +4803,26 @@ def test_sparc_client_halt(t):
         c.wait(re.compile(rb"Type 'help'"), 30)
 
 
+@case('sparc-client-sync', 'sparc')
+def test_sparc_client_sync(t):
+    """The command sync calls the function that a kernel has left for it,
+    with the page tables and the global registers of the kernel."""
+    if t.machine.target != 'sparc32':
+        raise Skip('no option -kernel')
+    path = t.path('client')
+    with open(path, 'wb') as f:
+        f.write(image.sparc32_client(image.SYNC_CLIENT))
+    with t.boot(['-kernel', path]) as c:
+        assert 'Aborted' in c.command('sync')
+        assert "Type 'go'" in c.command('boot', 20)
+        for _ in range(2):
+            out = c.command('sync')
+            assert 'K' in out, out
+        assert '5' in c.command('2 3 + .')
+        assert 'Program terminated' in c.command('go', 20)
+        assert 'Aborted' in c.command('sync')
+
+
 @case('sparc-large-map', 'sparc',
       params=lambda m: ('SS-5',)
       if m.name in ('sparc32-ss5', 'ss5-rom') else ())

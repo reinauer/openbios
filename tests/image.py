@@ -623,6 +623,17 @@ BAD_CLIENT = (
 # save %sp, -96, %sp; ld [%i0 + 0x74], %g1; jmpl %g1, %o7; nop; ret; restore
 HALT_CLIENT = '9de3bfa0c20620749fc040000100000081c7e00881e80000'
 
+# Sets the hook for "sync", switches to its own context table at 0x5000, puts
+# "K" into %g7 and calls the prompt; halts after "go". The hook prints %g7, or
+# "M" if the context table is not the one at 0x5000.
+SYNC_CLIENT = (
+    '9de3bfa040000002a203e058e0062078e2240000a4102100e6848080a72ce004'
+    'e884c4002b000014e8a54400ab356004eaa48080a6102400c0a4c0608c100018'
+    '8e10204be006206c9fc4000001000000e00620749fc40000010000009de3bfa0'
+    'a4102100e684808080a4e50002800003901000079010204de001a05c9fc40000'
+    '0100000081c7e00881e80000'
+)
+
 
 def sparc32_client(code=CLIENT):
     """An ELF file for the option -kernel. QEMU loads it to 0x4000."""
