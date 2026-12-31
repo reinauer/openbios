@@ -47,6 +47,7 @@ create (boot-cmd-buf) d# 256 allot
 
 \ Boot with the text that would follow the boot command
 : $boot		( str len -- )
+  (client-ended?) if 2drop exit then
   (boot-parse-args) >r
 
   s" (security-check-boot)" $find if execute else 2drop then

@@ -4783,6 +4783,26 @@ def test_sparc_client_again(t):
         assert '16' in c.command('h# 10 .')
 
 
+@case('sparc-client-halt', 'sparc')
+def test_sparc_client_halt(t):
+    """The prompt is back after a kernel has ended with the call halt, like
+    after "init 0" of Solaris. The next program needs a reset."""
+    if t.machine.target != 'sparc32':
+        raise Skip('no option -kernel')
+    path = t.path('client')
+    with open(path, 'wb') as f:
+        f.write(image.sparc32_client(image.HALT_CLIENT))
+    with t.boot(['-kernel', path]) as c:
+        assert 'Program terminated' in c.command('boot', 20)
+        assert '5' in c.command('2 3 + .')
+        for line in 'boot', 'go':
+            out = c.command(line, 20)
+            assert 'Type reset-all' in out, out
+            assert 'terminated' not in out, out
+        c.send('reset-all')
+        c.wait(re.compile(rb"Type 'help'"), 30)
+
+
 @case('sparc-large-map', 'sparc',
       params=lambda m: ('SS-5',)
       if m.name in ('sparc32-ss5', 'ss5-rom') else ())

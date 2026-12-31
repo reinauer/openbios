@@ -115,6 +115,16 @@ variable state-valid
 \ A program has called the firmware and waits for "go"
 false value client-waits?
 
+\ A kernel has ended and does not come back. It has changed the page tables, the
+\ DMA and the devices, so another program needs a reset.
+false value client-ended?
+
+: (client-ended?) ( -- flag )
+  client-ended? dup if
+    ." Type reset-all before you start another program" cr
+  then
+;
+
 variable file-size
 
 : !load-size file-size ! ;
@@ -385,6 +395,7 @@ variable loader-list
 \ The device itself comes first. If it has no program, but Sun's label, then
 \ take slice a, like the firmware of a Sun does it.
 : $load ( devstr len )
+  (client-ended?) if 2drop exit then
   dup 2 + alloc-mem                    ( devstr len buf )
   2dup swap 2 + 2>r                    ( devstr len buf  R: buf size )
   swap 2dup 2>r move                   ( R: buf size buf len )
@@ -469,6 +480,7 @@ variable loader-list
 : go    ( -- )
   \ Leave the prompt of enter-prompt, that returns to the program
   client-waits? if true to terminate? exit then
+  (client-ended?) if exit then
 
   state-valid @ 0= if
     s" No valid state has been set by load or init-program" type cr

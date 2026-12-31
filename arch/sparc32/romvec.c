@@ -304,12 +304,10 @@ void obp_abort(void)
     fword("enter-prompt");
 }
 
+/* A kernel has ended, for example with "init 0": back to the prompt */
 void obp_halt(void)
 {
-    printk("halt, power off\n");
-    fword("power-off");
-    printk("power off failed\n");
-    arch_halt();
+    fword("end-program");
 }
 
 int obp_devopen(char *str)

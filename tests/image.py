@@ -620,6 +620,9 @@ BAD_CLIENT = (
     '6f742d612d776f7264000000'
 )
 
+# save %sp, -96, %sp; ld [%i0 + 0x74], %g1; jmpl %g1, %o7; nop; ret; restore
+HALT_CLIENT = '9de3bfa0c20620749fc040000100000081c7e00881e80000'
+
 
 def sparc32_client(code=CLIENT):
     """An ELF file for the option -kernel. QEMU loads it to 0x4000."""

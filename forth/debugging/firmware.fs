@@ -489,6 +489,13 @@ defer (debug-step) ( ... index hdr -- ... )
   to client-waits?
   ;
 
+\ For a program that has ended, but cannot return to us
+: end-program    ( -- )
+  true to client-ended?  false to client-waits?
+  cr ." Program terminated" cr
+  begin (debug-interpret) again
+  ;
+
 : (debug-key) ( ir hdr -- )
   begin
     key case
