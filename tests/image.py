@@ -601,9 +601,16 @@ ffafb81000081100001010bfffc9901223c8d082040081c3e00801000000912a200481c3e008
 0000000000006261636b7c00'''
 
 
-def sparc32_client():
+# Machine code of client-map-sparc32.S
+CLIENT_MAP = '''
+9de3bfa0a0100018e20420a49010000092100000150000109fc4400017000400921000084000
+00029003e01ce204207c9fc440000100000081c7e00881e800002e22206d6170202220647570
+20752e206c4020752e202e22207c2200'''
+
+
+def sparc32_client(code=CLIENT):
     """An ELF file for the option -kernel. QEMU loads it to 0x4000."""
-    code = bytes.fromhex(CLIENT)
+    code = bytes.fromhex(code)
     base = 0xf0004000
     return b'\x7fELF' + bytes([1, 2, 1]) + bytes(9) + \
         struct.pack('>HHIIIIIHHHHHH', 2, 2, 1, base, 52, 0, 0,

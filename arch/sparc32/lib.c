@@ -146,8 +146,12 @@ char *obp_dumb_mmap(char *va, int which_io, unsigned int pa,
 
     DPRINTF("obp_dumb_mmap: virta 0x%x, phys 0x%x, size %d\n", (unsigned int)va, pa, size);
 
-    /* Claim virtual memory */
-    virt = ofmem_claim_virt(pointer2cell(va), size, 0);
+    /* Claim virtual memory - if va == NULL then we choose va address */
+    if (va == NULL) {
+        virt = ofmem_claim_virt((ucell)-1, size, PAGE_SIZE);
+    } else {
+        virt = ofmem_claim_virt(pointer2cell(va), size, 0);
+    }
 
     /* Map memory */
     ofmem_map(mpa, virt, size, ofmem_arch_default_translation_mode(mpa));

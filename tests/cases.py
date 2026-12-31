@@ -4678,6 +4678,21 @@ def test_sparc_client(t, cpus):
         c.wait(re.compile(rb'back\|'), 10)
 
 
+@case('sparc-client-map', 'sparc')
+def test_sparc_client_map(t):
+    """The firmware chooses the address of a mapping if the kernel gives 0."""
+    if t.machine.target != 'sparc32':
+        raise Skip('no option -kernel')
+    path = t.path('client')
+    with open(path, 'wb') as f:
+        f.write(image.sparc32_client(image.CLIENT_MAP))
+    with t.boot(['-kernel', path]) as c:
+        out = c.command('boot')
+        virt, data = re.search(r'map (\w+) (\w+) \|', out).groups()
+        assert int(virt, 16) >= 0x10000000, out
+        equal(data.lower(), '9de3bfa0', 'the program at the new address')
+
+
 @case('no-display', 'sparc')
 def test_no_display(t):
     """Without a display the console is on the serial port."""
