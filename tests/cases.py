@@ -4676,15 +4676,15 @@ def test_sparc_cache_coherence(t, machine):
       params=lambda m: {'sparc32-ss5': ('SS-5', 'SS-20'),
                         'ss5-rom': ('SS-5',)}.get(m.name, ()))
 def test_sparc_keyboard_speed(t, machine):
-    """The line of the keyboard has 1200 baud, also if the keyboard is only
-    one of the input devices. QEMU takes the keys at any speed."""
-    with t.boot(['-M', machine]) as c:
-        c.command('" keyboard,ttya" input')
-        out = c.command('" /obio/zs@0,0" find-package drop " address" '
-                        'rot get-package-property drop decode-int nip nip '
-                        '4 + d# 12 over rb! dup rb@ d# 13 rot tuck rb! rb@ '
-                        '8 lshift or ." divider " .d')
-        assert re.search(r'divider 126\b', out.split('.d')[-1]), out
+    """Opening the keyboard sets up its line completely, for 1200 baud. QEMU
+    takes the keys with any settings, so look at the registers."""
+    with t.boot(['-M', machine, '-trace', 'escc_mem_writeb_ctrl']) as c:
+        out = c.command('" keyboard" open-dev drop')
+        regs = {int(reg): int(value, 16) for reg, value in
+                re.findall(r'reg\[(\d+)\] = 0x([0-9a-f]+)', out)}
+        want = {3: 0xc1, 4: 0x44, 5: 0xea, 9: 0x80, 11: 0x50, 12: 126,
+                13: 0, 14: 3}
+        equal({reg: regs.get(reg) for reg in want}, want, 'registers')
 
 
 @case('sparc-client', 'sparc', params=lambda m: (1, 2)

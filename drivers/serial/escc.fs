@@ -46,6 +46,9 @@ h# 80 constant wr5-dtr
 h# 40 constant wr9-reset-b
 h# 80 constant wr9-reset-a
 
+\ Write Register 11
+h# 50 constant wr11-rx-tx-brg           \ both clocks from the baud rate generator
+
 \ Write Register 14
 h# 01 constant wr14-brenab
 h# 02 constant wr14-brsrc
@@ -275,6 +278,7 @@ false value pb-any?
   scc-ctrl 0= if exit then
   scc-chan-idx if wr9-reset-a else wr9-reset-b then 9 wr!
   wr4-sb1 wr4-x16clk or 4 wr!
+  wr11-rx-tx-brg d# 11 wr!
 
   scc-baud scc-clk escc-bps>brg
   dup h# ff and d# 12 wr!
