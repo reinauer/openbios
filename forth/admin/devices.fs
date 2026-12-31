@@ -785,7 +785,19 @@ defer (probe-all)
   cr
 ;
 
+\ A disk may need longer to get ready than the firmware needs to start. Hosts
+\ that can look for more targets have the method "scan-late".
+: (scan-late-disks) ( -- )
+  0 begin " scsi" iterate-device-type ?dup while
+    " scan-late" 2 pick find-method if
+      drop
+      dup get-package-path " scan-late" execute-device-method drop
+    then
+  repeat
+;
+
 : probe-scsi    ( -- )
+  (scan-late-disks)
   0 >r
   0 begin " scsi" iterate-device-type ?dup while
     r> 1+ >r

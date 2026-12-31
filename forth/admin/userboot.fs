@@ -65,6 +65,7 @@ create (boot-cmd-buf) d# 256 allot
     2drop
   then
 
+  (scan-late-disks)
   (find-bootdevice)	\ Setup bootargs
   d# 255 min dup >r
   (boot-cmd-buf) swap move		\ keep the name, bootargs is a copy

@@ -37,6 +37,7 @@ h# 10       constant esp-prop-size
 h# 01       constant esp-cmd-flush
 h# 00       constant esp-cmd-nop
 h# 02       constant esp-cmd-rc
+h# 03       constant esp-cmd-rb
 h# 10       constant esp-cmd-ti
 h# 11       constant esp-cmd-iccseq
 h# 12       constant esp-cmd-mok
@@ -83,7 +84,8 @@ h# 02625a00 constant esp-clk-freq
 h# 58       constant esp-scsi-opts
 h# 24       constant esp-intr-val
 d# 1000000  constant esp-irq-timeout
-d# 10000    constant esp-irq-msecs           \ that many tries take minutes on real hardware
+d# 10000    value esp-irq-msecs              \ that many tries take minutes on real hardware
+d# 2000     constant esp-scan-msecs          \ while looking for targets
 
 headerless
 
@@ -364,6 +366,7 @@ false value sun4d?
 0 value cmd-target
 0 value cmd-stat
 0 value cmd-intr
+false value esp-timeout?
 
 \ Reading the interrupt register clears the status register, so the status
 \ must be read first. It is left in cmd-stat. The first version of the chip
@@ -384,6 +387,7 @@ false value sun4d?
     get-msecs over - esp-irq-msecs > if leave then
   loop
   drop
+  dup 0= to esp-timeout?
 ;
 
 \ Forget what an earlier transfer has left
@@ -425,7 +429,7 @@ false value sun4d?
   7 esp-config esp-reg!
 ;
 
-: esp-do-cmd ( cmdlen replylen target -- err )
+: (esp-do-cmd) ( cmdlen replylen target -- err )
   to cmd-target
   to cmd-replylen
   to cmd-len
@@ -489,6 +493,23 @@ false value sun4d?
   esp-cmd-mok esp-cmd esp-reg!
   esp-wait-irq drop
   h# 3e and if -1 else 0 then
+;
+
+\ A target that stops in the middle of a command keeps the bus, and then all
+\ others seem to be missing, too. A reset frees it.
+: esp-bus-reset ( -- )
+  dma-stop
+  esp-cmd-rb esp-cmd esp-reg!
+  d# 500 ms
+  esp-status esp-reg@ drop
+  esp-intrpt esp-reg@ drop
+  esp-cmd-flush esp-cmd esp-reg!
+;
+
+: esp-do-cmd ( cmdlen replylen target -- err )
+  false to esp-timeout?
+  (esp-do-cmd)
+  esp-timeout? if esp-bus-reset then
 ;
 
 \ -------------------------------------------------------------------------
@@ -572,6 +593,7 @@ false value sun4d?
     over esp-tur if
       drop true leave
     then
+    esp-timeout? if leave then
   loop
   0= if drop false exit then
   dup sd-media@ scsi-type-tape = if
@@ -952,15 +974,20 @@ headerless
   then
 ;
 
-: esp-scan-children ( -- )
+\ The controller itself is target 7. A disk may not be ready for the first
+\ scan after power-on, so others only look for those that have been missing.
+: esp-scan-targets ( -- )
+  esp-irq-msecs  esp-scan-msecs to esp-irq-msecs
+  7 0 do
+    i sd-present@ 0= if i esp-probe-target drop then
+  loop
+  to esp-irq-msecs
+;
+
+: esp-make-children ( -- )
   0 to esp-disk-cnt
   0 to esp-cd-cnt
   0 to esp-tape-cnt
-
-  \ The controller itself is target 7
-  7 0 do
-    i esp-probe-target drop
-  loop
 
   8 0 do
     i sd-present@ if
@@ -1001,6 +1028,32 @@ headerless
   loop
 ;
 
+: esp-new-target? ( -- flag )
+  false
+  7 0 do
+    i sd-present@ if
+      i i sd-media@ scsi-type-tape = if " st" else " sd" then
+      build-child-path do-find-dev if drop else drop true leave then
+    then
+  loop
+;
+
+external
+
+\ Add the disks that were not ready before. This is not "rescan", which the boot
+\ menu calls all the time to look for USB devices.
+: scan-late ( -- )
+  esp-regs 0= esp-buf 0= or if exit then
+  esp-scan-targets
+  esp-new-target? if
+    active-pkg-xt ?dup if execute else 0 then
+    esp-make-children
+    set-active-pkg
+  then
+;
+
+headerless
+
 : esp-init ( -- )
   active-pkg-xt ?dup if execute else 0 then to esp-saved-pkg
   my-self to esp-saved-self
@@ -1039,7 +1092,8 @@ headerless
   esp-reset
 
   esp-buf esp-buf-dvma and if
-    esp-scan-children
+    esp-scan-targets
+    esp-make-children
   then
 
   my-self esp-saved-self <> if

@@ -4732,6 +4732,26 @@ def test_sparc_client_again(t):
         assert '16' in c.command('h# 10 .')
 
 
+@case('sparc-late-disk', 'sparc',
+      params=lambda m: ('boot', 'probe-scsi')
+      if m.name in ('sparc32-ss5', 'ss5-rom') else ())
+def test_sparc_late_disk(t, command):
+    """A disk that is not in the device tree, because it was not ready when
+    the firmware has started, is found later."""
+    path = t.path('disk')
+    with open(path, 'wb') as f:
+        f.write(bytes(1 << 20))
+    node = '/iommu/sbus/espdma/esp/sd@1,0'
+    with t.boot(['-drive', 'file=%s,format=raw,if=none,id=late' % path,
+                 '-device', 'scsi-hd,drive=late,scsi-id=1']) as c:
+        find = '" %s" find-package if drop ." there" else ." gone" then' % node
+        c.command('" %s" find-package drop delete-device' % node)
+        assert 'gone' in c.command(find).split('then')[-1]
+        c.command('%s %s' % (command, node if command == 'boot' else ''), 30)
+        assert 'there' in c.command(find).split('then')[-1]
+        assert node in c.command('devalias disk')
+
+
 @case('see-base')
 def test_see_base(t):
     """"see" does not change the number base."""
