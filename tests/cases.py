@@ -4792,15 +4792,16 @@ def test_sparc_client_halt(t):
     path = t.path('client')
     with open(path, 'wb') as f:
         f.write(image.sparc32_client(image.HALT_CLIENT))
-    with t.boot(['-kernel', path]) as c:
+    with t.boot(['-kernel', path], reset=True) as c:
         assert 'Program terminated' in c.command('boot', 20)
         assert '5' in c.command('2 3 + .')
         for line in 'boot', 'go':
             out = c.command(line, 20)
             assert 'Type reset-all' in out, out
             assert 'terminated' not in out, out
+        start = len(c.log)
         c.send('reset-all')
-        c.wait(re.compile(rb"Type 'help'"), 30)
+        c.wait(re.compile(rb'(?s)OpenBIOS.*[\r\n]0 > $'), 30, start)
 
 
 @case('sparc-version', 'sparc')
