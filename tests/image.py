@@ -608,6 +608,16 @@ CLIENT_MAP = '''
 20752e206c4020752e202e22207c2200'''
 
 
+# save %sp, -96, %sp; ld [%i0 + 0x7c], %g1; 1: call 2f; nop
+# 2: jmpl %g1, %o7; add %o7, str - 1b, %o0; ret; restore
+# str: .asciz "10 d# 16 = if .\" in hex|\" then not-a-word"
+BAD_CLIENT = (
+    '9de3bfa0c206207c40000002010000009fc040009003e01881c7e00881e80000'
+    '3130206423203136203d206966202e2220696e206865787c22207468656e206e'
+    '6f742d612d776f7264000000'
+)
+
+
 def sparc32_client(code=CLIENT):
     """An ELF file for the option -kernel. QEMU loads it to 0x4000."""
     code = bytes.fromhex(code)

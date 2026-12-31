@@ -4714,6 +4714,24 @@ def test_sparc_client(t, cpus):
         c.wait(re.compile(rb'back\|'), 10)
 
 
+@case('sparc-client-again', 'sparc')
+def test_sparc_client_again(t):
+    """A program that fails in a word of the firmware does not keep the next
+    one from starting. The numbers it sends are in hex, also if the user has
+    chosen decimal at the prompt."""
+    if t.machine.target != 'sparc32':
+        raise Skip('no option -kernel')
+    path = t.path('client')
+    with open(path, 'wb') as f:
+        f.write(image.sparc32_client(image.BAD_CLIENT))
+    with t.boot(['-kernel', path]) as c:
+        c.command('decimal')
+        for _ in range(3):
+            out = c.command('boot', 20)
+            assert 'in hex|' in out and 'not-a-word' in out, out
+        assert '16' in c.command('h# 10 .')
+
+
 @case('see-base')
 def test_see_base(t):
     """"see" does not change the number base."""

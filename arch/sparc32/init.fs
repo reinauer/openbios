@@ -93,3 +93,8 @@ defer ignore-dfault
 \ The boot program of NEXTSTEP gives the symbols of the kernel to the debugger
 \ of Sun's firmware
 : initsyms ( ? -- ) ;
+
+\ Programs write their numbers in hex, whatever the user has set at the prompt
+: romvec-eval ( ... str len -- ... )
+  base @ >r hex ['] eval catch r> base ! throw
+;

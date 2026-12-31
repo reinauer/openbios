@@ -90,8 +90,13 @@ init_context(uint8_t *stack, uint32_t stack_size, int num_params)
 int
 arch_init_program(void)
 {
-    volatile struct context *ctx = __context;
+    volatile struct context *ctx;
     ucell entry;
+
+    /* If the last program ended with an exception, __context is still the
+     * state of the firmware before the start of that program. */
+    __context = client_ctx = init_context(image_stack, sizeof image_stack, 1);
+    ctx = client_ctx;
 
 #ifdef CONFIG_SUN4
     /* Programs find the vector of a sun4 themselves. This tells the machine. */
