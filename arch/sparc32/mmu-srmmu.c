@@ -47,6 +47,13 @@ ucell ofmem_arch_get_iomem_top(void)
 	return pointer2cell(&_iomem);
 }
 
+int ofmem_arch_get_large_io(ucell *base, ucell *top)
+{
+	*base = LARGE_IO_BASE;
+	*top = LARGE_IO_TOP;
+	return 1;
+}
+
 #ifdef CONFIG_SUN4M_ROM
 void ofmem_claim_reserved(void)
 {
@@ -279,10 +286,12 @@ init_mmu(void)
  * the image from ffd00000 on, with this code.
  *
  * So use our page tables during the call. The last 16 MB and those with the
- * heap are ours, and the other addresses are what the caller has there.
+ * heap and large devices are ours, and the other addresses are what the caller
+ * has there.
  */
 #define CLIENT_PGDS (SRMMU_PTRS_PER_PGD - 1)
 #define HEAP_PGD    (HEAP_VIRT(0) >> SRMMU_PGDIR_SHIFT)
+#define HEAP_PGDS   ((LARGE_IO_TOP - HEAP_VIRT(0)) >> SRMMU_PGDIR_SHIFT)
 
 static unsigned long client_table;
 static int client_context;
@@ -337,7 +346,7 @@ client_enter(void)
         return 0;
     pgd = (ptd & 0xfffffff0) << 4;
     for (i = 0; i < CLIENT_PGDS; i++) {
-        if (i != HEAP_PGD)
+        if (i < HEAP_PGD || i >= HEAP_PGD + HEAP_PGDS)
             l1[i] = phys_read(pgd + i * sizeof(uint32_t));
     }
 

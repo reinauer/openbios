@@ -4783,6 +4783,23 @@ def test_sparc_client_again(t):
         assert '16' in c.command('h# 10 .')
 
 
+@case('sparc-large-map', 'sparc',
+      params=lambda m: ('SS-5',)
+      if m.name in ('sparc32-ss5', 'ss5-rom') else ())
+def test_sparc_large_map(t, machine):
+    """The memory of a large display, such as the S24, is not in the addresses
+    below the image. Solaris 2.6 panics if it finds mappings there."""
+    with t.boot(['-M', machine]) as c:
+        c.command('0 value bus " /iommu/sbus" open-dev to bus')
+        c.command(': large 0 3 400000 " map-in" bus $call-method ;')
+        found = [number(c, 'large') % (1 << 32) for _ in range(3)]
+        for address in found:
+            assert 0xd0800000 <= address < 0xd2000000, hex(address)
+        equal(len(set(found)), 3, 'addresses')
+        c.command('%x 400000 " map-out" bus $call-method' % found[1])
+        equal(number(c, 'large') % (1 << 32), found[1], 'free again')
+
+
 @case('sparc-late-disk', 'sparc',
       params=lambda m: ('boot', 'probe-scsi')
       if m.name in ('sparc32-ss5', 'ss5-rom') else ())

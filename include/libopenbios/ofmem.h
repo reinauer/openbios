@@ -66,6 +66,7 @@ extern ucell    	ofmem_arch_get_virt_top(void);
 extern ucell    	ofmem_arch_get_last_virt(void);
 extern ucell		ofmem_arch_get_iomem_base(void);
 extern ucell		ofmem_arch_get_iomem_top(void);
+extern int		ofmem_arch_get_large_io( ucell *base, ucell *top );
 extern retain_t*	ofmem_arch_get_retained(void);
 extern int		ofmem_arch_get_physaddr_cellsize(void);
 extern int		ofmem_arch_encode_physaddr(ucell *p, phys_addr_t value);

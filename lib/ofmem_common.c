@@ -507,6 +507,14 @@ ucell ofmem_claim_virt( ucell virt, ucell size, ucell align )
 			get_ram_size(), ofmem_arch_get_virt_top(), 1 );
 }
 
+/* Addresses for the devices that do not fit in the I/O range. Without them,
+ * such a device gets the highest free addresses. */
+int __attribute__((weak))
+ofmem_arch_get_large_io( ucell *base, ucell *top )
+{
+	return 0;
+}
+
 static ucell ofmem_claim_io_( ucell virt, ucell size, ucell align,
 		ucell min, ucell max, int reverse )
 {
@@ -523,6 +531,12 @@ static ucell ofmem_claim_io_( ucell virt, ucell size, ucell align,
 	virt = find_area( align, size, ofmem->io_range, min, max, reverse );
 	if( virt == -1 ) {
 		/* A display can be larger than all of the I/O range */
+		if( ofmem_arch_get_large_io(&min, &max) ) {
+			virt = find_area( align, size, ofmem->virt_range,
+					min, max, 0 );
+			if( virt != -1 )
+				return ofmem_claim_virt( virt, size, 0 );
+		}
 		return ofmem_claim_virt( -1, size, align );
 	}
 	add_entry( virt, size, &ofmem->io_range );
