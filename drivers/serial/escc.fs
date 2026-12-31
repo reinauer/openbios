@@ -25,6 +25,7 @@ d# 3686400 constant escc-clk-mac
 d# 4915200 constant escc-clk-sun
 d# 16      constant escc-clk-div
 d# 9600    constant def-escc-baud
+d# 1200    constant sun-kbd-baud
 8          constant zs-reg-size
 
 \ Write Register 3
@@ -481,7 +482,11 @@ false value pb-any?
   " baud" prop-int? if
     to scc-baud
   else
-    opt-baud? if to scc-baud else def-escc-baud to scc-baud then
+    scc-sun-kbd? if
+      sun-kbd-baud
+    else
+      opt-baud? 0= if def-escc-baud then
+    then to scc-baud
   then
 
   scc-ctrl scc-data-off + to scc-data
@@ -517,9 +522,8 @@ external
   0 to scc-shiftstate
   scc-fifo-reset
   false to scc-abort?
-  scc-sun-kbd? 0= if
-    escc-init-line
-  then
+  \ Nobody else may have set the speed of the keyboard line
+  escc-init-line
   true
 ;
 

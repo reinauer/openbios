@@ -4672,6 +4672,21 @@ def test_sparc_cache_coherence(t, machine):
             assert expect in found, (node, out)
 
 
+@case('sparc-keyboard-speed', 'sparc',
+      params=lambda m: {'sparc32-ss5': ('SS-5', 'SS-20'),
+                        'ss5-rom': ('SS-5',)}.get(m.name, ()))
+def test_sparc_keyboard_speed(t, machine):
+    """The line of the keyboard has 1200 baud, also if the keyboard is only
+    one of the input devices. QEMU takes the keys at any speed."""
+    with t.boot(['-M', machine]) as c:
+        c.command('" keyboard,ttya" input')
+        out = c.command('" /obio/zs@0,0" find-package drop " address" '
+                        'rot get-package-property drop decode-int nip nip '
+                        '4 + d# 12 over rb! dup rb@ d# 13 rot tuck rb! rb@ '
+                        '8 lshift or ." divider " .d')
+        assert re.search(r'divider 126\b', out.split('.d')[-1]), out
+
+
 @case('sparc-client', 'sparc', params=lambda m: (1, 2)
       if m.target == 'sparc32' else ())
 def test_sparc_client(t, cpus):
