@@ -306,6 +306,16 @@ constant config-info.size
   (flush-nvram)
 ;
 
+\ A running system changes a setting, for example with the program eeprom
+: $set-option    ( data-addr data-len name-str name-len -- ok? )
+  2dup find-config ?dup 0= if 2drop 2drop false exit then
+  >cf.flags @ 1 and 0= if
+    \ A string comes with the 0 at its end
+    2swap dup if 2dup + 1- c@ 0= if 1- then then 2swap
+  then
+  ['] $setenv catch if 2drop 2drop false else true then
+;
+
 \ Set what the firmware found out itself, such as the console of this machine.
 \ It becomes the default, and is not stored unless the user changes it.
 : $set-detected    ( data-addr data-len name-str name-len -- )

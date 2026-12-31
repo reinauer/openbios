@@ -4804,6 +4804,40 @@ def test_sparc_client_halt(t):
         c.wait(re.compile(rb'(?s)OpenBIOS.*[\r\n]0 > $'), 30, start)
 
 
+@case('sparc-client-setprop', 'sparc')
+def test_sparc_client_setprop(t):
+    """A kernel can change a setting, as with "eeprom" in Solaris. It is still
+    there after a reset. Other properties can be changed, too."""
+    if t.machine.target != 'sparc32':
+        # No option -kernel, but the word has to be there for the C code
+        with t.boot() as c:
+            c.command('device-end')
+            out = c.command('" fromprog" " boot-file" " /options" '
+                            'find-package drop client-setprop .')
+            assert '-1' in out, out
+            assert 'fromprog' in c.command('boot-file type')
+        return
+    path = t.path('client')
+    with open(path, 'wb') as f:
+        f.write(image.sparc32_client(image.SETPROP_CLIENT))
+    data = '%x' % image.SETPROP_DATA
+    with t.boot(['-kernel', path], reset=True) as c:
+        # No node is active when a real kernel calls
+        c.command('hex device-end')
+        assert "Type 'go'" in c.command('boot', 20)
+        for node, result in (('" /options"', '9'), ('" /aliases"', '9'),
+                             ('" /none"', 'ffffffff')):
+            c.command('%s find-package 0= if 0 then %s !' % (node, data))
+            c.command('go', 20)
+            assert result in c.command('%s 4 + @ u.' % data).lower(), node
+        assert 'fromprog' in c.command('boot-file type')
+        assert 'fromprog' in c.command('dev /aliases .properties device-end')
+        start = len(c.log)
+        c.send('reset-all')
+        c.wait(re.compile(rb'(?s)OpenBIOS.*[\r\n]0 > $'), 30, start)
+        assert 'fromprog' in c.command('boot-file type')
+
+
 @case('sparc-version', 'sparc')
 def test_sparc_version(t):
     """A running system can read the version of the firmware from the tree"""

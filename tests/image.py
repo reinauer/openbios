@@ -634,6 +634,15 @@ SYNC_CLIENT = (
     '0100000081c7e00881e80000'
 )
 
+# Calls the prompt, then setprop with the node at SETPROP_DATA, "boot-file" and
+# "fromprog", and puts the result behind the node; again after each "go"
+SETPROP_CLIENT = (
+    '9de3bfa040000002a203e038e006206c9fc4000001000000e006201ce0042010'
+    'd004400092046008940460149fc400009610200910bffff6d024600400000000'
+    '00000000626f6f742d66696c6500000066726f6d70726f6700000000'
+)
+SETPROP_DATA = 0x4000 + 0x3c
+
 
 def sparc32_client(code=CLIENT):
     """An ELF file for the option -kernel. QEMU loads it to 0x4000."""

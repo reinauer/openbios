@@ -106,3 +106,9 @@ defer ignore-dfault
 : romvec-eval ( ... str len -- ... )
   base @ >r hex ['] eval catch r> base ! throw
 ;
+
+\ no_setprop of the romvec
+: client-setprop ( data-addr data-len name-str name-len phandle -- ok? )
+  s" /options" find-dev 0= if 0 then over = if drop $set-option exit then
+  >r 2swap encode-bytes 2swap r> (property) true
+;

@@ -213,14 +213,19 @@ const char *obp_nextprop(int node, const char *name)
     }
 }
 
-int obp_setprop(__attribute__((unused)) int node,
-                       __attribute__((unused)) const char *name,
-		       __attribute__((unused)) char *value,
-		       __attribute__((unused)) int len)
+/* Returns the length, or -1 if the value was not accepted */
+int obp_setprop(int node, const char *name, char *value, int len)
 {
-    DPRINTF("obp_setprop(0x%x, %s) = %s (%d)\n", node, name, value, len);
+    DPRINTF("obp_setprop(0x%x, %s) (%d)\n", node, name, len);
 
-    return -1;
+    if (!node || !name || len < 0)
+        return -1;
+    PUSH(pointer2cell(value));
+    PUSH(len);
+    push_str(name);
+    PUSH(node);
+    fword("client-setprop");
+    return POP() ? len : -1;
 }
 
 static int client_stdin, client_stdout;
