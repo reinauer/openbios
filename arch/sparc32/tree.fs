@@ -56,7 +56,6 @@ new-device
   2 encode-int " #address-cells" property
   1 encode-int " #size-cells" property
   h# 1000 encode-int " page-size" property
-  0 encode-int " cache-coherence?" property
   external
   : open ( cr ." opening iommu" cr) true ;
   : close ;

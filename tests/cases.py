@@ -4651,6 +4651,27 @@ def test_sparc_cpus(t):
             equal(cells(prop(c, nodes[0], key)), [value], key)
 
 
+@case('sparc-cache-coherence', 'sparc',
+      params=lambda m: {'sparc32-ss5': ('SS-5', 'SS-4', 'LX', 'SS-10', 'SS-20'),
+                        'ss5-rom': ('SS-5',)}.get(m.name, ()))
+def test_sparc_cache_coherence(t, machine):
+    """Only the machines with MBus modules keep their caches coherent.
+
+    The NEXTSTEP kernel does not flush the cache if the property is there,
+    whatever its value is."""
+    with t.boot(['-M', machine]) as c:
+        nodes = [n for n in c.command('show-devs', 60).split()
+                 if re.match(r'/(iommu|[A-Z]+,[A-Z0-9]+)(@[0-9a-f,]+)?$', n)]
+        equal(len(nodes), 2, 'the CPU and the IOMMU')
+        for node in nodes:
+            out = c.command('" %s" find-package drop " cache-coherence?" '
+                            'rot get-package-property 0= if 2drop ." found" '
+                            'else ." none" then' % node)
+            found = out.split('then')[-1]
+            expect = 'found' if machine in ('SS-10', 'SS-20') else 'none'
+            assert expect in found, (node, out)
+
+
 @case('sparc-client', 'sparc', params=lambda m: (1, 2)
       if m.target == 'sparc32' else ())
 def test_sparc_client(t, cpus):

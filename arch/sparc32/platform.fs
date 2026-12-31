@@ -115,6 +115,13 @@
   endcase
 ;
 
+\ The sun4m machines with MBus modules. Their caches see what a device
+\ writes to memory. The microSPARC does not notice that.
+: mbus-machine? ( -- flag ) sparc32-id d# 64 d# 96 within ;
+
+\ Kernels only look if this property is there, a value of 0 is a yes, too.
+: coherent-prop ( -- ) mbus-machine? if " cache-coherence?" flag-prop then ;
+
 \ Properties of the CPUs we know well enough to run on
 : sparc32-cpu-props ( version -- known? )
   true swap
@@ -144,7 +151,7 @@
   d# 4096 " page-size" int-prop
   2 " ncaches" int-prop
   8 " sparc-version" int-prop
-  " cache-coherence?" flag-prop
+  coherent-prop
   sparc32-cpu-props 0= if
     ." This CPU is not supported yet" .freezing
   then
@@ -152,7 +159,7 @@
 
 \ The first machines with MBus modules number their CPUs from 8
 : sparc32-first-mid ( -- mid )
-  sparc32-id d# 64 >= if 8 else 0 then
+  mbus-machine? if 8 else 0 then
 ;
 
 : sparc32-make-cpu ( cpu version -- )
@@ -176,6 +183,9 @@ defer make-cpu ' sparc32-make-cpu to make-cpu
     i over make-cpu
   loop
   drop
+  " /iommu" find-package if
+    push-package coherent-prop pop-package
+  then
   device-end
 ;
 
