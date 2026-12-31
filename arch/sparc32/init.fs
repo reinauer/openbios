@@ -14,6 +14,14 @@
   " mmu" " /virtual-memory" preopen
 ; SYSTEM-initializer
 
+\ For people who look at the tree, like with "prtconf -pv" in Solaris. The
+\ kernels take the number in the romvec, which stays the one of a Sun.
+:noname
+  " /openprom" find-device
+  builtin-banner encode-string " version" property
+  device-end
+; SYSTEM-initializer
+
 device-end
 
 : rmap@    ( virt -- rmentry )

@@ -4803,6 +4803,14 @@ def test_sparc_client_halt(t):
         c.wait(re.compile(rb"Type 'help'"), 30)
 
 
+@case('sparc-version', 'sparc')
+def test_sparc_version(t):
+    """A running system can read the version of the firmware from the tree"""
+    with t.boot() as c:
+        out = c.command('dev /openprom .properties device-end')
+        assert re.search(r'version\s+"?OpenBIOS v[\d.]+ \(\d{4}-', out), out
+
+
 @case('sparc-client-sync', 'sparc')
 def test_sparc_client_sync(t):
     """The command sync calls the function that a kernel has left for it,
