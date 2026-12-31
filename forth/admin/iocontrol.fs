@@ -64,9 +64,34 @@ more-stdout #more-consoles cells erase
   close-dev
 ;
 
+\ The driver of a display turns off its picture when it is closed. A kernel that
+\ uses a serial console, but has a desktop on the display, does not turn it on
+\ again. So keep the display open if the output goes somewhere else, and use the
+\ same instance if it comes back.
+0 value kept-display
+
+: (display?) ( ihandle -- flag )
+  ihandle>phandle " device_type" rot get-package-property if false exit then
+  decode-string 2swap 2drop " display" strcmp 0=
+;
+
+: (close-stdout) ( new-ihandle old-ihandle -- )
+  dup (display?) 0= if nip close-dev exit then
+  tuck ihandle>phandle swap ?dup if ihandle>phandle then
+  = if close-dev exit then             \ another instance is in use
+  kept-display swap to kept-display
+  ?dup if close-dev then
+;
+
 : (open-stdout) ( dev-str dev-len -- ihandle | 0 )
   2dup find-dev 0= if
     ." Output device " type ."  not found." cr 0 exit
+  then
+
+  kept-display if
+    dup kept-display ihandle>phandle = if
+      3drop kept-display 0 to kept-display exit
+    then
   then
 
   " write" rot find-method 0= if
@@ -130,7 +155,7 @@ more-stdout #more-consoles cells erase
   ['] (open-stdout) (first-console) ?dup 0= if exit then
 
   \ close old stdout
-  stdout @ ?dup if close-dev then
+  dup stdout @ ?dup if (close-stdout) else drop then
   stdout !
   more-stdout ['] (open-stdout) ['] close-dev (more-consoles)
 

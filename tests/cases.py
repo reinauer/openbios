@@ -4800,6 +4800,29 @@ def test_sparc_large_map(t, machine):
         equal(number(c, 'large') % (1 << 32), found[1], 'free again')
 
 
+@case('sparc-screen-kept', 'sparc',
+      params=lambda m: ('SS-5',)
+      if m.name in ('sparc32-ss5', 'ss5-rom') else ())
+def test_sparc_screen_kept(t, machine):
+    """The display stays open if the output goes to the serial port, because
+    drivers turn off the picture when it is closed."""
+    with t.boot(['-M', machine]) as c:
+        c.command('variable closed  0 closed !')
+        c.command('" screen" find-device')
+        c.command(': close 1 closed +! ;')
+        c.command('device-end')
+        c.command('0 value first  0 value second')
+        c.command('" screen" output stdout @ to first '
+                  '" ttya" output '
+                  '" screen" output stdout @ to second " ttya" output')
+        equal(number(c, 'closed @'), 0, 'calls of close')
+        equal(number(c, 'first second = first 0<> and 1 and'), 1,
+              'same instance')
+        # With two instances, one of them is closed
+        c.command('" screen" output " screen" output " ttya" output')
+        equal(number(c, 'closed @'), 1, 'calls of close')
+
+
 @case('sparc-late-disk', 'sparc',
       params=lambda m: ('boot', 'probe-scsi')
       if m.name in ('sparc32-ss5', 'ss5-rom') else ())
