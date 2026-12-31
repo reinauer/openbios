@@ -1418,6 +1418,24 @@ def test_sun_boot(t, kind):
         equal(number(c, 'bb 1fc + c@ 8 lshift bb 1fd + c@ +'), 0xdabe, 'label')
 
 
+@case('sun-boot-first', 'sparc', params=lambda m: m.disks[:1])
+def test_sun_boot_first(t, kind):
+    """Slice a begins with the first sector, like on many disks with Solaris.
+    The boot block, an a.out file, is found without a slice, too. The path
+    still has the slice, because the kernel needs it."""
+    header = struct.pack('>8I', 0x01030107, 8, 0, 0, 0, 0x4000, 0, 0)
+    code = bytes.fromhex('81c3e00801000000')
+    disk = image.sun([(2, bytes(512) + (header + code).ljust(3584, b'\0'))],
+                     first=0)
+    with t.boot(t.disk(kind, disk)) as c:
+        for path in 'disk', 'disk:a':
+            c.command('load ' + path)
+            out = c.command('" bootpath" " /chosen" find-package drop '
+                            'get-package-property drop decode-string '
+                            '." slice " type cr 2drop')
+            assert re.search(r'slice \S+:a\s', out), path + ': ' + out
+
+
 ALIASES = {
     # Arguments for the disks a, b, and the CDs c, d
     'virtio': (['-device', 'virtio-blk-pci,drive=a',

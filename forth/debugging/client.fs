@@ -279,6 +279,35 @@ variable loader-list
   then
 ;
 
+\ The first sector of a disk with Sun's label, opened without a slice
+: (sun-label) ( ihandle -- buf true | false )
+  dup ihandle>boot-device-handle 0= if drop false exit then
+  >in.arguments 2@ nip if drop false exit then
+  h# 200 alloc-mem                     ( ihandle buf )
+  0 0 " seek" 5 pick ['] $call-method catch if 3drop 2drop else drop then
+  dup h# 200 " read" 5 pick ['] $call-method catch if 3drop 2drop 0 then
+  h# 200 =                             ( ihandle buf read? )
+  over h# 1fc + c@ h# da = and
+  over h# 1fd + c@ h# be = and         ( ihandle buf flag )
+  rot drop                             ( buf flag )
+  dup 0= if swap h# 200 free-mem then
+;
+
+: sun-disk? ( ihandle -- flag )
+  (sun-label) dup if swap h# 200 free-mem then
+;
+
+: (zero4?) ( addr -- flag )  0 4 0 do over i + c@ or loop nip 0= ;
+
+\ Slice a can begin with the first sector of the disk. A boot block is then
+\ found without a slice, too, but the kernel needs to know the slice.
+: sun-slice-a? ( ihandle -- flag )
+  (sun-label) 0= if false exit then    ( buf )
+  dup h# 1bc + (zero4?)                ( buf first? )
+  over h# 1c0 + (zero4?) 0= and        ( buf flag )
+  swap h# 200 free-mem
+;
+
 : ($load) ( devstr len )
   0 state-valid !
   false to client-waits?
@@ -318,7 +347,11 @@ variable loader-list
   my-self
   r@ to my-self
   " selected-partition-args" get-inherited-property 0= if
-    decode-string 2swap 2drop
+    decode-string 2swap 2drop true
+  else
+    r@ sun-slice-a? if " a" true else false then
+  then
+  if
     ( myself-save partargs-str partargs-len )
     r@ ihandle>boot-device-handle if
       ( myself-save partargs-str partargs-len block-ihandle )
@@ -348,19 +381,6 @@ variable loader-list
   r> close-dev
   init-program
   ;
-
-\ Is this a disk with Sun's label, opened without a slice?
-: sun-disk? ( ihandle -- flag )
-  dup ihandle>boot-device-handle 0= if drop false exit then
-  >in.arguments 2@ nip if drop false exit then
-  h# 200 alloc-mem                     ( ihandle buf )
-  0 0 " seek" 5 pick ['] $call-method catch if 3drop 2drop else drop then
-  dup h# 200 " read" 5 pick ['] $call-method catch if 3drop 2drop 0 then
-  h# 200 =                             ( ihandle buf read? )
-  over h# 1fc + c@ h# da = and
-  over h# 1fd + c@ h# be = and         ( ihandle buf flag )
-  swap h# 200 free-mem nip
-;
 
 \ The device itself comes first. If it has no program, but Sun's label, then
 \ take slice a, like the firmware of a Sun does it.

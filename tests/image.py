@@ -220,12 +220,13 @@ def mbr(primary, logical=(), start=2048):
     return bytes(disk)
 
 
-def sun(parts, heads=16, sectors=63):
-    """A disk with a Sun label. PARTS are (tag, contents) pairs or None."""
+def sun(parts, heads=16, sectors=63, first=1):
+    """A disk with a Sun label. PARTS are (tag, contents) pairs or None. FIRST is
+    the first cylinder. With 0 the first slice contains the label, too."""
     cylinder = heads * sectors
     label = bytearray(SECTOR)
     body = bytearray()
-    cyl = 1
+    cyl = first
     struct.pack_into('>I8xH', label, 128, 1, 8)
     struct.pack_into('>I', label, 188, 0x600ddeee)
     struct.pack_into('>HH', label, 436, heads, sectors)
@@ -245,6 +246,8 @@ def sun(parts, heads=16, sectors=63):
     for word in struct.unpack('>255H', label[:510]):
         check ^= word
     struct.pack_into('>H', label, 510, check)
+    if first == 0:
+        return bytes(label) + bytes(body[SECTOR:])
     return bytes(label).ljust(cylinder * SECTOR, b'\0') + bytes(body)
 
 
