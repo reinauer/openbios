@@ -11,7 +11,17 @@
 
 #include "autoconf.h"
 
+#include "psr.h"
+
 #define STACKFRAME_SZ     0x60
+
+/*
+ * The macros below go through all register windows, also those that are not
+ * valid. An interrupt would change some that are not saved yet, or restored
+ * already, so they run with PIL 15. A change of the PSR takes up to three
+ * instructions.
+ */
+#define PSR_WAIT	nop; nop; nop
 
 /* These are just handy. */
 #define _SV	save	%sp, -STACKFRAME_SZ, %sp
@@ -26,6 +36,9 @@
         /* Save general state into context at %g1 */ \
         rd      %psr, %g4; \
         st      %g4, [%g1]; \
+        or      %g4, PSR_PIL, %g4; \
+        wr      %g4, %psr; \
+        PSR_WAIT; \
         rd      %wim, %g4; \
         st      %g4, [%g1 + 0x4];
 
@@ -59,6 +72,7 @@ save_cpu_window_##type: \
         mov     %g3, %g7; \
         or      %g7, %g4, %g7; \
         wr      %g7, %psr; \
+        PSR_WAIT; \
         \
         st      %l0, [%g2]; \
         st      %l1, [%g2 + 0x4]; \
@@ -84,7 +98,8 @@ save_cpu_window_##type: \
         \
         /* Get back to the correct window */ \
         ld      [%g1], %g2; \
-        wr      %g2, %psr;
+        wr      %g2, %psr; \
+        PSR_WAIT;
 
 #define SAVE_CPU_STATE(type) \
         SAVE_CPU_GENERAL_STATE(type); \
@@ -94,9 +109,12 @@ save_cpu_window_##type: \
 #define RESTORE_CPU_GENERAL_STATE(type) \
         /* Restore window state from context at %g1 */ \
         ld      [%g1], %g2; \
+        or      %g2, PSR_PIL, %g2; \
         wr      %g2, %psr; \
+        PSR_WAIT; \
         ld      [%g1 + 0x4], %g2; \
-        wr      %g2, %wim;
+        wr      %g2, %wim; \
+        PSR_WAIT;
         
 #define RESTORE_CPU_WINDOW_STATE(type) \
         /* Restore window state from context at %g1 */ \
@@ -119,6 +137,7 @@ restore_cpu_window_##type: \
         mov     %g3, %g7; \
         or      %g7, %g4, %g7; \
         wr      %g7, %psr; \
+        PSR_WAIT; \
         \
         ld      [%g2], %l0; \
         ld      [%g2 + 0x4], %l1; \
@@ -145,6 +164,7 @@ restore_cpu_window_##type: \
         /* Get back to the correct window */ \
         ld      [%g1], %g2; \
         wr      %g2, %psr; \
+        PSR_WAIT; \
         \
         ld      [%g1 + 0x30], %o0; \
         ld      [%g1 + 0x34], %o1; \
