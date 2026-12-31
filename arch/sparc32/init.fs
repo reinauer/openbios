@@ -89,3 +89,7 @@ defer ignore-dfault
   encode-int " machine-id" property
   " sbus" eval-fcode-module
 ;
+
+\ The boot program of NEXTSTEP gives the symbols of the kernel to the debugger
+\ of Sun's firmware
+: initsyms ( ? -- ) ;
