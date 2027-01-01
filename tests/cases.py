@@ -4955,6 +4955,95 @@ def test_sparc_sbus_devices(t, machine):
             assert '39 ' in out, out
 
 
+@case('esp-units', 'sparc',
+      params=lambda m: ('scsi',) if m.name in ('sparc32-ss5', 'ss5-rom')
+      else ())
+def test_esp_units(t, _):
+    """Logical units, writing, and another try after an error."""
+    args = []
+    for n, (target, unit) in enumerate(((3, 0), (1, 0), (1, 2), (5, 0))):
+        path = t.path('disk%d' % n)
+        with open(path, 'wb') as f:
+            f.write(bytes(5 * 512) + b'disk %d' % n + bytes((1 << 20) - 2566))
+        if target == 5:
+            conf = t.path('errors')
+            with open(conf, 'w') as f:
+                f.write('[inject-error]\nevent = "read_aio"\nerrno = "5"\n'
+                        'once = "on"\nsector = "5"\n')
+            path = 'blkdebug:%s:%s' % (conf, path)
+        args += ['-drive', 'if=none,id=d%d,format=raw,file=%s' % (n, path),
+                 '-device', 'scsi-hd,drive=d%d,scsi-id=%d,lun=%d'
+                 % (n, target, unit)]
+    args += ['-device', 'scsi-cd,scsi-id=6']
+    esp = '/iommu/sbus/espdma/esp'
+    with t.boot(args) as c:
+        out = c.command('dev %s ls' % esp)
+        equal(sorted(re.findall(r'(sd@\S+)', out)),
+              ['sd@1,0', 'sd@1,2', 'sd@3,0', 'sd@5,0', 'sd@6,0'], 'nodes')
+        c.command('hex 0 value ih 0 value buf 1000 alloc-mem to buf')
+        c.command(': sel ( $ -- ) open-dev to ih ; '
+                  ': rd buf 200 erase buf swap 1 " read-blocks" ih '
+                  '$call-method . buf 6 type ;')
+        for unit, n in ('1,0', 1), ('1,2', 2), ('3,0', 0), ('5,0', 3):
+            c.command('" %s/sd@%s" sel' % (esp, unit))
+            out = c.command('5 rd')
+            assert '1 disk %d' % n in out, out
+            c.command('ih close-dev')
+        # No medium
+        assert '0 0 ' in c.command('" %s/sd@6,0" open-dev . depth .' % esp, 10)
+        c.command('" %s/sd@1,2" sel' % esp)
+        c.command('" hello " buf swap move')
+        out = c.command('buf 7 2 " write-blocks" ih $call-method . 7 rd')
+        assert '2 1 hello' in out, out
+        out = c.command('fffffff rd')
+        assert '0 ' in out.split('rd')[-1], out
+        c.command('ih close-dev')
+    with open(t.path('disk2'), 'rb') as f:
+        f.seek(7 * 512)
+        equal(f.read(6), b'hello ', 'data on the disk')
+
+
+@case('esp-commands', 'sparc',
+      params=lambda m: ('scsi',) if m.name in ('sparc32-ss5', 'ss5-rom')
+      else ())
+def test_esp_commands(t, _):
+    """SCSI commands as in the recommended practice for SCSI-3."""
+    path = t.path('disk')
+    with open(path, 'wb') as f:
+        f.write(bytes(1 << 20))
+    with t.boot(['-drive', 'if=none,id=d,format=raw,file=' + path, '-device',
+                 'scsi-hd,drive=d,scsi-id=3']) as c:
+        def run(line):
+            return ' '.join(c.command(line).split())
+
+        c.command('hex 0 value ih " /iommu/sbus/espdma/esp" open-dev to ih')
+        c.command(': m ih $call-method ; '
+                  'create inq 12 c, 0 c, 0 c, 0 c, 24 c, 0 c, '
+                  'create tur 6 allot tur 6 erase '
+                  'create bad f8 c, 0 c, 0 c, 0 c, 0 c, 0 c,')
+        c.command('0 value buf 100 " dma-alloc" m to buf 0 3 " set-address" m')
+        out = run('24 inq 6 " short-data-command" m . 8 + 1c type depth .')
+        assert re.search(r'0 QEMU .*0 ', out), out
+        out = run('buf 24 -1 inq 6 " execute-command" m . . '
+                        'buf 8 + 1c type depth .')
+        assert re.search(r'0 0 QEMU .*0 ', out), out
+        out = run('buf 24 -1 inq 6 3 " retry-command" m . depth .')
+        assert out.startswith('0 0 '), out
+        out = run('tur " no-data-command" m . depth .')
+        assert out.startswith('0 0 '), out
+        # Illegal request: status 2, and the sense data has the key 5
+        out = run('0 0 0 bad 6 3 " retry-command" m . . 2+ c@ . depth .')
+        assert out.startswith('2 0 5 0 '), out
+        out = run('0 0 0 bad 6 " execute-command" m . . depth .')
+        assert out.startswith('0 2 0 '), out
+        # Nobody there
+        c.command('0 4 " set-address" m')
+        out = run('buf 24 -1 inq 6 3 " retry-command" m . 0<> . depth .')
+        assert out.startswith('-1 -1 0 '), out
+        out = run('tur " no-data-command" m 0<> . depth .')
+        assert out.startswith('-1 0 '), out
+
+
 @case('sparc-late-disk', 'sparc',
       params=lambda m: ('boot', 'probe-scsi')
       if m.name in ('sparc32-ss5', 'ss5-rom') else ())
