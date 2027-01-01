@@ -738,6 +738,19 @@ headerless
 
 0 value obio-saved-pkg
 
+\ The two slots of an SS-10SX or SS-20 for video memory. Spaces 1 and 2 have
+\ the registers, 3 and 4 the memory.
+: video-range ( prop len space addr -- prop' len' )
+  >r encode-int encode+  0 encode-int encode+
+  0 encode-int encode+  r> encode-int encode+
+  h# 4000000 encode-int encode+
+;
+: video-ranges ( prop len regs1 regs2 -- prop' len' )
+  >r >r
+  1 r@ video-range  2 r> r@ swap >r video-range
+  3 r> h# 60000000 + video-range  4 r> h# 60000000 + video-range
+;
+
 : obio-init ( -- )
   active-pkg-xt ?dup if execute else 0 then to obio-saved-pkg
   " /obio" do-find-dev if
@@ -764,6 +777,10 @@ headerless
     obio-base-hi encode-int encode+
     obio-base-lo encode-int encode+
     slavio-size encode-int encode+
+    obio-mach-id case
+      d# 64 of h# 90000000 h# 94000000 video-ranges endof
+      d# 65 of h# 90000000 h# 9c000000 video-ranges endof
+    endcase
     " ranges" property
   then
 
