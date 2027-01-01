@@ -304,6 +304,10 @@ arch_init( void )
 #endif
         PUSH(qemu_machine_type);
         fword(hwdef->iounit_base ? "sun4d-probe-sbus" : "sparc32-probe-sbus");
+#ifndef CONFIG_SUN4M_ROM
+        PUSH(qemu_machine_type);
+        fword("sparc32-probe-vsimms");
+#endif
 #endif
 	device_end();
         PUSH(saved_self);

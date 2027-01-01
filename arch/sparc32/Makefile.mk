@@ -32,7 +32,8 @@ OPENBIOS_SPARC32_DICT_SRCS := \
 	arch/sparc32/init.fs \
 	arch/common/sparc.fs \
 	arch/sparc32/platform.fs \
-	arch/sparc32/platform-sun4d.fs
+	arch/sparc32/platform-sun4d.fs \
+	arch/sparc32/vsimm.fs
 endif
 
 $(eval $(call add-dict,openbios-sparc32,openbios,$(OPENBIOS_SPARC32_DICT_SRCS)))

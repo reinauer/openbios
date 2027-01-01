@@ -55,10 +55,11 @@ drv-fcode-$(CONFIG_DRIVER_CFI_FLASH)  += flash/cfi-flash.fs:cfi-flash
 drv-fcode-$(CONFIG_DRIVER_SMM_FLASH)  += flash/smm-flash.fs:smm-flash
 drv-fcode-$(CONFIG_DRIVER_LSI_53C810) += storage/lsi.fs:pci1000,1:pci1000,3:pci1000,f
 drv-fcode-$(CONFIG_DRIVER_SBUS)       += display/tcx.fs:QEMU,tcx
-# Only the image for all sun4m machines runs on an SS-4 or LX
+# Only the image for all sun4m machines runs on an SS-4, LX or SS-20
 ifeq ($(CONFIG_SUN4M_ROM)$(CONFIG_SUN4C),)
 drv-fcode-$(CONFIG_DRIVER_SBUS)       += display/tcx-onboard.fs:tcx-onboard
 drv-fcode-$(CONFIG_DRIVER_SBUS)       += display/cgsix-onboard.fs:cgsix-onboard
+drv-fcode-$(CONFIG_DRIVER_SBUS)       += display/cgfourteen.fs:cgfourteen
 endif
 drv-fcode-$(CONFIG_DRIVER_SBUS)       += display/cgthree.fs:QEMU,cgthree
 drv-fcode-$(CONFIG_DRIVER_SBUS)       += display/bwtwo.fs:bwtwo
