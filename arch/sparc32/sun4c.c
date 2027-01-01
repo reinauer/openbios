@@ -190,7 +190,8 @@ int openbios(void)
 	/* The image is in the middle of it */
 	init_memory(OF_CODE_START, (unsigned long)&_start - OF_CODE_START);
 #endif
-	base = (unsigned long)&_end;
+	/* From a whole page on: the last one of the image has our stack */
+	base = ((unsigned long)&_end + PAGE_SIZE - 1) & ~(PAGE_SIZE - 1UL);
 	init_memory(base, ofmem_arch_get_iomem_base() - base);
 
 	return start_forth(arch_init);
