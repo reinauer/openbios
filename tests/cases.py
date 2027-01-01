@@ -1944,7 +1944,8 @@ class Android:
 def boot_config(disk):
     """Splits RAM disk and boot configuration, and checks the end"""
     start = disk.index('androidboot.')
-    params, end = disk[start:].rsplit(';', 2)[0] + ';', disk[-20:]
+    # Two numbers of 4 bytes and the mark. The numbers can have a ';' in them.
+    params, end = disk[start:-20], disk[-20:]
     data = params.replace(';', '\n').encode()
     # The kernel program prints bytes that are no text as question marks
     numbers = struct.pack('<II', len(data), sum(data))
