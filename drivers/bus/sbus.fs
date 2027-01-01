@@ -363,19 +363,20 @@ false value sun4d?
   host-map-out
 ;
 
-\ Sun4m SBus interrupt levels 1..7 map to CPU PILs [2, 3, 5, 7, 9, 11, 13].
-\ Pre-encoded sun4m CPU vectors (e.g. 0x24, 0x26, 0x33) pass through intact.
+\ The CPU level for each SBus level. sun4m adds 30 for interrupts from SBus.
+\ Other numbers than 1 to 7 are CPU levels already.
 : (sparc-sbus-intr>cpu) ( sbus-intr# -- cpu-intr# )
-  case
-    1 of 2 endof
-    2 of 3 endof
-    3 of 5 endof
-    4 of 7 endof
-    5 of d# 9 endof
-    6 of d# 11 endof
-    7 of d# 13 endof
-    dup
-  endcase
+  dup 1 8 within 0= if exit then
+  1-
+  sun4c? if " "(01020305070809)" else " "(02030507090b0d)" then
+  drop + c@
+  sun4c? sun4d? or 0= if h# 30 or then
+;
+
+\ Both properties for an SBus interrupt level
+: sbus-intr ( sbus-intr# -- )
+  dup (sparc-sbus-intr>cpu) encode-int 0 encode-int encode+ " intr" property
+  encode-int " interrupts" property
 ;
 
 \ -------------------------------------------------------------------------

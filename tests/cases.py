@@ -6188,10 +6188,12 @@ def test_old_cards(t):
                      'decode-int u. repeat 2drop then ;'):
             out = c.command(line)
             assert not BAD.search(out), out
+        # sun4m marks the interrupts that come from SBus
+        high = '' if sun4d else '3'
         equal(c.command('5 7 intr " intr" ints " interrupts" ints').split()[:3],
-              ['9', '7', '5'], 'intr')
+              [high + '9', '7', '5'], 'intr')
         equal(c.command('3 1 intr " intr" ints " interrupts" ints').split()[:3],
-              ['5', '1', '5'], 'intr with interrupts')
+              [high + '5', '1', '5'], 'intr with interrupts')
         if not sun4d:
             # The FCode of the display in slot 3
             out = c.command('0 3 100 memmap dup c@ . 100 free-virtual depth .')

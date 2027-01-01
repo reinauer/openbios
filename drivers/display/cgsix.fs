@@ -160,7 +160,7 @@ headerless
   0 encode-int " dblbuf" property
   8 encode-int " depth" property
   revision encode-int " chiprev" property
-  h# 39 encode-int 0 encode-int encode+ " intr" property
+  5 sbus-intr>cpu encode-int 0 encode-int encode+ " intr" property
   " SUNW" encode-string " manufacturer" property
   " ISO8859-1" encode-string " character-set" property
 

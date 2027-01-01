@@ -267,7 +267,7 @@ headerless
   openbios-video-width encode-int " width" property
   line-bytes encode-int " linebytes" property
 
-  h# 39 encode-int 0 encode-int encode+ " intr" property
+  5 sbus-intr>cpu encode-int 0 encode-int encode+ " intr" property
   5 encode-int " interrupts" property
 
   ['] qemu-tcx-driver-install is-install

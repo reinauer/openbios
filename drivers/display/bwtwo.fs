@@ -82,7 +82,7 @@ headerless
   1 encode-int " depth" property
   h# b encode-int " cursorshift" property
   status 4 rshift 7 and encode-int " monitor-sense" property
-  h# 39 encode-int 0 encode-int encode+ " intr" property
+  5 sbus-intr>cpu encode-int 0 encode-int encode+ " intr" property
   " SUNW" encode-string " manufacturer" property
   " ISO8859-1" encode-string " character-set" property
 
