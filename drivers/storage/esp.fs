@@ -150,6 +150,7 @@ create esp-alias-buf d# 48 allot
 false value sun4c?
 false value sun4?
 false value sun4d?
+false value 600mp?
 
 : sbus$ ( -- path$ )
   sun4? if " /obio" exit then
@@ -159,11 +160,13 @@ false value sun4d?
 : esp$ ( -- path$ )
   sun4? if " /obio/esp" exit then
   sun4d? if " /io-unit/sbi/dma/esp" exit then
+  600mp? if " /iommu/sbus/dma/esp" exit then
   sun4c? if " /sbus/esp" else " /iommu/sbus/espdma/esp" then
 ;
 : dma$ ( -- path$ )
   sun4? if " /obio/dma" exit then
   sun4d? if " /io-unit/sbi/dma" exit then
+  600mp? if " /iommu/sbus/dma" exit then
   sun4c? if " /sbus/dma" else " /iommu/sbus/espdma" then
 ;
 
@@ -1063,6 +1066,7 @@ headerless
     " /iommu" do-find-dev if drop else true to sun4c? then
   then
   sun4c? if " /sbus" do-find-dev if drop else true to sun4? then then
+  " /iommu/sbus/dma" do-find-dev if drop true to 600mp? then
   esp-install-compat-words
   esp-detect-regs
   esp-setup-node-props

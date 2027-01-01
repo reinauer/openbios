@@ -81,15 +81,6 @@ new-device
   h# 3f encode-int " burst-sizes" property
 finish-device
 
-[IFDEF] CONFIG_BPP
-" /iommu/sbus" find-device
-new-device
-  " SUNW,bpp" device-name
-  h# 4 encode-int h# 0c800000 encode-int encode+ h# 0000001c encode-int encode+ " reg" property
-  h# 33 encode-int 0 encode-int encode+ " intr" property
-finish-device
-[THEN]
-
 " /iommu/sbus" find-device
 new-device
   " espdma" device-name

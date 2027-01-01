@@ -37,12 +37,13 @@ h# 0a000000 constant apc-offset
 h# 10       constant apc-regs-sz
 
 h# 0c000000 constant cs4231-offset
-h# 40       constant cs4231-regs-sz
-5           constant cs4231-intr
+h# 200      constant cs4231-regs-sz
 
 h# 0c800000 constant bpp-offset
+h# 04800000 constant bpp-offset-sun4m    \ SS-10 and SS-20
 h# 1c       constant bpp-regs-sz
-h# 33       constant bpp-intr
+
+h# 01300000 constant pmc-offset          \ Voyager
 
 h# 00400000 constant macio-espdma
 h# 00800000 constant macio-esp
@@ -52,15 +53,21 @@ h# 00400010 constant macio-ledma
 h# 00081000 constant ss600mp-espdma
 h# 00080000 constant ss600mp-esp
 h# 00060000 constant ss600mp-le
-h# 00081010 constant ss600mp-ledma
+h# 00081010 constant ss600mp-ledma       \ only in QEMU
 
+d# 32       constant ss5-id
+d# 33       constant voyager-id
+d# 35       constant ss4-id
 d# 38       constant js1-id              \ JavaStation-1, without SCSI
+d# 64       constant ss10-id
+d# 65       constant ss20-id
+d# 66       constant ss600mp-id
 
 h# 00040000 constant lebuffer-offset
 h# 00020000 constant lebuffer-size
 
 h# 10       constant espdma-regs-sz
-h# 10       constant esp-regs-sz
+h# 40       constant esp-regs-sz
 h# 20       constant ledma-regs-sz
 4           constant le-regs-sz
 h# 26       constant le-intr
@@ -690,34 +697,89 @@ headerless
   pop-sbus-context
 ;
 
-\ CS4231 Audio (SUNW,CS4231)
-0 value cs-slot
+\ -------------------------------------------------------------------------
+\ Devices on the board
+\ -------------------------------------------------------------------------
+
+\ A driver that looks for a chip that is not there ends with a bus error, so
+\ only make nodes for what the machine has
+: sbus-answers? ( offset slot -- flag )
+  4 sbus-map-in                        ( virt )
+  dup >r lpeek dup if nip then
+  r> 4 sbus-map-out
+;
+
+: enter-sbus ( -- )
+  sbus$ do-find-dev if set-active-pkg then
+;
+
+: sbus-has-child? ( name-str name-len -- flag )
+  sbus$ do-find-dev 0= if 2drop false exit then
+  child
+  begin ?dup while                     ( name-str name-len ph )
+    >r 2dup " name" r@ get-package-property if
+      false
+    else
+      decode-string 2swap 2drop        ( name$ name$ child$ )
+      rot over = if comp 0= else 2drop drop false then
+    then                               ( name-str name-len flag )
+    if r> 3drop true exit then
+    r> peer
+  repeat
+  2drop false
+;
+
+0 value bn-off
+0 value bn-slot
+0 value bn-size
+
+\ finish-device is up to the caller, if there is a new node
+: new-board-node? ( offset slot size name-str name-len -- new? )
+  2dup sbus-has-child? if 2drop 3drop false exit then
+  to ent-name-len to ent-name-str
+  to bn-size to bn-slot to bn-off
+  enter-sbus
+  new-device ent-name-str ent-name-len device-name
+  bn-off bn-slot bn-size encode-sbus-reg
+  true
+;
 
 : sbus-cs4231-init ( slot -- )
-  to cs-slot
-  sbus$ do-find-dev 0= if exit then
-  set-active-pkg
-  " /iommu/sbus/SUNW,CS4231" " SUNW,CS4231" enter-or-create-child >r
-  " serial" device-type
-  cs4231-offset cs-slot cs4231-regs-sz encode-sbus-reg
-  cs4231-intr encode-int 0 encode-int encode+ " intr" property
-  cs4231-intr encode-int " interrupts" property
-  r> leave-child
+  cs4231-offset swap cs4231-regs-sz " SUNW,CS4231" new-board-node? 0= if
+    exit
+  then
+  5 sbus-intr
+  " audio" encode-string " alias" property
+  finish-device
   " /iommu/sbus/SUNW,CS4231" " audio" set-alias
 ;
 
-\ APC Power Management
-0 value apc-slot
-0 value apc-base
+: sbus-dbri-init ( offset slot -- )
+  2dup sbus-answers? 0= if 2drop exit then
+  h# 100 " SUNW,DBRIe" new-board-node? 0= if exit then
+  5 sbus-intr
+  finish-device
+  " /iommu/sbus/SUNW,DBRIe" " audio" set-alias
+;
 
-: sbus-apc-init ( slot base -- )
-  to apc-base
-  to apc-slot
-  sbus$ do-find-dev 0= if exit then
-  set-active-pkg
-  " /iommu/sbus/power-management" " power-management" enter-or-create-child >r
-  apc-base apc-slot apc-regs-sz encode-sbus-reg
-  r> leave-child
+: sbus-bpp-init ( offset slot -- )
+  2dup sbus-answers? 0= if 2drop exit then
+  bpp-regs-sz " SUNW,bpp" new-board-node? 0= if exit then
+  2 sbus-intr
+  finish-device
+;
+
+: sbus-apc-init ( slot -- )
+  apc-offset swap apc-regs-sz " power-management" new-board-node? if
+    finish-device
+  then
+;
+
+: sbus-pmc-init ( slot -- )
+  pmc-offset swap apc-regs-sz " SUNW,pmc" new-board-node? if
+    2 encode-int " interrupts" property
+    finish-device
+  then
 ;
 
 \ LANCE Ethernet (ledma + le)
@@ -837,41 +899,90 @@ headerless
   " : close ;" evaluate
 ;
 
-\ sun4d: the Ethernet chip only reaches the memory of its lebuffer
-: sbus-sun4d-init ( -- )
-  sbus$ do-find-dev 0= if exit then
-  set-active-pkg
+: delete-child ( name-str name-len -- )
+  sbus$ do-find-dev 0= if 2drop exit then
+  child
+  begin ?dup while                     ( name-str name-len ph )
+    >r 2dup " name" r@ get-package-property 0= if
+      decode-string 2swap 2drop
+      rot over = if comp 0= else 2drop drop false then
+    else false then
+    if 2drop r> " delete-device" $find if execute else 3drop then exit then
+    r> peer
+  repeat
+  2drop
+;
+
+0 value dma-slot
+0 value dma-clock
+
+\ sun4d and the 600MP: the SCSI controller is below "dma"
+: sbus-setup-dma-esp ( slot clock -- )
+  to dma-clock to dma-slot
+  " dma" sbus-has-child? if exit then
+  enter-sbus
   new-device
     " dma" device-name
-    ss600mp-espdma 0 espdma-regs-sz encode-sbus-reg
+    ss600mp-espdma dma-slot espdma-regs-sz encode-sbus-reg
     install-child-open
     install-child-unit-sbus
     install-child-dma
     new-device
       " esp" device-name
       " scsi" device-type
-      ss600mp-esp 0 h# 40 encode-sbus-reg
-      5 encode-int 0 encode-int encode+ " intr" property
-      3 encode-int " interrupts" property
-      d# 40000000 encode-int " clock-frequency" property
+      ss600mp-esp dma-slot h# 40 encode-sbus-reg
+      sun4d? if
+        3 sbus-intr
+      else
+        h# 24 encode-int 0 encode-int encode+ " intr" property
+      then
+      dma-clock encode-int " clock-frequency" property
       " esp" run-fcode-module drop
     finish-device
   finish-device
+;
+
+\ There the Ethernet chip only reaches the memory of its lebuffer
+: sbus-setup-lebuffer ( slot -- )
+  to dma-slot
+  " lebuffer" sbus-has-child? if exit then
+  enter-sbus
   new-device
     " lebuffer" device-name
-    lebuffer-offset 0 lebuffer-size encode-sbus-reg
+    lebuffer-offset dma-slot lebuffer-size encode-sbus-reg
     h# 3f encode-int " burst-sizes" property
     install-child-open
     install-child-unit-sbus
     new-device
       " le" device-name
       " network" device-type
-      ss600mp-le 0 le-regs-sz encode-sbus-reg
+      ss600mp-le dma-slot le-regs-sz encode-sbus-reg
       5 encode-int " busmaster-regval" property
-      7 encode-int 0 encode-int encode+ " intr" property
-      4 encode-int " interrupts" property
+      sun4d? if
+        4 sbus-intr
+      else
+        le-intr encode-int 0 encode-int encode+ " intr" property
+      then
+      " le" encode-string " alias" property
     finish-device
   finish-device
+;
+
+: sbus-sun4d-init ( -- )
+  0 d# 40000000 sbus-setup-dma-esp
+  0 sbus-setup-lebuffer
+;
+
+\ QEMU has no lebuffer there, but the DMA controller of other machines
+: sbus-600mp-init ( -- )
+  " espdma" delete-child
+  h# f d# 25000000 sbus-setup-dma-esp
+  lebuffer-offset h# f sbus-answers? if
+    " ledma" delete-child
+    h# f sbus-setup-lebuffer
+  else
+    h# f ss600mp-le ss600mp-ledma sbus-setup-le
+  then
 ;
 
 \ -------------------------------------------------------------------------
@@ -880,6 +991,15 @@ headerless
 
 0 value sr-buf
 0 value sr-len
+
+\ The smaller machines have five slots, from 30000000 on. The SS-5 has one
+\ more before them, so the devices on its board have higher slot numbers.
+0 value slots-before
+
+: sbus-set-slots ( -- )
+  sbus-mach-id ss5-id = sbus-mach-id js1-id = or 0= if 1 else 0 then
+  to slots-before
+;
 
 0 value sr-slot
 0 value sr-phi
@@ -914,14 +1034,12 @@ headerless
     1 h# 0e h# 10000000 append-sbus-range
     2 h# 0e h# 20000000 append-sbus-range
     3 h# 0e h# 30000000 append-sbus-range
+    sbus-mach-id ss20-id = if h# e h# 0e h# e0000000 append-sbus-range then
     h# f h# 0e h# f0000000 append-sbus-range
   else
-    0 0 h# 20000000 append-sbus-range
-    1 0 h# 30000000 append-sbus-range
-    2 0 h# 40000000 append-sbus-range
-    3 0 h# 50000000 append-sbus-range
-    4 0 h# 60000000 append-sbus-range
-    5 0 h# 70000000 append-sbus-range
+    6 slots-before do
+      i slots-before - 0 i 2+ d# 28 lshift append-sbus-range
+    loop
   then
   sr-buf sr-len " ranges" property
 ;
@@ -1004,6 +1122,11 @@ headerless
   then
 ;
 
+: #sbus-slots ( -- n )
+  sun4c? sun4d? or if 4 exit then
+  sbus-mach-id d# 64 >= if sbus-slots else 6 slots-before - then
+;
+
 : sbus-probe-slot-rom ( slot -- )
   0 swap sbus-slot-buf fmt-sbus-unit  ( str len )
   push-sbus-context
@@ -1022,8 +1145,54 @@ headerless
   drop false
 ;
 
+: sbus-probe-sun4m ( slot -- )
+  case
+    2 of 2 sbus-probe-display-fallback endof
+    h# e of sbus-mach-id ss20-id = if h# 10000 h# e sbus-dbri-init then endof
+    h# f of
+      sbus-mach-id ss600mp-id = if sbus-600mp-init exit then
+      h# f 0 sbus-macio-init
+      bpp-offset-sun4m h# f sbus-bpp-init
+      sbus-mach-id ss10-id = if h# 08010000 h# f sbus-dbri-init then
+    endof
+  endcase
+;
+
+\ With the slot numbers of the SS-5
+: sbus-probe-small ( slot -- )
+  dup slots-before +                   ( slot ss5-slot )
+  case
+    3 of
+      dup sbus-probe-display-fallback
+      sbus-mach-id voyager-id = if h# 10000 over sbus-dbri-init then
+    endof
+    4 of
+      sbus-mach-id case
+        ss5-id of dup sbus-cs4231-init dup sbus-apc-init endof
+        ss4-id of
+          \ Not every SS-4 has sound
+          cs4231-offset over sbus-peek if drop dup sbus-cs4231-init then
+          dup sbus-apc-init
+        endof
+        js1-id of dup sbus-cs4231-init endof
+        over sbus-probe-display-fallback
+      endcase
+    endof
+    5 of
+      sbus-mach-id js1-id = if
+        dup h# 08c00000 h# 08400010 sbus-setup-le
+      else
+        dup h# 08000000 sbus-macio-init
+        bpp-offset over sbus-bpp-init
+        sbus-mach-id voyager-id = if dup sbus-pmc-init then
+      then
+    endof
+  endcase
+  drop
+;
+
 : sbus-probe-slot ( slot -- )
-  dup 0< over sun4c? sun4d? or if 4 else sbus-slots then >= or if drop exit then
+  dup 0< over #sbus-slots >= or if drop exit then
   1 over lshift
   sbus-probed-mask over and if 2drop exit then
   sbus-probed-mask or to sbus-probed-mask
@@ -1043,42 +1212,8 @@ headerless
   then
 
   dup sbus-probe-slot-rom
-  sbus-probe-fcode? 0= if
-    sbus-mach-id d# 66 = if
-      case
-        2 of 2 sbus-probe-display-fallback endof
-        h# f of
-          h# f ss600mp-esp ss600mp-espdma sbus-setup-esp
-          h# f ss600mp-le  ss600mp-ledma  sbus-setup-le
-          h# f apc-offset sbus-apc-init
-        endof
-      endcase
-    else
-      sbus-mach-id d# 64 = sbus-mach-id d# 65 = or if
-        case
-          2 of 2 sbus-probe-display-fallback endof
-          h# f of h# f 0 sbus-macio-init h# f apc-offset sbus-apc-init endof
-        endcase
-      else
-        case
-          3 of 3 sbus-probe-display-fallback endof
-          4 of
-            4 sbus-cs4231-init
-            sbus-mach-id js1-id <> if 4 apc-offset sbus-apc-init then
-          endof
-          5 of
-            sbus-mach-id js1-id = if
-              5 h# 08c00000 h# 08400010 sbus-setup-le
-            else
-              5 h# 08000000 sbus-macio-init
-            then
-          endof
-        endcase
-      then
-    then
-  else
-    drop
-  then
+  sbus-probe-fcode? if drop exit then
+  sbus-mach-id d# 64 >= if sbus-probe-sun4m else sbus-probe-small then
 ;
 
 : sbus-probe-slots ( -- )
@@ -1108,10 +1243,10 @@ headerless
   sun4c? sun4d? or if 0 sbus-probe-slot exit then
   \ Probe built-in motherboard slots if not already covered by sbus-probe-list
   sbus-mach-id d# 64 >= if
+    sbus-mach-id ss20-id = if h# e sbus-probe-slot then
     h# f sbus-probe-slot
   else
-    4 sbus-probe-slot
-    5 sbus-probe-slot
+    6 4 do i slots-before - sbus-probe-slot loop
   then
 ;
 
@@ -1146,6 +1281,7 @@ headerless
     set-active-pkg
   then
   sbus-detect-machine
+  sbus-set-slots
   sbus-init-controller
   sbus-install-compat-words
   sbus-install-commands

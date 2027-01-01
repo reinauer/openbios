@@ -4922,6 +4922,39 @@ def test_sparc_screen_kept(t, machine):
         equal(number(c, 'closed @'), 1, 'calls of close')
 
 
+# What the machines have on their boards, and where
+SBUS_DEVICES = {
+    'SS-5': 'espdma@5,8400000 ledma@5,8400010 SUNW,tcx@3,800000 '
+            'SUNW,CS4231@4,c000000 power-management@4,a000000',
+    'SS-4': 'espdma@4,8400000 ledma@4,8400010 SUNW,tcx@2,800000 '
+            'SUNW,CS4231@3,c000000 power-management@3,a000000',
+    'LX': 'espdma@4,8400000 ledma@4,8400010 SUNW,tcx@2,800000',
+    'Voyager': 'espdma@4,8400000 ledma@4,8400010 SUNW,tcx@2,800000 '
+               'SUNW,pmc@4,1300000',
+    'SS-10': 'espdma@f,400000 ledma@f,400010 SUNW,tcx@2,800000',
+    'SS-20': 'espdma@f,400000 ledma@f,400010 SUNW,tcx@2,800000',
+    'SS-600MP': 'ledma@f,81010 SUNW,tcx@2,800000 dma@f,81000',
+}
+
+
+@case('sparc-sbus-devices', 'sparc',
+      params=lambda m: {'sparc32-ss5': tuple(SBUS_DEVICES),
+                        'ss5-rom': ('SS-5',)}.get(m.name, ()))
+def test_sparc_sbus_devices(t, machine):
+    """Each machine has its own devices on SBus, at its own slot numbers, and
+    none of another machine."""
+    with t.boot(['-M', machine]) as c:
+        out = c.command('dev /iommu/sbus ls')
+        found = re.findall(r'^[0-9A-Fa-f]{8} (\S+)', out, re.M)
+        # QEMU has these only in some versions
+        found = [n for n in found if not re.match('SUNW,(DBRIe|bpp)@', n)]
+        equal(sorted(found), sorted(SBUS_DEVICES[machine].split()), 'devices')
+        if machine == 'SS-5':
+            out = c.command('dev SUNW,CS4231 " intr" active-package '
+                            'get-package-property drop decode-int .h 2drop')
+            assert '39 ' in out, out
+
+
 @case('sparc-late-disk', 'sparc',
       params=lambda m: ('boot', 'probe-scsi')
       if m.name in ('sparc32-ss5', 'ss5-rom') else ())
