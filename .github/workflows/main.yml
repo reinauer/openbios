@@ -2,11 +2,10 @@ name: Build OpenBIOS
 
 on:
   push:
-    # Build for non-release tags only
+    # Build for branches, release tags have their own workflow
     branches:
-      - "*"
-    tags:
-      - "!v*"
+      - "**"
+  workflow_dispatch:
 
 jobs:
   build:
