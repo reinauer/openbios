@@ -1353,7 +1353,8 @@ def test_sun_label(t, kind):
         assert 'part2' in out.lower(), out
 
 
-@case('next-label', 'sparc', params=lambda m: m.disks[:1])
+@case('next-label', 'sparc', params=lambda m: m.disks[:1]
+      if m.target != 'sparc64' else ())
 def test_next_label(t, kind):
     """A NeXT label, alone and behind a Sun label. The Sun label keeps the
     boot block, which is what a path without a file means."""
@@ -4829,6 +4830,8 @@ def test_sparc_client_halt(t, client):
 def test_sparc_client_setprop(t):
     """A kernel can change a setting, as with "eeprom" in Solaris. It is still
     there after a reset. Other properties can be changed, too."""
+    if t.machine.target == 'sparc64':
+        raise Skip('no romvec')
     if t.machine.target != 'sparc32':
         # No option -kernel, but the word has to be there for the C code
         with t.boot() as c:
@@ -4862,6 +4865,8 @@ def test_sparc_client_setprop(t):
 @case('sparc-version', 'sparc')
 def test_sparc_version(t):
     """A running system can read the version of the firmware from the tree"""
+    if t.machine.target == 'sparc64':
+        raise Skip('kernels for sparc64 need a version like the one of a Sun')
     with t.boot() as c:
         out = c.command('dev /openprom .properties device-end')
         assert re.search(r'version\s+"?OpenBIOS v[\d.]+ \(\d{4}-', out), out
