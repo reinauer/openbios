@@ -90,7 +90,7 @@ h# 800 cells h# 800 + constant /fcode-local-table
   
   \ protect against stack overflow/underflow
   0 0 0 0 0 0 depth >r
-  
+
   ['] (feval) catch ?dup if
     cr ." byte-load: exception " (.) type ."  caught!" cr
   then
@@ -126,9 +126,13 @@ h# 800 cells h# 800 + constant /fcode-local-table
 defer (fcode-module-at)
 ['] (no-fcode-module-at) to (fcode-module-at)
 
+\ Give the memory of a module back, which find-fcode-module has unpacked
+defer release-fcode-module ( addr -- )
+['] drop to release-fcode-module
+
 : $eval-fcode-module ( name-str name-len -- found? )
   find-fcode-module if
-    drop 1 byte-load true
+    drop dup 1 byte-load release-fcode-module true
   else
     false
   then
@@ -146,7 +150,8 @@ defer (fcode-module-at)
   0 begin
     dup (fcode-module-at)
   while
-    2swap type ."  @ 0x" swap u. ." (" .d ." bytes)" cr
+    2swap type ."  (" .d ." bytes)" cr
+    release-fcode-module
     1+
   repeat
   drop

@@ -4826,6 +4826,28 @@ def test_sparc_client_halt(t, client):
         c.wait(re.compile(rb'(?s)OpenBIOS.*[\r\n]0 > $'), 30, start)
 
 
+@case('fcode-module-memory')
+def test_fcode_module_memory(t):
+    """The memory of an unpacked module is free again when nobody needs it,
+    but not before."""
+    with t.boot() as c:
+        if 'deblocker' not in c.command('.fcode-modules'):
+            raise Skip('no module deblocker')
+        c.command('0 value m1  0 value m2')
+        c.command(': get " deblocker" find-fcode-module 0= abort" none" drop ;')
+        c.command('get to m1  get to m2')
+        first = number(c, 'm1 c@')
+        assert number(c, 'm1 m2 = 1 and') == 1
+        c.command('m1 release-fcode-module')
+        assert number(c, 'm2 c@') == first
+        assert number(c, 'get m2 = 1 and') == 1
+        c.command('m2 release-fcode-module  m2 release-fcode-module')
+        # Much more than there is, if it would not come back
+        c.command(': many d# 20000 0 do get release-fcode-module loop ;')
+        c.command('many', 50)
+        assert number(c, 'get c@') == first
+
+
 @case('sparc-client-setprop', 'sparc')
 def test_sparc_client_setprop(t):
     """A kernel can change a setting, as with "eeprom" in Solaris. It is still

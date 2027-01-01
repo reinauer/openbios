@@ -28,6 +28,7 @@ struct fcode_module_data {
     unsigned int packed_size;
     unsigned char *data;                /* unpacked, or 0 */
     uintptr_t size;
+    unsigned int users;                 /* how many still read the data */
 };
 
 struct fcode_module_entry {
@@ -72,7 +73,7 @@ for spec in "$@"; do
     "$packer" --bin-to-c "fcode_module_packed_$idx" --compress -o "$tmp.c" "$file"
     cat "$tmp.c" >> "$tmp"
     printf 'static struct fcode_module_data fcode_module_data_%d = {\n' "$idx" >> "$tmp"
-    printf '    fcode_module_packed_%d, sizeof(fcode_module_packed_%d), 0, 0\n};\n\n' "$idx" "$idx" >> "$tmp"
+    printf '    fcode_module_packed_%d, sizeof(fcode_module_packed_%d), 0, 0, 0\n};\n\n' "$idx" "$idx" >> "$tmp"
     idx=$((idx + 1))
 done
 
