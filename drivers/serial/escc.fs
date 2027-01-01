@@ -30,16 +30,13 @@ d# 1200    constant sun-kbd-baud
 
 \ Write Register 3
 h# 01 constant wr3-rx-enab
-h# c0 constant wr3-rx-8
 
 \ Write Register 4
-h# 04 constant wr4-sb1
 h# 40 constant wr4-x16clk
 
 \ Write Register 5
 h# 02 constant wr5-rts
 h# 08 constant wr5-tx-enab
-h# 60 constant wr5-tx-8
 h# 80 constant wr5-dtr
 
 \ Write Register 9
@@ -92,6 +89,9 @@ true instance value scc-mmio?
 0 instance value scc-chan-idx           \ 0 = ch-b, 1 = ch-a
 escc-clk-mac instance value scc-clk
 def-escc-baud instance value scc-baud
+h# ff instance value scc-mask           \ of the data bits
+3 instance value scc-bits               \ for 5, 7, 6 and 8 data bits: 0 to 3
+4 instance value scc-stop               \ stop bits and parity as in register 4
 false instance value scc-sun-kbd?
 0 instance value scc-shiftstate
 false instance value scc-abort?
@@ -209,11 +209,32 @@ false value pb-any?
   pb-acc pb-any? if true else drop false then
 ;
 
-: opt-baud? ( -- baud true | false )
-  " /options" find-package 0= if false exit then
-  " ttya-mode" rot get-package-property if false exit then
+: mode-field ( str len -- str' len' char )
+  ascii , left-parse-string if c@ else drop 0 then
+;
+
+: set-data-bits ( char -- )
+  ascii 0 - dup 5 9 within 0= if drop exit then
+  1 over lshift 1- to scc-mask
+  5 - " "(00020103)" drop + c@ to scc-bits
+;
+
+\ "9600,8,n,1,-": speed, data bits, parity, stop bits. There is no handshake.
+: opt-mode ( -- )
+  " /options" find-package 0= if exit then >r
+  scc-chan-idx if " ttya-mode" else " ttyb-mode" then
+  r> get-package-property if exit then
   decode-string 2swap 2drop
-  parse-baud
+  ascii , left-parse-string parse-baud if ?dup if to scc-baud then then
+  mode-field set-data-bits
+  mode-field case
+    ascii e of 3 endof
+    ascii o of 1 endof
+    0 swap
+  endcase                              ( str len parity )
+  >r ascii , left-parse-string 2swap 2drop
+  dup 3 = if 2drop 8 else if c@ ascii 2 = if h# c else 4 then else drop 4 then then
+  r> or to scc-stop
 ;
 
 \ -------------------------------------------------------------------------
@@ -231,7 +252,7 @@ false value pb-any?
 
 : data-c@ ( -- val )
   scc-mmio? if scc-data rb@ else scc-data do-ioc@ then
-  h# ff and
+  scc-mask and
 ;
 
 : data-c! ( val -- )
@@ -278,7 +299,7 @@ false value pb-any?
 : escc-init-line ( -- )
   scc-ctrl 0= if exit then
   scc-chan-idx if wr9-reset-a else wr9-reset-b then 9 wr!
-  wr4-sb1 wr4-x16clk or 4 wr!
+  scc-stop wr4-x16clk or 4 wr!
   wr11-rx-tx-brg d# 11 wr!
 
   scc-baud scc-clk escc-bps>brg
@@ -286,8 +307,8 @@ false value pb-any?
   8 rshift h# ff and d# 13 wr!
   wr14-brsrc wr14-brenab or d# 14 wr!
 
-  wr3-rx-enab wr3-rx-8 or 3 wr!
-  wr5-rts wr5-tx-enab or wr5-tx-8 or wr5-dtr or 5 wr!
+  scc-bits 6 lshift wr3-rx-enab or 3 wr!
+  scc-bits 5 lshift wr5-rts or wr5-tx-enab or wr5-dtr or 5 wr!
   \ Empty the receiver. QEMU may not look for input before this is done.
   data-c@ drop
 ;
@@ -488,11 +509,7 @@ false value pb-any?
   " baud" prop-int? if
     to scc-baud
   else
-    scc-sun-kbd? if
-      sun-kbd-baud
-    else
-      opt-baud? 0= if def-escc-baud then
-    then to scc-baud
+    scc-sun-kbd? if sun-kbd-baud to scc-baud else opt-mode then
   then
 
   scc-ctrl scc-data-off + to scc-data

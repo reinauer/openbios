@@ -98,6 +98,21 @@ defer ignore-dfault
   " sbus" eval-fcode-module
 ;
 
+\ A kernel looks for the settings of the serial ports in their node
+: tty-flag ( flag name-str name-len -- )
+  rot if 0 0 2swap property else delete-property then
+;
+
+: tty-properties ( -- )
+  active-package
+  s" ttya" ['] find-device catch if 2drop active-package! exit then
+  ttya-ignore-cd s" port-a-ignore-cd" tty-flag
+  ttyb-ignore-cd s" port-b-ignore-cd" tty-flag
+  ttya-rts-dtr-off s" port-a-rts-dtr-off" tty-flag
+  ttyb-rts-dtr-off s" port-b-rts-dtr-off" tty-flag
+  active-package!
+;
+
 \ The boot program of NEXTSTEP gives the symbols of the kernel to the debugger
 \ of Sun's firmware
 : initsyms ( ? -- ) ;

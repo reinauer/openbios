@@ -290,6 +290,7 @@ arch_init( void )
         ob_smp_init(fw_cfg_read_i32(FW_CFG_RAM_SIZE));
 #endif
         fword("(nvconf-init)");
+        fword("tty-properties");
 #endif
 #ifdef CONFIG_DRIVER_SBUS
 #ifdef CONFIG_DEBUG_CONSOLE_VIDEO

@@ -146,6 +146,7 @@ static void arch_init(void)
 #endif
 	start_ticks();
 	fword("probe-machine");
+	fword("tty-properties");
 
 	device_end();
 	PUSH(saved_self);

@@ -5135,6 +5135,35 @@ def test_scsi_tape(t, kind):
           'what was written')
 
 
+@case('sparc-serial-settings', 'sparc')
+def test_sparc_serial_settings(t):
+    """Each serial port has its own settings. A kernel finds some of them in
+    the node of the ports."""
+    if t.machine.name != 'sparc32-ss5':
+        raise Skip('one machine is enough')
+    log = t.path('escc.log')
+    args = ['-serial', 'null', '-D', log, '-trace', 'escc_update_parameters']
+    with t.boot(args) as c:
+        for mode, line in (('1200,7,e,2,-', 'speed=1200 parity=E data=7 stop=2'),
+                           ('4800,8,o,1,-', 'speed=4800 parity=O data=8 stop=1'),
+                           ('9600,8,n,1,-', 'speed=9600 parity=N data=8 stop=1')):
+            c.command('setenv ttyb-mode ' + mode)
+            assert c.command('" ttyb" open-dev dup . close-dev').split()[0] != '0'
+            with open(log) as f:
+                last = f.read().splitlines()[-1]
+            assert 'channel b: ' + line in last, last
+        show = 'tty-properties dev ttya .properties device-end'
+        out = c.command(show)
+        assert 'port-a-ignore-cd' in out and 'port-b-ignore-cd' in out, out
+        assert 'rts-dtr-off' not in out, out
+        c.command('setenv ttya-ignore-cd false')
+        c.command('setenv ttyb-rts-dtr-off true')
+        out = c.command(show)
+        assert 'port-a-ignore-cd' not in out and 'port-b-ignore-cd' in out, out
+        assert 'port-b-rts-dtr-off' in out, out
+        assert 'port-a-rts-dtr-off' not in out, out
+
+
 @case('sparc-late-disk', 'sparc',
       params=lambda m: ('boot', 'probe-scsi')
       if m.name in ('sparc32-ss5', 'ss5-rom') else ())
