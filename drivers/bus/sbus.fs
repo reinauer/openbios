@@ -57,6 +57,7 @@ h# 00081010 constant ss600mp-ledma       \ only in QEMU
 
 d# 32       constant ss5-id
 d# 33       constant voyager-id
+d# 34       constant lx-id
 d# 35       constant ss4-id
 d# 38       constant js1-id              \ JavaStation-1, without SCSI
 d# 64       constant ss10-id
@@ -692,7 +693,10 @@ headerless
   to disp-name-len to disp-name
   new-device
   0 0 0 3 roll sbus-slot-buf fmt-sbus-unit set-args
-  sbus-mach-id ss4-id = if " tcx-onboard" run-fcode-module drop then
+  sbus-mach-id case
+    ss4-id of " tcx-onboard" run-fcode-module drop endof
+    lx-id of " cgsix-onboard" run-fcode-module drop endof
+  endcase
   disp-name disp-name-len run-fcode-module drop
   finish-device
   pop-sbus-context

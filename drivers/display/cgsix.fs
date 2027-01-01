@@ -156,7 +156,9 @@ headerless
   xres encode-int " linebytes" property
   xres encode-int " awidth" property
   \ Megabytes of memory, and whether there is a second buffer in it
-  1 encode-int " vmsize" property
+  " vmsize" get-my-property if
+    1 encode-int " vmsize" property
+  else 2drop then
   0 encode-int " dblbuf" property
   8 encode-int " depth" property
   revision encode-int " chiprev" property
