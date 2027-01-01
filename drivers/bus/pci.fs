@@ -137,6 +137,7 @@ headerless
 " setup-video"        (find-xt) value setup-video-xt
 " map-pages"          (find-xt) value map-pages-xt
 " (pci-map-io)"       (find-xt) value pci-map-io-xt
+" (pci-unmap-io)"     (find-xt) value pci-unmap-io-xt
 " (ofmem-map-io)"     (find-xt) value ofmem-map-io-xt
 " ofmem-map-io"       (find-xt) value ofmem-map-io2-xt
 " ioc@"               (find-xt) value ioc@-xt
@@ -881,8 +882,9 @@ external
   map-in
 ;
 
+\ Elsewhere all drivers share one mapping, at the address of the device
 : map-out ( virt size -- )
-  2drop
+  pci-unmap-io-xt ?dup if execute else 2drop then
 ;
 
 \ Device 31, function 7 and register 0 of a bus stand for these cycles
@@ -896,22 +898,23 @@ external
 \ Evaluate the FCode program at the address fcode-str
 : probe-self ( arg-str arg-len reg-str reg-len fcode-str fcode-len -- )
   decode-unit h# 10000 map-in          ( arg-str arg-len reg-str reg-len virt )
-  dup cpeek if
+  dup >r cpeek if
     dup h# f0 h# f4 within swap h# fd = or
   else
     false
   then
   if
-    >r new-device set-args
-    r> 1 byte-load
+    new-device set-args
+    r@ 1 byte-load
     finish-device
   else
-    drop 2drop 2drop
+    2drop 2drop
   then
+  r> h# 10000 map-out
 ;
 
 : pci-map-out ( virt size -- )
-  2drop
+  map-out
 ;
 
 : probe-pci ( -- )

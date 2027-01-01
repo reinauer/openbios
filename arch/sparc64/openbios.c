@@ -615,6 +615,26 @@ sparc64_pci_map_io(void)
     PUSH(virt + off);
 }
 
+/* ( virt size -- ) */
+static void
+sparc64_pci_unmap_io(void)
+{
+    ucell size = POP();
+    ucell virt = POP();
+    ucell off = virt & (PAGE_SIZE - 1);
+    ucell mode;
+    phys_addr_t phys;
+
+    virt -= off;
+    phys = ofmem_translate(virt, &mode);
+    /* The configuration space is always mapped, at its own address */
+    if (phys == (phys_addr_t)-1 || phys == virt)
+        return;
+    size = PAGE_ALIGN(off + size);
+    ofmem_unmap(virt, size);
+    ofmem_release_virt(virt, size);
+}
+
 static void
 sparc64_ofmem_map_io(void)
 {
@@ -632,6 +652,7 @@ sparc64_pci_init(void)
 {
     device_end();
     bind_func("(pci-map-io)", sparc64_pci_map_io);
+    bind_func("(pci-unmap-io)", sparc64_pci_unmap_io);
     bind_func("(ofmem-map-io)", sparc64_ofmem_map_io);
     PUSH(host_bridge->id);
     fword("sparc64-probe-pci");

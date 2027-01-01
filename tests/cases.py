@@ -5201,6 +5201,28 @@ def test_sparc_floppy_eject(t):
     assert eject and not dor[eject[-1] + 1] & 0x80, dor
 
 
+@case('pci-map-out', 'pci', 'sparc')
+def test_pci_map_out(t):
+    """A released mapping of a PCI device is gone, and its addresses are used
+    again. A second mapping of the same device stays."""
+    with t.boot() as c:
+        c.command('hex 0 value a 0 value b dev /pci " /pci" open-dev to my-self')
+        c.command(': m 0 0 2000000 2000 " map-in" my-self $call-method ;')
+        c.command(': u 2000 " map-out" my-self $call-method ;')
+        c.command(': there? " translate" " /virtual-memory" open-dev '
+                  'dup >r $call-method r> close-dev '
+                  'if 3drop true else false then ;')
+        c.command('m to a m to b')
+        out = c.command('a b <> . a there? . b there? .')
+        equal(out.split()[:3], ['-1'] * 3, 'two mappings')
+        out = c.command('a u a there? . b there? .')
+        equal(out.split()[:2], ['0', '-1'], 'one mapping left')
+        out = c.command('m a = . a u a u b u b there? . depth .')
+        equal(out.split()[:3], ['-1', '0', '0'], 'the same address again')
+        out = c.command(': many 4000 0 do m u loop ; many m a = .', 30)
+        assert '-1' in out, out
+
+
 @case('sparc-late-disk', 'sparc',
       params=lambda m: ('boot', 'probe-scsi')
       if m.name in ('sparc32-ss5', 'ss5-rom') else ())
