@@ -4785,6 +4785,8 @@ def test_sparc_client(t, cpus):
 def test_sparc_has_word(t):
     """Solaris asks with a line of Forth if the firmware has a word power-off,
     and only then uses it to switch the machine off."""
+    if t.machine.target == 'sparc64':
+        raise Skip('no romvec')
     with t.boot() as c:
         c.command('variable found')
         for word, there in ('power-off', True), ('power-offx', False):
