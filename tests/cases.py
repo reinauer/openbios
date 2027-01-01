@@ -5186,6 +5186,21 @@ def test_sparc_net_connector(t):
         equal(c.command('3 4 + .').split()[0], '7', 'prompt after watch-net')
 
 
+@case('sparc-floppy-eject', 'sparc')
+def test_sparc_floppy_eject(t):
+    """The motor that ejects the disk is turned on, and off again."""
+    if t.machine.name not in ('sparc32-ss5', 'ss5-rom'):
+        raise Skip('one machine is enough')
+    log = t.path('fdc.log')
+    with t.boot(['-D', log, '-trace', 'fdc_ioport_write']) as c:
+        c.command('eject floppy')
+        with open(log) as f:
+            dor = [int(m.group(1), 16) for m in re.finditer(
+                r'reg 0x0?2 val 0x([0-9a-f]+)', f.read())]
+    eject = [i for i, val in enumerate(dor) if val & 0x80]
+    assert eject and not dor[eject[-1] + 1] & 0x80, dor
+
+
 @case('sparc-late-disk', 'sparc',
       params=lambda m: ('boot', 'probe-scsi')
       if m.name in ('sparc32-ss5', 'ss5-rom') else ())

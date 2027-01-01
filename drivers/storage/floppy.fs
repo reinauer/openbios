@@ -676,8 +676,15 @@ external
   then
 ;
 
+\ The drives of Suns have a motor for it, which is not the one of a fourth drive
 : eject ( -- )
   floppy-configure
+  fdc-mmio? if
+    fd-drive set-drive
+    fdc-dor h# 80 or fd-dor fdc-b!
+    1 ms
+    fdc-dor fd-dor fdc-b!
+  then
   fd-drive floppy-motor-off
   false to fdc-in-sync?
 ;
