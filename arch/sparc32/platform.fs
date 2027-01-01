@@ -157,16 +157,17 @@
   then
 ;
 
-\ The first machines with MBus modules number their CPUs from 8
-: sparc32-first-mid ( -- mid )
-  mbus-machine? if 8 else 0 then
+\ The number of the MBus module starts at 8. Machines without MBus do not
+\ have it: Solaris would write behind a table of four CPUs.
+: mid-prop ( cpu -- )
+  mbus-machine? if 8 + " mid" int-prop else drop then
 ;
 
 : sparc32-make-cpu ( cpu version -- )
   " /" find-device
   new-device
     sparc32-cpu-node
-    sparc32-first-mid + " mid" int-prop
+    mid-prop
   finish-device
 ;
 

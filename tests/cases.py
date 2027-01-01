@@ -4690,6 +4690,20 @@ def test_sparc_cache_coherence(t, machine):
             assert expect in found, (node, out)
 
 
+@case('sparc-mid', 'sparc',
+      params=lambda m: {'sparc32-ss5': ('SS-5', 'SS-4', 'LX', 'SS-10', 'SS-20'),
+                        'ss5-rom': ('SS-5',)}.get(m.name, ()))
+def test_sparc_mid(t, machine):
+    """Only CPUs on an MBus have a module number, the first one is 8. Solaris
+    writes behind a table of four CPUs for numbers other than 8 to 11."""
+    with t.boot(['-M', machine]) as c:
+        out = c.command('hex 0 " cpu" iterate-device-type " mid" rot '
+                        'get-package-property if ." none" else '
+                        'decode-int ." =" u. 2drop then')
+        expect = '=8 ' if machine in ('SS-10', 'SS-20') else 'none'
+        assert expect in out.split('then')[-1], out
+
+
 @case('sparc-keyboard-speed', 'sparc',
       params=lambda m: {'sparc32-ss5': ('SS-5', 'SS-20'),
                         'ss5-rom': ('SS-5',)}.get(m.name, ()))
