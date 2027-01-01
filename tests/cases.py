@@ -4783,15 +4783,17 @@ def test_sparc_client_again(t):
         assert '16' in c.command('h# 10 .')
 
 
-@case('sparc-client-halt', 'sparc')
-def test_sparc_client_halt(t):
+@case('sparc-client-halt', 'sparc',
+      params=lambda m: ('HALT_CLIENT', 'RESET_HALT_CLIENT'))
+def test_sparc_client_halt(t, client):
     """The prompt is back after a kernel has ended with the call halt, like
-    after "init 0" of Solaris. The next program needs a reset."""
+    after "init 0" of Solaris. The next program needs a reset.
+    The console works even if the kernel has turned off the serial chips."""
     if t.machine.target != 'sparc32':
         raise Skip('no option -kernel')
     path = t.path('client')
     with open(path, 'wb') as f:
-        f.write(image.sparc32_client(image.HALT_CLIENT))
+        f.write(image.sparc32_client(getattr(image, client)))
     with t.boot(['-kernel', path], reset=True) as c:
         assert 'Program terminated' in c.command('boot', 20)
         assert '5' in c.command('2 3 + .')

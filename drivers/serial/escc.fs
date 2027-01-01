@@ -568,6 +568,13 @@ external
   loop
 ;
 
+\ Set up the line again after another program has used the chip
+: restart-line ( -- )
+  0 to scc-shiftstate
+  scc-fifo-reset
+  escc-init-line
+;
+
 : install-abort ( -- )
   scc-abort? scc-sun-kbd? or if exit then
   scc-ctrl to abort-scc-ctrl

@@ -217,6 +217,19 @@ variable io-out-char
   drop
 ;
 
+: (restart-line) ( ihandle|0 -- )
+  ?dup if " restart-line" rot ['] $call-method catch if 3drop then then
+;
+
+:noname ( -- )
+  stdout @ (restart-line)  stdin @ (restart-line)
+  #more-consoles 0 do
+    more-stdout i cells + @ (restart-line)
+    more-stdin i cells + @ (restart-line)
+  loop
+  -1 io-char !
+; to restart-console
+
 variable CONSOLE-IN-list
 variable CONSOLE-OUT-list
 

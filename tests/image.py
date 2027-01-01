@@ -623,6 +623,12 @@ BAD_CLIENT = (
 # save %sp, -96, %sp; ld [%i0 + 0x74], %g1; jmpl %g1, %o7; nop; ret; restore
 HALT_CLIENT = '9de3bfa0c20620749fc040000100000081c7e00881e80000'
 
+# Resets both serial chips, as Solaris does when it ends, and halts
+RESET_HALT_CLIENT = (
+    '9de3bfa0211c4400a0142004a2102009e2ac0400a21020c0e2ac0400211c4000'
+    'a0142004a2102009e2ac0400a21020c0e2ac0400c20620749fc0400001000000'
+)
+
 # Sets the hook for "sync", switches to its own context table at 0x5000, puts
 # "K" into %g7 and calls the prompt; halts after "go". The hook prints %g7, or
 # "M" if the context table is not the one at 0x5000.

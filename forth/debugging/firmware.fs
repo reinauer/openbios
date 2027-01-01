@@ -489,9 +489,14 @@ defer (debug-step) ( ... index hdr -- ... )
   to client-waits?
   ;
 
+\ A kernel that ends may leave the devices of the console turned off
+defer restart-console ( -- )
+' noop to restart-console
+
 \ For a program that has ended, but cannot return to us
 : end-program    ( -- )
   true to client-ended?  false to client-waits?
+  restart-console
   cr ." Program terminated" cr
   begin (debug-interpret) again
   ;
