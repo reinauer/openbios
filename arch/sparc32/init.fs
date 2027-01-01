@@ -126,6 +126,13 @@ defer ignore-dfault
 \ of Sun's firmware
 : initsyms ( ? -- ) ;
 
+\ A string with its length in front. Solaris asks with  p" power-off" find  if
+\ the firmware can switch the machine off.
+: p" ( text<"> -- pstr )
+  h# 22 parse handle-text
+  state @ if postpone pocket postpone pack else pocket pack then
+; immediate
+
 \ Programs write their numbers in hex, whatever the user has set at the prompt
 : romvec-eval ( ... str len -- ... )
   base @ >r hex ['] eval catch r> base ! throw

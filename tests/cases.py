@@ -4781,6 +4781,23 @@ def test_sparc_client(t, cpus):
         c.wait(re.compile(rb'back\|'), 10)
 
 
+@case('sparc-has-word', 'sparc')
+def test_sparc_has_word(t):
+    """Solaris asks with a line of Forth if the firmware has a word power-off,
+    and only then uses it to switch the machine off."""
+    with t.boot() as c:
+        c.command('variable found')
+        for word, there in ('power-off', True), ('power-offx', False):
+            # "(22) is a quotation mark in a string
+            out = c.command('5 found ! found " p"(22) %s"(22) find nip swap !" '
+                            'romvec-eval' % word)
+            assert 'undefined' not in out, out
+            equal(number(c, 'found @ 0<> negate'), int(there), word)
+        c.command(': name p" abc" ;')
+        equal(number(c, 'name c@'), 3, 'length in a new word')
+        assert 'abc' in c.command('name count type')
+
+
 @case('sparc-client-again', 'sparc')
 def test_sparc_client_again(t):
     """A program that fails in a word of the firmware does not keep the next
