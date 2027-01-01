@@ -55,6 +55,8 @@ drv-fcode-$(CONFIG_DRIVER_CFI_FLASH)  += flash/cfi-flash.fs:cfi-flash
 drv-fcode-$(CONFIG_DRIVER_SMM_FLASH)  += flash/smm-flash.fs:smm-flash
 drv-fcode-$(CONFIG_DRIVER_LSI_53C810) += storage/lsi.fs:pci1000,1:pci1000,3:pci1000,f
 drv-fcode-$(CONFIG_DRIVER_SBUS)       += display/tcx.fs:QEMU,tcx
+# The ROM for the SS-5 never runs on an SS-4
+drv-fcode-$(CONFIG_DRIVER_SBUS)       += $(if $(CONFIG_SUN4M_ROM),,display/tcx-onboard.fs:tcx-onboard)
 drv-fcode-$(CONFIG_DRIVER_SBUS)       += display/cgthree.fs:QEMU,cgthree
 drv-fcode-$(CONFIG_DRIVER_SBUS)       += display/bwtwo.fs:bwtwo
 drv-fcode-$(CONFIG_DRIVER_SBUS)       += display/cgsix.fs:cgsix

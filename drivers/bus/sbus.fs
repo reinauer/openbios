@@ -692,6 +692,7 @@ headerless
   to disp-name-len to disp-name
   new-device
   0 0 0 3 roll sbus-slot-buf fmt-sbus-unit set-args
+  sbus-mach-id ss4-id = if " tcx-onboard" run-fcode-module drop then
   disp-name disp-name-len run-fcode-module drop
   finish-device
   pop-sbus-context

@@ -199,7 +199,8 @@ headerless
 ;
 
 : fb-map
-  tcx-off-dfb8 h# c0000 do-map-in to fb-addr
+  tcx-off-dfb8 openbios-video-width openbios-video-height * h# c0000 max
+  do-map-in to fb-addr
 ;
 
 : map-regs
@@ -254,14 +255,19 @@ headerless
     openbios-video-width (line-bytes!)
   then
 
-  h# 1d encode-int " vbporch" property
-  h# a0 encode-int " hbporch" property
-  h# 06 encode-int " vsync" property
-  h# 88 encode-int " hsync" property
-  h# 03 encode-int " vfporch" property
-  h# 18 encode-int " hfporch" property
-  h# 03dfd240 encode-int " pixfreq" property
-  h# 3c encode-int " vfreq" property
+  \ Is the timing known?
+  " vfporch" get-my-property if
+    h# 1d encode-int " vbporch" property
+    h# a0 encode-int " hbporch" property
+    h# 06 encode-int " vsync" property
+    h# 88 encode-int " hsync" property
+    h# 03 encode-int " vfporch" property
+    h# 18 encode-int " hfporch" property
+    h# 03dfd240 encode-int " pixfreq" property
+    h# 3c encode-int " vfreq" property
+  else
+    2drop
+  then
 
   openbios-video-height encode-int " height" property
   openbios-video-width encode-int " width" property
