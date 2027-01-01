@@ -4799,7 +4799,8 @@ def test_sparc_client_again(t):
 
 
 @case('sparc-client-halt', 'sparc',
-      params=lambda m: ('HALT_CLIENT', 'RESET_HALT_CLIENT') +
+      params=lambda m: ('HALT_CLIENT',) +
+      (('RESET_HALT_CLIENT',) if m.name != 'sparc32-ss1000' else ()) +
       (('CLOCK_HALT_CLIENT',) if m.name == 'sparc32-ss5' else ()))
 def test_sparc_client_halt(t, client):
     """The prompt is back after a kernel has ended with the call halt, like

@@ -191,7 +191,7 @@ VARIABLE C-END
 
 \ Keep some room, for one more definition and for strings behind HERE.
 : ROOM? (: a:addr end:addr -- flag:bool )
-  DUP 0= IF 2DROP TRUE EXIT THEN $4000 - U< ;
+  DUP 0= IF 2DROP TRUE EXIT THEN SMALL-MODE @ IF $2000 ELSE $4000 THEN - U< ;
 
 : CHECK-ROOM (: -- )
   HERE D-END @ ROOM?  META-DP @ M-END @ ROOM? AND  JIT-DP @ C-END @ ROOM? AND
@@ -507,7 +507,9 @@ VARIABLE SEE-IND
   1 SEE-IND !
   SEE-NL
   SEE-HDR @ 1 IR-READ
-  SEE-HDR @ HDR-IRLEN + @ 0 ?DO
+  SEE-HDR @ HDR-IRLEN + @
+  OVER 0= OVER 0<> AND IF DROP 0 ." \ not kept " THEN
+  0 ?DO
     DUP I IR-SIZE * + >R
     R@ IR-OP + @
     CASE

@@ -29,11 +29,16 @@ VARIABLE OB-JUMP-LEN
   OB-JUMP-LEN @ 0= IF HERE OB-JUMP-LEN? OB-JUMP-LEN ! THEN
   BEGIN DUP OB-JUMP-LEN @ < WHILE 0 B-C, 1+ REPEAT ;
 
+\ Here, only SEE reads the IR of a word again. 0: save the memory.
+CREATE KEEP-IR 1 ,
+
 \ Compile CUR-IR into native machine code for CUR-HDR and reveal it.
 : OB-FINISH-WORD (: -- fn:xt )
-  M-ALIGN M-HERE M-VADDR >R
-  CUR-IR CUR-IRLEN @ R@ M-HERE IR-PACK M-ALLOT M-ALIGN
-  R> CUR-HDR @ HDR-IR + !
+  KEEP-IR @ IF
+    M-ALIGN M-HERE M-VADDR >R
+    CUR-IR CUR-IRLEN @ R@ M-HERE IR-PACK M-ALLOT M-ALIGN
+    R> CUR-HDR @ HDR-IR + !
+  THEN
   CUR-IRLEN @ CUR-HDR @ HDR-IRLEN + !
   0 HOOK-JIT-PROTECT
   B-HERE >R

@@ -91,9 +91,16 @@ h# 800 cells h# 800 + constant /fcode-local-table
   \ protect against stack overflow/underflow
   0 0 0 0 0 0 depth >r
 
+[IFDEF] CONFIG_SMALL_FORTH
+  \ "see" will not know the words of this program
+  keep-ir @ >r keep-ir off
+[THEN]
   ['] (feval) catch ?dup if
     cr ." byte-load: exception " (.) type ."  caught!" cr
   then
+[IFDEF] CONFIG_SMALL_FORTH
+  r> keep-ir !
+[THEN]
 
   s" fcode-debug?" evaluate if
     depth r@ <> if

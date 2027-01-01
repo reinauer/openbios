@@ -404,8 +404,13 @@ int vtf_load_image(const void *image, uintptr_t image_size)
 		*slot += (uintptr_t)vtf_arena;
 	}
 
-	/* Place runtime JIT region on the next 16 KiB page after AOT code */
+	/* Place runtime JIT region on the next 16 KiB page after AOT code, or
+	 * right behind it if there is little memory */
+#ifdef CONFIG_SMALL_FORTH
+	jit_off = (hdr->code_size + 0x3fUL) & ~0x3fUL;
+#else
 	jit_off = (hdr->code_size + 0x3fffUL) & ~0x3fffUL;
+#endif
 	if (jit_off >= VTF_ARENA_DATA_OFF)
 		return -1;
 

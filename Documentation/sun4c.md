@@ -74,6 +74,13 @@ and the registers of the console all have to be there. This is why the target
 uses `CONFIG_SMALL_FORTH`. If something new does not fit, the start fails with
 `out of malloc memory`, or a definition throws -8.
 
+On an IPC or IPX, this much was free at the prompt on 2027-01-01: 68 KB in the
+heap, 9 KB for data, 36 KB for names and the text that `see` shows, and 15 KB for
+machine code. `kernel/vtf_image.h` has the sizes of the last three, and
+`OB-DATA-OFF` and the words behind it in `kernel/vtforth/backend_openbios.fs`
+have the same numbers. To save memory, `see` does not show words that come from
+FCode. They say `not kept`.
+
 The picture of a cgsix has 1 MB and does not fit. Once a kernel has taken
 the picture away, the output of the firmware goes to the serial port.
 

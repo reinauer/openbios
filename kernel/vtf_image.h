@@ -20,9 +20,9 @@
  * JIT, data, meta, stacks. Data has twice the room with 64-bit cells.
  * CONFIG_SMALL_FORTH is the layout of images that are built with --small. */
 #ifdef CONFIG_SMALL_FORTH
-#define VTF_ARENA_CODE_MAX   0x000B8000UL
+#define VTF_ARENA_CODE_MAX   0x000BE000UL
 #define VTF_ARENA_DATA_MAX   0x00054000UL
-#define VTF_ARENA_META_MAX   0x0005A000UL
+#define VTF_ARENA_META_MAX   0x00050000UL
 #define VTF_ARENA_STACK_MAX  0x00008000UL
 #define VTF_SP0_OFFSET       0x00004000UL
 #define VTF_RP0_OFFSET       0x00007FF0UL

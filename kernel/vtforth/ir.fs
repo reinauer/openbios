@@ -88,8 +88,10 @@ CREATE IR-CAPS 14 CELLS ALLOT
   ELSE DROP THEN
   IR-BUFS R> + @ ;
 
+\ 0 if the word has no IR, or if it was not kept
 : IR-READ (: host-hdr:addr slot:int -- buf:any )
   >R DUP HDR-IRLEN FE-TFLD + FE-T@ DUP 0= IF 2DROP R> DROP 0 EXIT THEN
+  OVER HDR-IR FE-TFLD + FE-T@ 0= IF 2DROP R> DROP 0 EXIT THEN
   SWAP HDR-IR FE-TFLD + FE-T@ DUP IR-MAP-VA IR-BASE ! FE-HDR-V>H IR-CURSOR !
   0 IR-LAST-LOC !
   DUP R> IR-SPACE DUP >R SWAP
