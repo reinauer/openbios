@@ -4798,11 +4798,13 @@ def test_sparc_client_again(t):
 
 
 @case('sparc-client-halt', 'sparc',
-      params=lambda m: ('HALT_CLIENT', 'RESET_HALT_CLIENT'))
+      params=lambda m: ('HALT_CLIENT', 'RESET_HALT_CLIENT') +
+      (('CLOCK_HALT_CLIENT',) if m.name == 'sparc32-ss5' else ()))
 def test_sparc_client_halt(t, client):
     """The prompt is back after a kernel has ended with the call halt, like
     after "init 0" of Solaris. The next program needs a reset.
-    The console works even if the kernel has turned off the serial chips."""
+    The console works even if the kernel has turned off the serial chips, and
+    the clock and the disks even if it has stopped the timer."""
     if t.machine.target != 'sparc32':
         raise Skip('no option -kernel')
     path = t.path('client')
@@ -4811,6 +4813,9 @@ def test_sparc_client_halt(t, client):
     with t.boot(['-kernel', path], reset=True) as c:
         assert 'Program terminated' in c.command('boot', 20)
         assert '5' in c.command('2 3 + .')
+        if client == 'CLOCK_HALT_CLIENT':
+            assert '7' in c.command('100 ms 3 4 + .', 5)
+            assert 'Target 2' in c.command('probe-scsi', 20)
         for line in 'boot', 'go':
             out = c.command(line, 20)
             assert 'Type reset-all' in out, out

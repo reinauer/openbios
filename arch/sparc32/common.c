@@ -20,6 +20,7 @@
 #include "romvec.h"
 #include "psr.h"
 #include "iommu.h"
+#include "sun4d.h"
 
 void setup_timers(void)
 {
@@ -66,6 +67,29 @@ void start_ticks(void)
     put_psr((get_psr() & ~PSR_PIL) | (13 << 8));
 }
 
+volatile struct sun4m_timer_regs *counter_regs;
+
+/* A kernel that has ended has stopped the timer, and its interrupts would go
+ * to the trap table of that kernel */
+void restart_ticks(void)
+{
+    volatile uint32_t *timer = (volatile uint32_t *)counter_regs;
+
+    __asm__ __volatile__ ("wr %0, 0, %%tbr\n\tnop\n\tnop\n\tnop\n\t" : :
+                          "r" (trap_table));
+    if (timer) {
+#ifdef CONFIG_SUN4C
+        timer[3] = 10000 << 10;
+#else
+        if (qemu_machine_type != SUN4D_MACHINE_ID)
+            timer[0x10010 / 4] = 0xfffffffe;    /* no free running timer */
+        timer[0] = 10000 << 10;
+        timer[3] = 1;
+#endif
+    }
+    start_ticks();
+}
+
 /* ( size -- virt ) */
 static void
 dma_alloc(void)
@@ -102,8 +126,6 @@ dma_map_in(void)
     iova = dvma_map_in(cell2pointer(virt));
     PUSH((ucell)iova);
 }
-
-volatile struct sun4m_timer_regs *counter_regs;
 
 /* ( lo hi size -- virt ) */
 static void forth_ofmem_map_io(void)

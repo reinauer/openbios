@@ -16,6 +16,7 @@
 #include "drivers/drivers.h"
 #include "libopenbios/sys_info.h"
 #include "boot.h"
+#include "iommu.h"
 #include "romvec.h"
 #ifdef CONFIG_SUN4C
 #include "arch/sparc32/sun4c.h"
@@ -326,6 +327,11 @@ int obp_sync(void)
 /* A kernel has ended, for example with "init 0": back to the prompt */
 void obp_halt(void)
 {
+    restart_ticks();
+#ifndef CONFIG_SUN4C
+    feval("\" (sbus-stop)\" $find if execute else 2drop then");
+    iommu_restart();
+#endif
     fword("end-program");
 }
 

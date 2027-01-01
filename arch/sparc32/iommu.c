@@ -127,6 +127,21 @@ dvma_init(struct iommu *t)
     t->pphys = va2pa(pva);
 }
 
+/* Give the page table of the firmware to the IOMMU, at the start and when a
+ * kernel has ended that had its own */
+void
+iommu_restart(void)
+{
+    struct iommu_regs *regs = ciommu.regs;
+
+    if (regs == NULL)
+        return;
+    regs->control = (regs->control & ~IOMMU_CTRL_RNGE) |
+                    IOMMU_RNGE_32MB | IOMMU_CTRL_ENAB;
+    regs->base = va2pa((unsigned long)ciommu.page_table) >> 4;
+    iommu_invalidate(regs);
+}
+
 /*
  * Initialize IOMMU
  * This looks like initialization of CPU MMU but
@@ -140,7 +155,6 @@ iommu_init(struct iommu *t, uint64_t base)
 #ifdef CONFIG_DEBUG_IOMMU
     unsigned int impl, vers;
 #endif
-    unsigned int tmp;
     struct iommu_regs *regs;
     int ret;
     unsigned long vasize;
@@ -156,16 +170,9 @@ iommu_init(struct iommu *t, uint64_t base)
     vers = (regs->control & IOMMU_CTRL_VERS) >> 24;
 #endif
 
-    tmp = regs->control;
-    tmp &= ~(IOMMU_CTRL_RNGE);
-
-    tmp |= (IOMMU_RNGE_32MB | IOMMU_CTRL_ENAB);
     t->plow = 0xfe000000;		/* End - 32 MB */
     /* Size of VA region that we manage */
     vasize = 0x2000000; /* 32 MB */
-
-    regs->control = tmp;
-    iommu_invalidate(regs);
 
     /* Allocate IOMMU page table */
     /* Tremendous alignment causes great waste... */
@@ -177,14 +184,10 @@ iommu_init(struct iommu *t, uint64_t base)
     }
     t->page_table = ptab;
 
-    /* flush_cache_all(); */
-    /** flush_tlb_all(); **/
-    tmp = (unsigned int)va2pa((unsigned long)ptab);
-    regs->base = tmp >> 4;
-    iommu_invalidate(regs);
+    iommu_restart();
 
-    DPRINTF("IOMMU: impl %d vers %d page table at 0x%p (pa 0x%x) of size %d bytes\n",
-            impl, vers, t->page_table, tmp, ptsize);
+    DPRINTF("IOMMU: impl %d vers %d page table at 0x%p (pa 0x%lx) of size %d bytes\n",
+            impl, vers, t->page_table, va2pa((unsigned long)ptab), ptsize);
 
     dvma_init(t);
     return regs;

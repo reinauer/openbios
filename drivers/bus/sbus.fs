@@ -1256,7 +1256,39 @@ headerless
   sbus-probe-slot
 ;
 
+\ A kernel that has ended may leave the chips on the board running. Keep them in
+\ reset, as they must not use its addresses any more. The drivers end that.
+\ There may be no current instance, which decode-phys would need.
+: stop-dma ( ph -- )
+  " reg" rot get-package-property if exit then
+  decode-int >r decode-int nip nip r>  ( offset slot )
+  4 sbus-map-in                        ( virt )
+  dup rl@ h# 80 or over rl!
+  4 sbus-map-out
+;
+
+: dma-node? ( ph -- flag )
+  >r false
+  " name" r> get-package-property 0= if
+    decode-string 2swap 2drop          ( false name$ )
+    2dup " espdma" rot over = if comp 0= else 2drop drop false then >r
+    2dup " ledma" rot over = if comp 0= else 2drop drop false then >r
+    " dma" rot over = if comp 0= else 2drop drop false then
+    r> or r> or or
+  then
+;
+
+: sbus-stop ( -- )
+  sbus$ do-find-dev 0= if exit then
+  child
+  begin ?dup while
+    dup dma-node? if dup stop-dma then
+    peer
+  repeat
+;
+
 : sbus-install-commands ( -- )
+  ['] sbus-stop        " (sbus-stop)" install-user-word
   ['] probe-slot       " probe-slot" install-user-word
   ['] sbus-probe-slots " probe-sbus" install-user-word
 ;

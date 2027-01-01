@@ -629,6 +629,12 @@ RESET_HALT_CLIENT = (
     'a0142004a2102009e2ac0400a21020c0e2ac0400c20620749fc0400001000000'
 )
 
+# Gives the timer of an SS-5 to user programs, stops it, and halts
+CLOCK_HALT_CLIENT = (
+    '9de3bfa0211c7400a2102001251c7440a414a010e2a48400c0a40400c2062074'
+    '9fc0400001000000'
+)
+
 # Sets the hook for "sync", switches to its own context table at 0x5000, puts
 # "K" into %g7 and calls the prompt; halts after "go". The hook prints %g7, or
 # "M" if the context table is not the one at 0x5000, and its argument, which it

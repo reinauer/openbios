@@ -103,6 +103,7 @@ struct iommu_regs {
 
 void ob_init_iommu(uint64_t base);
 void ob_init_iounit(uint64_t base);
+void iommu_restart(void);
 void *dvma_alloc(int size);
 void dvma_sync(unsigned char *va, int size);
 unsigned int dvma_map_in(unsigned char *va);
