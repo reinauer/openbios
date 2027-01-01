@@ -67,9 +67,12 @@ h# 600 constant /buf
 0 value le-dma-base                 \ what the firmware has set up
 
 h# 00000080 constant dma-reset
+h# 00000400 constant dma-pending
 h# 00400000 constant dma-tp            \ twisted pair instead of AUI
 
 true value tp?
+false value tp-fixed?                  \ the user has chosen the connector
+2 value tp-told                        \ cable-selection, 2 if there is none
 
 : map-reg ( prop-addr prop-len -- virt )
   decode-phys 2swap decode-int nip nip " map-in" $call-parent
@@ -89,8 +92,37 @@ true value tp?
   " reg" get-my-property 0= if map-reg to nic-regs then
 ;
 
+\ A request that is still pending must not be cut off
+: dma-wait ( -- )
+  d# 100 0 do
+    le-dma rl@ dma-pending and 0= if leave then
+    1 ms
+  loop
+;
+
+\ The argument of ledma is the connector, as in /iommu/sbus/ledma:aui/le
+: choose-connector ( -- )
+  le-dma 0= if exit then
+  my-self my-parent to my-self my-args rot to my-self
+  false to tp-fixed?
+  2dup " tpe" rot over = if comp 0= else 2drop drop false then if
+    true to tp? true to tp-fixed?
+  then
+  " aui" rot over = if comp 0= else 2drop drop false then if
+    false to tp? true to tp-fixed?
+  then
+;
+
+: publish-connector ( -- )
+  le-dma 0= tp? tp-told = or if exit then
+  tp? to tp-told
+  tp? if " tpe" else " aui" then encode-string " cable-selection"
+  my-parent ihandle>phandle (property)-xt ?dup if execute else 3drop 2drop then
+;
+
 : le-dma-setup ( -- )
   le-dma 0= if exit then
+  dma-wait
   le-dma rl@ dma-reset or le-dma rl!
   1 ms
   le-dma rl@ dma-reset invert and
@@ -113,7 +145,7 @@ true value tp?
 \ Solaris relies on the address in the DMA controller
 : nic-reset ( -- )
   chip-reset
-  le-dma if le-dma-base le-dma h# c + rl! then
+  le-dma if dma-wait le-dma-base le-dma h# c + rl! then
 ;
 
 : desc-addr! ( flags buf desc -- )
@@ -171,6 +203,8 @@ true value tp?
   le-alloc 0= if false exit then
   le-dma 0= dma-dev h# ff000000 and h# ff000000 <> and if false exit then
   mac-address nic-mac swap move
+  nic-mac 6 encode-bytes " mac-address" property
+  choose-connector
   le-run
 ;
 
@@ -235,11 +269,29 @@ external
   wait-sent 0= if drop -1 exit then
   tx-ring desc-flags desc-err and if
     \ No carrier: perhaps the other connector has the cable
-    tx-ring 6 + mem-w@ h# 800 and le-dma 0<> and if
+    tx-ring 6 + mem-w@ h# 800 and le-dma 0<> and tp-fixed? 0= and if
       tp? 0= to tp? le-run drop
     then
     drop -1
+  else
+    publish-connector
   then
+;
+
+\ For the user to see if there is anything on the cable
+: watch-net ( -- )
+  nic-open? 0= if exit then
+  ." A dot is a good packet, an X a bad one. Any key ends this." cr
+  /buf alloc-mem
+  begin key? 0= while
+    dup /buf read dup -2 = if
+      drop 1 ms
+    else
+      0> if ascii . else ascii X then emit
+    then
+  repeat
+  key drop cr
+  /buf free-mem
 ;
 
 headerless

@@ -113,6 +113,15 @@ defer ignore-dfault
   active-package!
 ;
 
+\ Show what comes in from the network
+: watch-net ( -- )
+  s" net" open-dev ?dup 0= if ." Cannot open the network" cr exit then
+  >r s" watch-net" r@ ['] $call-method catch if
+    3drop ." The driver does not have this" cr
+  then
+  r> close-dev
+;
+
 \ The boot program of NEXTSTEP gives the symbols of the kernel to the debugger
 \ of Sun's firmware
 : initsyms ( ? -- ) ;

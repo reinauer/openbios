@@ -5164,6 +5164,28 @@ def test_sparc_serial_settings(t):
         assert 'port-a-rts-dtr-off' not in out, out
 
 
+@case('sparc-net-connector', 'sparc')
+def test_sparc_net_connector(t):
+    """The user can choose the connector of the Ethernet controller, and a
+    kernel sees which one was used, and the address."""
+    if t.machine.name not in ('sparc32-ss5', 'ss5-rom'):
+        raise Skip('one machine is enough')
+    with t.boot(['-nic', 'user']) as c:
+        for name in 'tpe', 'aui':
+            out = c.command('dhcp net-' + name, 20)
+            assert 'Address 10.0.2.15' in out, out
+            out = c.command('dev /iommu/sbus/ledma .properties device-end')
+            assert re.search(r'cable-selection +"%s"' % name, out), out
+        out = c.command('dev net .properties device-end')
+        assert re.search(r'mac-address .*52 54 00 12 34 56', out), out
+        start = len(c.log)
+        c.send('watch-net')
+        c.wait(re.compile(rb'Any key ends this'), 10, start)
+        c.send('')
+        c.wait(re.compile(rb'[\r\n]0 > $'), 10, start)
+        equal(c.command('3 4 + .').split()[0], '7', 'prompt after watch-net')
+
+
 @case('sparc-late-disk', 'sparc',
       params=lambda m: ('boot', 'probe-scsi')
       if m.name in ('sparc32-ss5', 'ss5-rom') else ())

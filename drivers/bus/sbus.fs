@@ -822,6 +822,8 @@ headerless
   " le" run-fcode-module drop
   le-node-new? leave-child
   le-dma-new? leave-child
+  " /iommu/sbus/ledma:tpe/le" " net-tpe" set-alias
+  " /iommu/sbus/ledma:aui/le" " net-aui" set-alias
 ;
 
 \ ESP SCSI (espdma + esp)
