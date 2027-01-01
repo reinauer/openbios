@@ -631,13 +631,15 @@ RESET_HALT_CLIENT = (
 
 # Sets the hook for "sync", switches to its own context table at 0x5000, puts
 # "K" into %g7 and calls the prompt; halts after "go". The hook prints %g7, or
-# "M" if the context table is not the one at 0x5000.
+# "M" if the context table is not the one at 0x5000, and its argument, which it
+# erases.
 SYNC_CLIENT = (
     '9de3bfa040000002a203e058e0062078e2240000a4102100e6848080a72ce004'
     'e884c4002b000014e8a54400ab356004eaa48080a6102400c0a4c0608c100018'
     '8e10204be006206c9fc4000001000000e00620749fc40000010000009de3bfa0'
     'a4102100e684808080a4e50002800003901000079010204de001a05c9fc40000'
-    '0100000081c7e00881e80000'
+    'a8100018d00d000080a2200002800005c02d00009fc40000a805200130bffffa'
+    '81c7e00881e80000'
 )
 
 # Calls the prompt, then setprop with the node at SETPROP_DATA, "boot-file" and

@@ -119,7 +119,7 @@ struct linux_romvec {
 	void (*pv_abort)(void);
 	__volatile__ unsigned int *pv_ticks;
 	void (*pv_halt)(void);
-	void (**pv_synchook)(void);
+	void (**pv_synchook)(char *command);
 
 	/* Evaluate a forth string, not different proto for V0 and V2->up. */
 	union {

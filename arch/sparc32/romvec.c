@@ -34,7 +34,7 @@ struct linux_arguments_v0 obp_arg;
 const char *bootpath;
 static const struct linux_arguments_v0 * const obp_argp = &obp_arg;
 
-static void (*sync_hook)(void);
+static void (*sync_hook)(char *command);
 
 static struct linux_romvec romvec0;
 
@@ -310,12 +310,16 @@ void obp_abort(void)
 }
 
 /* The command "sync": call the function that the kernel has left for it.
- * Most kernels panic there, which writes the disks, and do not return. */
+ * Most kernels panic there, which writes the disks, and do not return.
+ * Solaris looks at the name of the command, and changes the string. */
 int obp_sync(void)
 {
+    static char command[8];            /* kernels do not see the Forth system */
+
     if (!sync_hook)
         return 0;
-    client_call(sync_hook);
+    strcpy(command, "sync");
+    client_call(sync_hook, command);
     return 1;
 }
 

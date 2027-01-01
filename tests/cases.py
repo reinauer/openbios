@@ -4862,7 +4862,7 @@ def test_sparc_client_sync(t):
         assert "Type 'go'" in c.command('boot', 20)
         for _ in range(2):
             out = c.command('sync')
-            assert 'K' in out, out
+            assert 'Ksync' in out, out
         assert '5' in c.command('2 3 + .')
         assert 'Program terminated' in c.command('go', 20)
         assert 'Aborted' in c.command('sync')

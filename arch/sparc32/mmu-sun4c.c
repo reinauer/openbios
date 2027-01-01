@@ -396,8 +396,8 @@ void client_leave(int switched)
 	romvec_update();
 }
 
-void client_call(void (*func)(void))
+void client_call(void (*func)(char *arg), char *arg)
 {
 	client_leave(0);
-	func();
+	func(arg);
 }

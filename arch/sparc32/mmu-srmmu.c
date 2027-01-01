@@ -382,9 +382,9 @@ client_leave(int switched)
 
 /* Call a function of the program that waits for the prompt to end */
 void
-client_call(void (*func)(void))
+client_call(void (*func)(char *arg), char *arg)
 {
     client_leave(client_switched);
-    func();
+    func(arg);
     client_enter();
 }
