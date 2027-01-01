@@ -1094,11 +1094,7 @@ headerless
 ;
 
 : install-st-methods ( -- )
-  " external" evaluate
-  " : open my-unit nip "(22 20)(sd-probe-unit)"(22) $call-parent ;" evaluate
-  " : close ;" evaluate
-  " : read 2drop -1 ;" evaluate
-  " : seek 2drop -1 ;" evaluate
+  " $eval-fcode-module" (find-xt) ?dup if " scsi-tape" rot execute drop then
 ;
 
 \ String builders for /iommu/sbus/espdma/esp/<child>@<id>,0 and aliases

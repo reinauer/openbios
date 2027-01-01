@@ -21,6 +21,7 @@ drv-fcode-$(CONFIG_DRIVER_PCI)        += bus/pci.fs:pci
 drv-fcode-$(CONFIG_DRIVER_OBIO)       += bus/obio.fs:obio
 drv-fcode-$(CONFIG_DRIVER_SBUS)       += bus/sbus.fs:sbus
 drv-fcode-$(CONFIG_DRIVER_ESP)        += storage/esp.fs:esp
+drv-fcode-$(CONFIG_DRIVER_ESP)        += storage/scsi-tape.fs:scsi-tape
 drv-fcode-$(CONFIG_DRIVER_FLOPPY)     += storage/floppy.fs:floppy
 drv-fcode-$(CONFIG_DRIVER_IDE)        += storage/ide.fs:ide:pciclass,0101
 drv-fcode-$(CONFIG_OF_HYPE)           += virtio/hype-blk.fs:hype-blk

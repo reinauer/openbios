@@ -5044,6 +5044,92 @@ def test_esp_commands(t, _):
         assert out.startswith('-1 0 '), out
 
 
+def tape_image(path, files):
+    """Tape files of records, in the format of SIMH."""
+    with open(path, 'wb') as f:
+        for records in files:
+            for r in records:
+                f.write(struct.pack('<I', len(r)) + r +
+                        struct.pack('<I', len(r)))
+            f.write(bytes(4))
+
+
+def tape_files(path):
+    with open(path, 'rb') as f:
+        data = f.read()
+    files = [[]]
+    while data:
+        n = struct.unpack('<I', data[:4])[0]
+        if n:
+            files[-1].append(data[4:4 + n])
+            data = data[8 + n:]
+        else:
+            files.append([])
+            data = data[4:]
+    return files[:-1]
+
+
+@case('scsi-tape', 'sparc',
+      params=lambda m: ('any-length', '512')
+      if m.name in ('sparc32-ss5', 'ss5-rom') else ())
+def test_scsi_tape(t, kind):
+    """Read, write and boot from tape."""
+    known = subprocess.run([t.machine.command('')[0], '-device', 'help'],
+                           stdout=subprocess.PIPE, text=True).stdout
+    if '"scsi-tape"' not in known:
+        raise Skip('this version of QEMU has no tape drive')
+    path = t.path('tape')
+    text = b''.join(b'%5d ' % n for n in range(4000))
+    fixed = kind == '512'
+    if fixed:
+        text = text[:46 * 512]
+        size = [512] * 46
+    else:
+        size = [10240, 7, 4000, len(text) - 14247]
+    records, rest = [], text
+    for n in size:
+        records.append(rest[:n])
+        rest = rest[n:]
+    program = b': hi ." from the tape" cr ; hi'
+    program = b'\\ Forth\n' + program + bytes(0)
+    program += b' ' * (-len(program) % 512)
+    tape_image(path, [[b'first'.ljust(512)], records, [program]])
+    node = '/iommu/sbus/espdma/esp/st@4,0'
+    with t.boot(['-device', 'scsi-tape,scsi-id=4,file=%s%s' %
+                 (path, ',blocksize=512' if fixed else '')]) as c:
+        def run(line):
+            return ' '.join(c.command(line, 20).split())
+
+        assert node in run('devalias tape')
+        c.command('hex 0 value ih : m ih $call-method ; '
+                  '10000 alloc-mem value buf')
+        c.command('" tape:1" open-dev to ih')
+        # A few bytes, and then more than one record
+        assert run('buf 3 " read" m . buf c " read" m . buf c type') \
+            .startswith('3 C ' + ' '.join(text[3:15].decode().split()))
+        assert run('buf 10000 " read" m .').startswith('%X ' % (len(text) - 15))
+        assert run('buf 10 " read" m .').startswith('0 ')
+        # Back in the same file, forward, and to another one
+        for offset in 60, 12000, 6:
+            out = run('%x 1 " seek" m . buf 5 " read" m . buf 5 type' % offset)
+            equal(out.split()[:3], ['0', '5', '%d' % (offset // 6)], 'seek')
+        assert run('0 0 " seek" m . buf 5 " read" m . buf 5 type') \
+            .startswith('0 5 first')
+        # Behind the end
+        assert not run('0 9 " seek" m .').startswith('0 ')
+        assert run('buf 5 " read" m . ih close-dev depth .').split()[1] == '0'
+        out = run('boot tape:2')
+        assert 'from the tape' in out, out
+        # Write a file behind the first one
+        c.command('" tape:1" open-dev to ih buf 10000 ascii x fill')
+        assert run('buf 3000 " write" m . buf 5 " write" m . ih close-dev '
+                   'depth .').startswith('3000 5 0 ')
+    files = tape_files(path)
+    equal(len(files), 2, 'number of files')
+    equal(b''.join(files[1]), b'x' * (0x3005) + bytes(0x1fb if fixed else 0),
+          'what was written')
+
+
 @case('sparc-late-disk', 'sparc',
       params=lambda m: ('boot', 'probe-scsi')
       if m.name in ('sparc32-ss5', 'ss5-rom') else ())
