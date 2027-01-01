@@ -347,8 +347,11 @@ external
   to ar-rcv to ar-slen to ar-snd
   cuda-pkt-adb ar-snd ar-slen cuda-obuf cuda-request to ar-len
 
+  \ The CUDA puts the command in front of the data, but QEMU before 11.2
+  \ does not. ADB data has at least two bytes, so an answer of four cannot have
+  \ the command, even if the first byte of the data looks like it.
   ar-len 1 > cuda-obuf c@ cuda-pkt-adb = and if
-    ar-len 2 > cuda-obuf 2 + c@ ar-snd c@ = and if
+    ar-len 2 > ar-len 4 <> and cuda-obuf 2 + c@ ar-snd c@ = and if
       cuda-obuf 3 + to ar-pos
       ar-len 3 - to ar-len
     else
