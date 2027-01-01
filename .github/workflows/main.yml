@@ -53,9 +53,13 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: openbios-multiarch-latest
+          # The tests look at the configuration, which is a hidden file
+          include-hidden-files: true
           path: |
+            */obj-*/.config
             */obj-*/openbios-builtin*
             */obj-*/openbios-qemu*
+            */obj-*/openbios-*.rom
             */obj-*/QEMU,*.bin
 
       - name: Prepare pre-release from artifacts
