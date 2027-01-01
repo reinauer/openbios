@@ -34,14 +34,16 @@ hex
 : here! ( addr -- ) dp ! ;
 
 0 value my-self
+0 value locals-var-sp           \ the frame with the local variables
 
 \ An error can come from a method of another instance. That is not the current
-\ one any more afterwards, and may even be closed.
+\ one any more afterwards, and may even be closed. The local variables of the
+\ words that the error has ended are gone as well.
 : catch ( ... xt -- ... error )
-  my-self >r
+  my-self >r locals-var-sp >r
   catch
-  dup if r@ to my-self then
-  r> drop ;
+  r> r>                                 ( error sp self )
+  2 pick if to my-self to locals-var-sp else 2drop then ;
 0 value active-package
 true value vocabularies?
 

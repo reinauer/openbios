@@ -16,7 +16,7 @@
 variable locals-var-stack
 here 200 cells allot locals-var-stack !
 
-locals-var-stack @ value locals-var-sp
+locals-var-stack @ to locals-var-sp
 locals-var-sp locals-var-stack @ !
 
 8 constant #locals
@@ -112,6 +112,17 @@ create locals-nopop    #locals cells allot
 ;
 
 ' (locals-finish) to locals-end
+
+\ These end the word as well
+: exit ( -- )
+  locals-dict if ['] locals-drop compile, then
+  [compile] exit
+; immediate
+
+: does> ( -- )
+  locals-dict if locals-end then
+  [compile] does>
+; immediate
 
 : (local-record) ( str len -- )
   locals-ignore? if 2drop exit then

@@ -3949,6 +3949,43 @@ def test_catch_instance(t):
         equal(number(c, 'try 1 and'), 1, 'instance')
 
 
+@case('locals', 'locals')
+def test_locals(t):
+    """Local variables, as in Apple's Open Firmware."""
+    def expect(c, line, want):
+        equal(c.command(line).split(), want.split() + ['ok'], line)
+
+    with t.boot() as c:
+        c.command(': three { a b c } a . b . c . ;')
+        expect(c, '1 2 3 three', '1 2 3')
+        c.command(': sum { a b | s -- n } a b + -> s s ;')
+        expect(c, '3 4 sum .', '7')
+        c.command(': inner { x } x 1+ -> x x . ;')
+        c.command(': outer { x y } x inner x . y inner y . ;')
+        expect(c, '1 5 outer', '2 1 6 5')
+        c.command(': fac { n } n 1 > if n 1- recurse n * else 1 then ;')
+        expect(c, '5 fac .', '78')
+
+
+@case('locals-leave', 'locals')
+def test_locals_leave(t):
+    """A word can end in other ways than at its end. The caller has its own
+    local variables then."""
+    with t.boot() as c:
+        c.command('locals-var-sp value sp0')
+        c.command(': early { x } x 0= if exit then ;')
+        c.command(': fails { x } x throw ;')
+        c.command(': make { x } create x , does> @ ;')
+        c.command('6 make six')
+        c.command(': t1 { a b } 0 early a b ;')
+        c.command(": t2 { a b } 5 ['] fails catch 2drop a b ;")
+        c.command(': t3 { a b } six drop a b ;')
+        for name in 't1', 't2', 't3':
+            equal(number(c, '3 4 %s swap 10 * +' % name), 0x34, name)
+        c.command('1 fails')
+        equal(number(c, 'locals-var-sp sp0 -'), 0, 'frames left')
+
+
 @case('abort-prompt')
 def test_abort_prompt(t):
     """A break while the prompt waits for a line only ends that line."""
