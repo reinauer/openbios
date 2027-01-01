@@ -3986,6 +3986,19 @@ def test_locals_leave(t):
         equal(number(c, 'locals-var-sp sp0 -'), 0, 'frames left')
 
 
+@case('locals-error', 'locals')
+def test_locals_error(t):
+    """After an error in a word with local variables, the next definition has
+    none."""
+    with t.boot() as c:
+        c.command(': bad { one } one no-such-word ;')
+        c.command(': plain ;')
+        c.command(': t1 { a b } plain a b ;')
+        c.command(': t2 { a b } 1 2 t1 2drop a b ;')
+        equal(number(c, '3 4 t2 swap 10 * +'), 0x34, 'values')
+        assert 'locals' not in c.command('see plain'), 'plain has a frame'
+
+
 @case('abort-prompt')
 def test_abort_prompt(t):
     """A break while the prompt waits for a line only ends that line."""

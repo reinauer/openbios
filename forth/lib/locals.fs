@@ -100,15 +100,21 @@ create locals-nopop    #locals cells allot
 0 value locals-flags
 0 value locals-ignore?
 
-: (locals-finish) ( -- )
+: (locals-forget) ( -- )
   locals-dict 0= if exit then
-  ['] locals-drop compile,
   get-order dup 0> if
     over locals-wl = if nip 1- then
   then
   set-order
   0 locals-wl !
   0 to locals-dict
+;
+
+' (locals-forget) to locals-cancel
+
+: (locals-finish) ( -- )
+  ['] locals-drop compile,
+  (locals-forget)
 ;
 
 ' (locals-finish) to locals-end

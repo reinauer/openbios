@@ -49,6 +49,8 @@ true value vocabularies?
 
 defer locals-end
 ' noop is locals-end
+defer locals-cancel             \ forget them after an error in a definition
+' noop is locals-cancel
 0 value locals-dict
 variable locals-dict-buf
 

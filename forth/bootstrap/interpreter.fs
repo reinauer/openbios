@@ -99,6 +99,7 @@ defer value>sym ( n1 -- n1 false | n2 addr len true )
       dup s" Exception #" type .
     endcase
     0 state !
+    locals-cancel
     tmp-cancel
   else
     state @ 0= if s" ok" else s" compiled" then type
