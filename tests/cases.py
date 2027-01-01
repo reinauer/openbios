@@ -3999,6 +3999,25 @@ def test_locals_error(t):
         assert 'locals' not in c.command('see plain'), 'plain has a frame'
 
 
+@case('locals-wrong', 'locals')
+def test_locals_wrong(t):
+    """Mistakes end with a message, and the prompt works afterwards."""
+    with t.boot() as c:
+        for line, want in ((': t1 { a b', 'missing }'),
+                           (': t1 { a } 5 -> no-such a ;', 'no-such'),
+                           (': t1 { a } { b } a b ;', 'only one'),
+                           ('{ a b }', 'belongs in')):
+            out = c.command(line)
+            assert want in out, '%s: %s' % (line, out)
+            equal(number(c, 'state @'), 0, line)
+        c.command(': deep { n a b c d e f g } '
+                  'n if n 1- 0 0 0 0 0 0 0 recurse then ;')
+        out = c.command('d# 200 0 0 0 0 0 0 0 deep')
+        assert 'Overflow' in out, out
+        c.command(': t2 { k } k ;')
+        equal(number(c, '5 t2'), 5, 'afterwards')
+
+
 @case('abort-prompt')
 def test_abort_prompt(t):
     """A break while the prompt waits for a line only ends that line."""

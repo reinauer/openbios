@@ -21,6 +21,12 @@ locals-var-sp locals-var-stack @ !
 
 8 constant #locals
 
+\ There has to be room for another frame
+: locals-check ( -- )
+  locals-var-sp locals-var-stack @ -
+  200 #locals 2+ - cells > if -5 throw then
+;
+
 : (local1) locals-var-sp @ /n + ;
 : (local2) locals-var-sp @ 2 cells + ;
 : (local3) locals-var-sp @ 3 cells + ;
@@ -153,6 +159,7 @@ create locals-nopop    #locals cells allot
 
 : (locals-emit-prologue) ( -- )
   0 locals-wl !
+  ['] locals-check compile,
   ['] locals-var-sp compile,
   ['] >r compile,
 
@@ -181,12 +188,21 @@ create locals-nopop    #locals cells allot
 ;
 
 : { ( -- )
+  state @ 0= if
+    s" { } belongs in a definition" type cr -1 throw
+  then
+  locals-dict if
+    s" only one { } in a word" type cr -1 throw
+  then
   0 to locals-flags
   0 to locals-var-count
   0 to locals-ignore?
 
   begin
     parse-word
+    dup 0= if
+      s" missing } in this line" type cr -1 throw
+    then
     2dup s" }" strcmp 0= if
       2drop
       (locals-emit-prologue)
@@ -224,7 +240,7 @@ create locals-nopop    #locals cells allot
   parse-word 2dup (find-local-hdr) ?dup if
     nip nip hdr-body + @ compile,
   else
-    s" unable to find local " type type cr
+    s" unable to find local " type type cr -13 throw
   then
 ; immediate
 
