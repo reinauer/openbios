@@ -223,11 +223,15 @@ variable locals-dict-buf
     1-
   repeat ;
 
+\ Old FCode, such as that of the cgsix, reads numbers from the packed string and
+\ stops at the first other character, so there is a 0 behind it. The standard
+\ allows to write up to 256 bytes.
 : pack ( str len addr -- pstr )
   2dup c!
   1+ swap 0 ?do
     over i + c@ over i + c!
-  loop nip 1- ;
+  loop nip 1-
+  dup c@ dup ff < if over + 1+ 0 swap c! else drop then ;
 
 \ Temporary string pockets (ring of 16 * 256-byte buffers)
 100 constant pocketsize

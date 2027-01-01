@@ -4827,6 +4827,23 @@ def test_sparc_client_halt(t, client):
         c.wait(re.compile(rb'(?s)OpenBIOS.*[\r\n]0 > $'), 30, start)
 
 
+@case('pack')
+def test_pack(t):
+    """There is a 0 behind a packed string, as the FCode of the cgsix needs it
+    to find the end of a number. 255 characters have no room for it."""
+    with t.boot() as c:
+        c.command('hex 110 alloc-mem value buf  buf 110 55 fill')
+        c.command(': show buf 8 bounds do i c@ . loop ;')
+        assert '3 61 62 63 0 55 55 55' in c.command('" abc" buf pack drop show')
+        assert '1 7a 0 63 0 55' in c.command('" z" buf pack drop show').lower()
+        assert '0 0 0 63' in c.command('buf 0 buf pack drop show')
+        c.command('110 alloc-mem value src  src 110 41 fill')
+        assert number(c, 'src ff buf pack buf = 1 and') == 1
+        assert number(c, 'buf c@') == 0xff
+        assert number(c, 'buf ff + c@') == 0x41
+        assert number(c, 'buf 100 + c@') == 0x55
+
+
 @case('fcode-module-memory')
 def test_fcode_module_memory(t):
     """The memory of an unpacked module is free again when nobody needs it,
