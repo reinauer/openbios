@@ -146,6 +146,8 @@ static void arch_init(void)
 #endif
 	start_ticks();
 	fword("probe-machine");
+	push_str(":c");
+	fword("sun-cdrom-alias");
 	fword("tty-properties");
 
 	device_end();

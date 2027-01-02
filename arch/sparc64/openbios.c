@@ -656,6 +656,8 @@ sparc64_pci_init(void)
     bind_func("(ofmem-map-io)", sparc64_ofmem_map_io);
     PUSH(host_bridge->id);
     fword("sparc64-probe-pci");
+    push_str(":f");
+    fword("sun-cdrom-alias");
 }
 
 static void

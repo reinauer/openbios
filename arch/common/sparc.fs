@@ -20,6 +20,26 @@
   0 0 2swap string-prop
 ;
 
+\ On a Sun, the alias cdrom means the slice with the boot block for this kind
+\ of machine: c for sun4c, d for sun4m, e for sun4d, f for sun4u. Boot blocks
+\ add a file name to the path that they were started from, so the slice has to
+\ be part of it.
+: sun-cdrom-alias ( slice$ -- )
+  " /aliases" find-dev 0= if 2drop exit then >r
+  " cdrom" r@ get-package-property 0= if
+    decode-string 2swap 2drop          ( slice$ path$  R: phandle )
+    2dup [char] : strchr 0= if
+      here h# 200 + tmpstrcat drop
+      encode-string " cdrom" r@ (property)
+    else
+      2drop 2drop
+    then
+  else
+    2drop
+  then
+  r> drop
+;
+
 \ The fw_cfg driver defines its words when it is probed
 : cfg-read ( cmd addr len -- )
   " fw-cfg-read" $find 0= abort" no fw_cfg" execute

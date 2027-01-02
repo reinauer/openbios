@@ -41,22 +41,6 @@ device-end
   device-end
 ;
 
-\ On a Sun, the alias cdrom means slice f. Boot blocks add a file name to
-\ the path that they were started from, so the slice has to be part of it.
-: sparc64-cdrom-alias ( -- )
-  " /aliases" find-dev 0= if exit then >r
-  " cdrom" r@ get-package-property 0= if
-    decode-string 2swap 2drop          ( path-str path-len  R: phandle )
-    2dup [char] : strchr 0= if
-      " :f" 2swap here h# 200 + tmpstrcat drop
-      encode-string " cdrom" r@ (property)
-    else
-      2drop
-    then
-  then
-  r> drop
-;
-
 \ Psycho, schizo and tomatillo have two PCI busses, that are nodes below the
 \ root. Their properties are as in an Ultra 60, a Blade 1000 and a Blade 1500.
 
@@ -210,5 +194,4 @@ device-end
     sabre-bus
   endcase
   0 to my-self
-  sparc64-cdrom-alias
 ;

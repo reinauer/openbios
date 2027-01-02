@@ -261,7 +261,7 @@ defer make-cpu ' sparc32-make-cpu to make-cpu
     ascii a of " floppy" endof
     ascii c of " disk:a disk" endof
     ascii n of " net" endof
-    " cdrom:d cdrom" rot
+    " cdrom cdrom:" rot
   endcase
   " boot-device" string-prop
   \ Without a command line the setting from the NVRAM counts

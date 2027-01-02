@@ -1565,22 +1565,32 @@ def test_asr(t, _):
             equal(number(c, '" SUNW,asr-%s" cs 1+' % name), 0, name)
 
 
-@case('sun-cdrom', params=lambda m: ('slice',)
-      if m.name == 'sparc64-sun4u' else ())
+# Each kind of machine has its own slice with a boot block on a CD
+CD_SLICES = {'sparc64-sun4u': 'f', 'sparc32-ss5': 'd', 'ss5-rom': 'd',
+             'sparc32-ss1000': 'e'}
+
+
+@case('sun-cdrom', params=lambda m: ('slice',) if m.name in CD_SLICES else ())
 def test_sun_cdrom(t, _):
     """The alias has the slice, as boot blocks add a file name to the path."""
+    boot = CD_SLICES[t.machine.name]
+    parts = [(2, image.pattern(4096, 1))] + [None] * 7
+    parts[ord(boot) - ord('a')] = (4, image.pattern(4096, 2))
     with open(t.path('cd.iso'), 'wb') as f:
-        f.write(image.sun([(2, FILES[0])] + [None] * 4 + [(4, FILES[1])]))
-    with t.boot(['-drive', 'file=%s,format=raw,if=ide,index=2,media=cdrom' %
-                 t.path('cd.iso')]) as c:
-        assert re.search(r'cdrom +/\S+:f\s', c.command('devalias')), 'alias'
-        for part, name in ('a', 'PART1'), ('f', 'PART2'):
-            out = c.command('dir cdrom:%s,\\' % part)
-            assert name in out, out
-        c.command('0 value dk 200 alloc-mem value bb')
-        assert number(c, '" cdrom:" open-dev to dk dk'), 'cannot open cdrom:'
-        number(c, 'bb 200 " read" dk $call-method')
-        equal(number(c, 'bb 1fc + c@ 8 lshift bb 1fd + c@ +'), 0xdabe, 'label')
+        f.write(image.sun(parts))
+    with t.boot(['-cdrom', t.path('cd.iso')]) as c:
+        assert re.search(r'cdrom +/\S+:%s\s' % boot, c.command('devalias')), 'alias'
+        c.command('200 alloc-mem value bb')
+        c.command(': first-sector open-dev >r bb 200 " read" r@ $call-method '
+                  'drop r> close-dev ;')
+        c.command(': byte bb + c@ ;')
+        for path, part in ('cdrom', 4), ('cdrom:' + boot, 4), ('cdrom:a', 2):
+            c.command('" %s" first-sector' % path)
+            want = dict(p for p in parts if p)[part][:4]
+            got = number(c, '0 byte 8 << 1 byte + 8 << 2 byte + 8 << 3 byte +')
+            equal(got, int.from_bytes(want, 'big'), path)
+        c.command('" cdrom:" first-sector')
+        equal(number(c, '1fc byte 8 << 1fd byte +'), 0xdabe, 'label')
 
 
 @case('gpt', params=first_disk)
